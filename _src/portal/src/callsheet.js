@@ -62,7 +62,7 @@ function sheetHtml(d, edit) {
   return `<div class="cs-frame" style="${esc(paletteVars(paletteOf(d)))}"><div class="cs">
     <div class="cs-title">${f('title', 'NOME DO PROJETO', 'b')}</div>
     <div class="cs-day"><span>${edit ? `<input type="date" class="cs-in" data-p="date" value="${esc(d.date || '')}">` : esc(fmtDay(d.date))}</span><span class="b">DIA ${f('day', '1', 'cs-num')} DE ${f('days', '3', 'cs-num')}</span></div>
-    <div class="cs-top">
+    ${d.shotlist ? `<div class="cs-box cs-call cs-slhead"><div class="cs-callh">${edit ? '' : 'SHOTLIST · '}CHEGADA: ${f('call', '13:30', 'cs-num')}H - ${f('place', 'Local')}</div>${get(d, 'address') || edit ? `<div class="cs-addr"><b>MORADA:</b> ${link('address')}</div>` : ''}${d.times.some((t) => t.value) ? `<div class="cs-addr">${d.times.filter((t) => t.value).map((t) => `<b>${esc(t.label)}:</b> ${esc(t.value)}`).join(' · ')}</div>` : ''}</div>` : `<div class="cs-top">
       <table class="cs-box cs-contacts">${d.contacts.map((c, i) => `<tr><th>${f(`contacts.${i}.role`, 'Função')}</th><td>${f(`contacts.${i}.value`, 'Nome - telefone')}${x(`data-rm="contacts:${c.id}"`)}</td></tr>`).join('')}${edit ? `<tr><td colspan="2">${add('data-addc', 'contacto')} ${add('data-pickc', 'da equipa')}</td></tr>` : ''}</table>
       <div class="cs-box cs-call"><div class="cs-callh">CALL: ${f('call', '08:00', 'cs-num')}H - ${f('place', 'Local')}</div><div class="cs-addr"><b>MORADA:</b> ${link('address')}</div></div>
       <div class="cs-box cs-weather"><div class="cs-h">METEOROLOGIA</div><div class="cs-wx">${wxIcon(d.weather?.text) ? `<span class="wx-ic" aria-hidden="true">${wxIcon(d.weather?.text)}</span>` : ''}${f('weather.text', 'ex: Nublado')}</div><div class="cs-temps"><span class="t-min">${f('weather.min', '12°', 'cs-num')}</span><span class="t-max">${f('weather.max', '20°', 'cs-num')}</span></div></div>
@@ -76,7 +76,7 @@ function sheetHtml(d, edit) {
     <table class="cs-box cs-depts"><tr>${d.depts.map((t, i) => `<th>${f(`depts.${i}.name`, 'Dep.')}${x(`data-rm="depts:${t.id}"`)}</th>`).join('')}${edit ? `<th>${add('data-addd', '')}</th>` : ''}</tr><tr>${d.depts.map((t, i) => `<td>${f(`depts.${i}.time`, '08:00', 'cs-num')}</td>`).join('')}${edit ? '<td></td>' : ''}</tr></table>
     <table class="cs-box cs-cast"><tr><th>${f('castTitle', 'Elenco')}</th><th>PERSONAGEM</th><th>CENA</th><th>CALL</th><th>SAÍDA</th><th>OBS.</th></tr>
       ${d.cast.map((c, i) => `<tr>${['name', 'role', 'scene', 'call', 'out', 'obs'].map((k) => `<td>${f(`cast.${i}.${k}`, '')}</td>`).join('')}${edit ? `<td class="cs-xcell">${x(`data-rm="cast:${c.id}"`)}</td>` : ''}</tr>`).join('')}
-      ${edit ? `<tr><td colspan="6">${add('data-addcast', 'pessoa')}</td></tr>` : ''}</table>
+      ${edit ? `<tr><td colspan="6">${add('data-addcast', 'pessoa')}</td></tr>` : ''}</table>`}
     <table class="cs-box cs-shots"><thead><tr>${d.cols.map((c, i) => `<th>${edit ? `<input class="cs-in" data-p="cols.${i}.label" value="${esc(c.label)}">${x(`data-rmcol="${c.id}"`)}` : esc(c.label)}</th>`).join('')}${edit ? `<th class="cs-ctl">${add('data-addcol', '')}</th>` : ''}</tr></thead>
       <tbody>${d.rows.map((r, i) => (r.kind === 'band'
         ? `<tr class="cs-band ${r.tone || 'grey'}" data-row="${r.id}"><td colspan="${d.cols.length}">${f(`rows.${i}.text`, 'ex: ALMOÇO 13:00 - 14:00', 'b')}</td>${edit ? `<td class="cs-ctl"><button type="button" class="cs-tone" data-tone="${r.id}" title="Mudar cor">◐</button><button type="button" class="cs-mv" data-mv="${r.id}:-1">↑</button><button type="button" class="cs-mv" data-mv="${r.id}:1">↓</button>${x(`data-rm="rows:${r.id}"`)}</td>` : ''}</tr>`
@@ -112,7 +112,9 @@ function studioHtml(d) {
       </div>
     </header>
 
-    <div class="cst-grid">
+    ${d.shotlist ? `<section class="cst-card cst-slnote"><h3>Horários</h3>
+      <div class="cst-times">${d.times.map((t, i) => `<div class="cst-time">${f(`times.${i}.label`, 'Hora')}${f(`times.${i}.value`, '00:00', 'cst-tv')}${x(`data-rm="times:${t.id}"`)}</div>`).join('')}</div>
+      ${add('data-addt', 'Hora')}</section>` : `<div class="cst-grid">
       <section class="cst-card"><h3>Contactos</h3>
         <div class="cst-list">${d.contacts.map((c, i) => `<div class="cst-li"><div class="cst-lic">${f(`contacts.${i}.role`, 'Função', 'cst-role')}${f(`contacts.${i}.value`, 'Nome - telefone', 'cst-val')}</div>${x(`data-rm="contacts:${c.id}"`)}</div>`).join('')}</div>
         <div class="row wrap-gap">${add('data-addc', 'Contacto')}${add('data-pickc', 'Da equipa')}</div></section>
@@ -139,9 +141,9 @@ function studioHtml(d) {
       ${d.cast.length ? `<div class="cst-tw"><table class="cst-t"><thead><tr><th>Nome</th><th>Personagem</th><th>Cena</th><th>Call</th><th>Saída</th><th>Obs.</th><th></th></tr></thead><tbody>
         ${d.cast.map((c, i) => `<tr>${['name', 'role', 'scene', 'call', 'out', 'obs'].map((k) => `<td>${f(`cast.${i}.${k}`, '')}</td>`).join('')}<td class="cst-ctl">${x(`data-rm="cast:${c.id}"`)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted small">Ao juntar planos da shotlist, o elenco das secções entra aqui sozinho.</p>'}
       ${add('data-addcast', 'Pessoa')}
-    </section>
+    </section>`}
 
-    <section class="cst-card"><div class="cst-h"><h3>Planos do dia</h3><span class="muted small">${shots} ${shots === 1 ? 'plano' : 'planos'}</span>
+    <section class="cst-card"><div class="cst-h"><h3>${d.shotlist ? 'Shotlist' : 'Planos do dia'}</h3><span class="muted small">${shots} ${shots === 1 ? 'plano' : 'planos'}</span>
         <span class="cst-acts"><button type="button" class="btn primary sm" data-pick>${ICON.plus} Planos da shotlist</button></span></div>
       <div class="cst-tw"><table class="cst-t cst-shots"><thead><tr><th class="cst-num">#</th>${d.cols.map((c, i) => `<th><span class="cst-colh"><input class="cst-in" data-p="cols.${i}.label" value="${esc(c.label)}" aria-label="Nome da coluna">${x(`data-rmcol="${c.id}"`)}</span></th>`).join('')}<th class="cst-ctl"><button type="button" class="cst-x plus" data-addcol title="Juntar coluna" aria-label="Juntar coluna">+</button></th></tr></thead>
         <tbody>${(() => { let n = 0; return d.rows.map((r, i) => {
@@ -153,7 +155,7 @@ function studioHtml(d) {
       <div class="row wrap-gap">${add('data-addrow', 'Linha')}${add('data-addband', 'Faixa (almoço, slider in…)')}</div>
     </section>
 
-    <details class="cst-card cst-more" ${Object.values(d.more || {}).some((x) => String(x || '').trim()) || (d.vehicles || []).length || (d.deptNotes || []).length ? 'open' : ''}>
+    ${d.shotlist ? '' : `<details class="cst-card cst-more" ${Object.values(d.more || {}).some((x) => String(x || '').trim()) || (d.vehicles || []).length || (d.deptNotes || []).length ? 'open' : ''}>
       <summary><h3>Mais informação</h3><span class="muted small">Aparece nos modelos de exportação que a usam (Longa-metragem, Cartões)</span></summary>
       <div class="cst-mgrid">
         <label><span>Unidade</span>${f('more.unit', 'ex: Unidade principal')}</label><label><span>Subtítulo</span>${f('more.subtitle', 'ex: Uma produção …')}</label>
@@ -170,7 +172,7 @@ function studioHtml(d) {
       <h3 class="cst-sub">Notas por departamento</h3>
       <div class="cst-dn">${(d.deptNotes || []).map((x, i) => `<div class="cst-dni">${f(`deptNotes.${i}.dept`, 'Departamento', 'cst-role')}${ta(`deptNotes.${i}.text`, 'O que este departamento precisa de saber', 2)}${x2(`data-rm="deptNotes:${x.id}"`)}</div>`).join('')}</div>
       ${add('data-adddn', 'Nota de departamento')}
-    </details>
+    </details>`}
 
     <footer class="cst-foot">${f('footer', 'WRAP', 'cst-footin')}</footer>
   </div>`;
@@ -422,7 +424,8 @@ export function callsheetTool(main, p, tool, { edit = false } = {}) {
       <div class="row between wrap-gap cs-bar">
         <div class="row wrap-gap"><label class="cs-acc" title="Cor de destaque"><input type="color" data-acc value="${esc(d.accent || '#C8382D')}"><span>Cor</span></label>
           <button type="button" class="btn ghost" data-import>${ICON.open} Importar do Excel</button>
-          <button type="button" class="btn ghost" data-geofill title="Hospital mais perto, polícia, bombeiros, meteorologia e horas do sol, a partir do local e da data">☀︎ Hospital, sol e tempo</button></div>
+          <button type="button" class="btn ghost" data-slmode title="${d.shotlist ? 'Mostrar a folha de serviço completa (contactos, elenco, departamentos…)' : 'Só a lista de planos com horas, sem o resto da folha de serviço'}">${d.shotlist ? 'Folha completa' : 'Só shotlist'}</button>
+          ${d.shotlist ? '' : `<button type="button" class="btn ghost" data-geofill title="Hospital mais perto, polícia, bombeiros, meteorologia e horas do sol, a partir do local e da data">☀︎ Hospital, sol e tempo</button>`}</div>
         <button type="button" class="btn primary" data-export>${ICON.open} Exportar</button></div>
       ${studioHtml(d)}`;
     if (geoRun?.loud) btnState(true);
@@ -432,6 +435,7 @@ export function callsheetTool(main, p, tool, { edit = false } = {}) {
     main.querySelectorAll('[data-p]').forEach((el) => el.addEventListener('input', () => { set(d, el.dataset.p, el.value); auto(el); save(); if (el.dataset.p === 'weather.text') { const ic = main.querySelector('[data-wxic]'); if (ic) ic.textContent = wxIcon(el.value); } if (el.dataset.p === 'date') { const pd = main.querySelector('[data-prettydate]'); if (pd) pd.textContent = fmtDay(d.date) || 'Escolher a data'; }
       if (/^(call|times\.|more\.wrap_est)/.test(el.dataset.p)) { const dl = main.querySelector('[data-daylen]'); if (dl) dl.innerHTML = dayLenHtml(d); }
       if (['date', 'day'].includes(el.dataset.p)) { const t = main.querySelector(`[data-day="${cur}"]`); if (t) t.innerHTML = `<b>Dia ${esc(d.day || cur + 1)}</b>${d.date ? `<small>${esc(shortDay(d.date))}</small>` : ''}<small class="muted">${d.rows.filter((r) => r.kind === 'shot').length} pl.</small>`; } }));
+    main.querySelector('[data-slmode]')?.addEventListener('click', () => { d.shotlist = !d.shotlist; save(); draw(); });
     main.querySelector('[data-acc]').addEventListener('input', (e) => { d.accent = e.target.value; main.querySelector('.cst').style.setProperty('--acc', d.accent); save(); });
     main.querySelectorAll('[data-day]').forEach((b) => b.addEventListener('click', () => go(Number(b.dataset.day))));
     main.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => go(cur + Number(b.dataset.go))));
@@ -684,7 +688,8 @@ async function withRefs(list, p) {
 // documento completo (para imprimir e para a pré-visualização), no modelo escolhido
 function docHtml(list, modelId = 'classic') {
   const d = list[0];
-  const model = CS_MODELS.find((x) => x.id === modelId) || CS_MODELS[0];
+  let model = CS_MODELS.find((x) => x.id === modelId) || CS_MODELS[0];
+  if (list.some((x) => x.shotlist)) model = CS_MODELS[0]; // shotlist: só título, chegada e planos (o clássico)
   let css = ''; let pages;
   if (model.render) {
     const out = list.map((x) => model.render(x, paletteOf(x), inkOn));
@@ -694,7 +699,7 @@ function docHtml(list, modelId = 'classic') {
       + ' .cs-frame { padding: 16px !important; } a { color: #1155cc; } body { font: 9px/1.3 Arial, Helvetica, sans-serif; color: #000; }';
     pages = list.map((x) => sheetHtml(x, false));
   }
-  return `<!doctype html><html lang="pt"><head><meta charset="utf-8"><title>${esc(d.title)} — Folha de serviço ${list.length > 1 ? 'todos os dias' : 'dia ' + esc(d.day)}</title><style>
+  return `<!doctype html><html lang="pt"><head><meta charset="utf-8"><title>${esc(d.title)} — ${d.shotlist ? 'Shotlist' : 'Folha de serviço'} ${list.length > 1 ? 'todos os dias' : 'dia ' + esc(d.day)}</title><style>
     @page { size: A4 portrait; margin: 0; } * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     body { margin: 0; background: #fff; } ${css}
     table.pp-wrap { width: 100%; border-collapse: collapse; border: 0 !important; margin: 0 !important; background: transparent !important; }
@@ -720,7 +725,7 @@ function exportDialog(all, cur, changed, p) {
   const radio = (name, val, on, title, sub) => `<label class="cs-opt"><input type="radio" name="${name}" value="${val}" ${on ? 'checked' : ''}><span><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span></label>`;
   const same = (a, b) => PALETTE_KEYS.every(([k]) => String(a[k]).toLowerCase() === String(b[k]).toLowerCase());
   const chip = ([name, p]) => `<button type="button" class="cs-pre ${same(p, pal) ? 'on' : ''}" data-pre="${esc(name)}" title="${esc(name)}"><span class="cs-pre-sw" style="--f:${p.frame};--h:${p.hi};--l:${p.lo};--b:${p.box};--n:${p.ln}"><i></i><i></i><i></i></span><span>${esc(name)}</span></button>`;
-  const m = modal(`<h2>Exportar folha de serviço</h2>
+  const m = modal(`<h2>Exportar ${d.shotlist ? 'shotlist' : 'folha de serviço'}</h2>
     <form class="stack" data-f>
       <fieldset class="cs-opts"><legend>Formato</legend>${radio('fmt', 'pdf', fmt === 'pdf', 'PDF', 'Para enviar e imprimir, no modelo escolhido')}${radio('fmt', 'xlsx', fmt === 'xlsx', 'Excel (.xlsx)', 'Para editar no Excel ou Google Sheets (grelha clássica)')}</fieldset>
       <fieldset class="cs-opts cs-models"><legend>Modelo</legend>${CS_MODELS.map((x) => radio('model', x.id, x.id === model, x.label, x.desc)).join('')}</fieldset>
