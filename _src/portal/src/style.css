@@ -1294,6 +1294,7 @@ kbd { display: inline-block; padding: 0 5px; border-radius: 4px; border: 1px sol
 .cs-shots td { background: var(--box, #fff); }
 .cs-shots tr.cs-band td { background: var(--lo, #D9D9D9); color: var(--lo-t, #000); text-align: left; font-weight: 700; }
 .cs-shots tr.cs-band.yellow td { background: var(--hi, #FFE599); color: var(--hi-t, #000); text-align: center; }
+.cs-shots tr.cs-fac td { background: #F8C38B; color: #000; } /* plano facultativo */
 .cs-foot { background: var(--hi, #FFE599); color: var(--hi-t, #000); text-align: center; padding: 14px; font-weight: 700; }
 .cs .pre { white-space: pre-wrap; }
 .cs a { color: #1155cc; }
@@ -1414,6 +1415,8 @@ textarea.cst-in { white-space: pre-wrap; resize: none; overflow: hidden; display
 .cst-band.yellow td { background: color-mix(in srgb, var(--acc) 22%, transparent); }
 .cst-band.yellow td:first-child { box-shadow: inset 3px 0 0 var(--acc); }
 .cst-band td:first-child .cst-in { text-align: left; }
+.cst-shots tr.cst-fac td { background: rgba(248, 150, 60, .2); } .cst-shots tr.cst-fac td:first-child { box-shadow: inset 3px 0 0 #F59A3C; }
+.cst-optb { font-weight: 800; font-size: 11px; } .cst-optb.on { background: #F59A3C; color: #111; border-color: #F59A3C; }
 .cst-band.yellow td:first-child .cst-in { text-align: center; }
 .cst-ctl { width: 1%; white-space: nowrap; text-align: right; vertical-align: middle !important; }
 .cst-x, .cst-mv { all: unset; cursor: pointer; display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: var(--muted); font-size: 15px; opacity: .45; }

@@ -80,7 +80,7 @@ function sheetHtml(d, edit) {
     <table class="cs-box cs-shots"><thead><tr>${d.cols.map((c, i) => `<th>${edit ? `<input class="cs-in" data-p="cols.${i}.label" value="${esc(c.label)}">${x(`data-rmcol="${c.id}"`)}` : esc(c.label)}</th>`).join('')}${edit ? `<th class="cs-ctl">${add('data-addcol', '')}</th>` : ''}</tr></thead>
       <tbody>${d.rows.map((r, i) => (r.kind === 'band'
         ? `<tr class="cs-band ${r.tone || 'grey'}" data-row="${r.id}"><td colspan="${d.cols.length}">${f(`rows.${i}.text`, 'ex: ALMOÇO 13:00 - 14:00', 'b')}</td>${edit ? `<td class="cs-ctl"><button type="button" class="cs-tone" data-tone="${r.id}" title="Mudar cor">◐</button><button type="button" class="cs-mv" data-mv="${r.id}:-1">↑</button><button type="button" class="cs-mv" data-mv="${r.id}:1">↓</button>${x(`data-rm="rows:${r.id}"`)}</td>` : ''}</tr>`
-        : `<tr data-row="${r.id}">${d.cols.map((c) => `<td>${edit ? `<textarea class="cs-in" rows="1" data-p="rows.${i}.cells.${c.id}">${esc(r.cells?.[c.id] ?? '')}</textarea>` : (c.ref ? cellHtml(r, c) : `<span class="pre">${esc(r.cells?.[c.id] ?? '')}</span>`)}</td>`).join('')}${edit ? `<td class="cs-ctl"><button type="button" class="cs-mv" data-mv="${r.id}:-1">↑</button><button type="button" class="cs-mv" data-mv="${r.id}:1">↓</button>${x(`data-rm="rows:${r.id}"`)}</td>` : ''}</tr>`)).join('')}</tbody></table>
+        : `<tr class="${r.opt ? 'cs-fac' : ''}" data-row="${r.id}">${d.cols.map((c) => `<td>${edit ? `<textarea class="cs-in" rows="1" data-p="rows.${i}.cells.${c.id}">${esc(r.cells?.[c.id] ?? '')}</textarea>` : (c.ref ? cellHtml(r, c) : `<span class="pre">${esc(r.cells?.[c.id] ?? '')}</span>`)}</td>`).join('')}${edit ? `<td class="cs-ctl"><button type="button" class="cs-mv" data-mv="${r.id}:-1">↑</button><button type="button" class="cs-mv" data-mv="${r.id}:1">↓</button>${x(`data-rm="rows:${r.id}"`)}</td>` : ''}</tr>`)).join('')}</tbody></table>
     ${edit ? `<div class="cs-actions"><button type="button" class="cs-add" data-pick>+ Planos da shotlist</button><button type="button" class="cs-add" data-addrow>+ Linha</button><button type="button" class="cs-add" data-addband>+ Faixa (ex: almoço, slider in)</button></div>` : ''}
     <div class="cs-foot">${f('footer', 'WRAP', 'b')}</div>
   </div></div>`;
@@ -147,10 +147,10 @@ function studioHtml(d) {
         <span class="cst-acts"><button type="button" class="btn primary sm" data-pick>${ICON.plus} Planos da shotlist</button></span></div>
       <div class="cst-tw"><table class="cst-t cst-shots"><thead><tr><th class="cst-num">#</th>${d.cols.map((c, i) => `<th><span class="cst-colh"><input class="cst-in" data-p="cols.${i}.label" value="${esc(c.label)}" aria-label="Nome da coluna">${x(`data-rmcol="${c.id}"`)}</span></th>`).join('')}<th class="cst-ctl"><button type="button" class="cst-x plus" data-addcol title="Juntar coluna" aria-label="Juntar coluna">+</button></th></tr></thead>
         <tbody>${(() => { let n = 0; return d.rows.map((r, i) => {
-          const ctl = `<td class="cst-ctl">${r.kind === 'band' ? `<button type="button" class="cst-mv" data-tone="${r.id}" title="Mudar cor da faixa">◐</button>` : ''}<button type="button" class="cst-mv" data-mv="${r.id}:-1" aria-label="Subir">↑</button><button type="button" class="cst-mv" data-mv="${r.id}:1" aria-label="Descer">↓</button>${x(`data-rm="rows:${r.id}"`)}</td>`;
+          const ctl = `<td class="cst-ctl">${r.kind === 'band' ? `<button type="button" class="cst-mv" data-tone="${r.id}" title="Mudar cor da faixa">◐</button>` : `<button type="button" class="cst-mv cst-optb ${r.opt ? 'on' : ''}" data-opt="${r.id}" title="${r.opt ? 'Facultativo (fundo laranja) — clicar para tirar' : 'Marcar como facultativo (fundo laranja)'}" aria-pressed="${r.opt ? 'true' : 'false'}">F</button>`}<button type="button" class="cst-mv" data-mv="${r.id}:-1" aria-label="Subir">↑</button><button type="button" class="cst-mv" data-mv="${r.id}:1" aria-label="Descer">↓</button>${x(`data-rm="rows:${r.id}"`)}</td>`;
           if (r.kind === 'band') return `<tr class="cst-band ${r.tone || 'grey'}" data-row="${r.id}"><td colspan="${d.cols.length + 1}">${f(`rows.${i}.text`, 'ex: ALMOÇO 13:00 - 14:00')}</td>${ctl}</tr>`;
           n += 1;
-          return `<tr data-row="${r.id}"><td class="cst-num"><span>${esc(r.num ?? n)}</span></td>${d.cols.map((c) => `<td class="${/resumo|t[eé]cnico|descri|a[cç][aã]o/i.test(c.label) ? 'wide' : ''}"><textarea class="cst-in" rows="1" data-p="rows.${i}.cells.${c.id}" aria-label="${esc(c.label)}">${esc(r.cells?.[c.id] ?? '')}</textarea></td>`).join('')}${ctl}</tr>`;
+          return `<tr class="${r.opt ? 'cst-fac' : ''}" data-row="${r.id}"><td class="cst-num"><span>${esc(r.num ?? n)}</span></td>${d.cols.map((c) => `<td class="${/resumo|t[eé]cnico|descri|a[cç][aã]o/i.test(c.label) ? 'wide' : ''}"><textarea class="cst-in" rows="1" data-p="rows.${i}.cells.${c.id}" aria-label="${esc(c.label)}">${esc(r.cells?.[c.id] ?? '')}</textarea></td>`).join('')}${ctl}</tr>`;
         }).join(''); })()}</tbody></table></div>
       <div class="row wrap-gap">${add('data-addrow', 'Linha')}${add('data-addband', 'Faixa (almoço, slider in…)')}</div>
     </section>
@@ -474,6 +474,7 @@ export function callsheetTool(main, p, tool, { edit = false } = {}) {
     on('[data-addveh]', () => d.vehicles.push({ id: uid(), name: '', driver: '', call: '', obs: '' }));
     on('[data-adddn]', () => d.deptNotes.push({ id: uid(), dept: '', text: '' }));
     on('[data-tone]', (b) => { const r = d.rows.find((y) => y.id === b.dataset.tone); r.tone = r.tone === 'yellow' ? 'grey' : 'yellow'; });
+    on('[data-opt]', (b) => { const r = d.rows.find((y) => y.id === b.dataset.opt); if (r.opt) delete r.opt; else r.opt = true; }); // facultativo: a linha fica a laranja
     on('[data-mv]', (b) => { const [id, dir] = b.dataset.mv.split(':'); const i = d.rows.findIndex((y) => y.id === id); const j = i + Number(dir); if (j < 0 || j >= d.rows.length) return; [d.rows[i], d.rows[j]] = [d.rows[j], d.rows[i]]; });
     main.querySelectorAll('[data-rm]').forEach((b) => b.addEventListener('click', async () => {
       const [list, id] = b.dataset.rm.split(':');
@@ -664,6 +665,7 @@ async function thumbOf(path) {
   })();
   thumbCache.set(path, job); return job;
 }
+export const OPT_BG = '#F8C38B'; // fundo dos planos facultativos (laranja)
 async function withRefs(list, p) {
   const copy = list.map((sh) => JSON.parse(JSON.stringify(sh)));
   const { data: shots } = await sb.from('shots').select('id, code, image_path').eq('project_id', p.id);
@@ -861,7 +863,7 @@ async function exportXlsx(list) {
     d.rows.forEach((row) => {
       if (row.kind === 'band') span(r, 1, N, row.text, { bold: true, fill: row.tone === 'yellow' ? YEL : GRY, left: row.tone !== 'yellow' });
       else {
-        d.cols.forEach((c, i) => span(r, ...sc(i), c.ref ? '' : row.cells?.[c.id] ?? ''));
+        d.cols.forEach((c, i) => span(r, ...sc(i), c.ref ? '' : row.cells?.[c.id] ?? '', row.opt ? { fill: argb(OPT_BG) } : undefined));
         // foto de referência: dentro da célula da primeira coluna, com a altura da linha à medida
         const ci = d.cols.findIndex((c) => c.ref);
         if (ci >= 0 && row._img && !row._remote) {
