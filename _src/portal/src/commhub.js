@@ -2,7 +2,7 @@ import { DB_SCHEMA, sb, esc, state, dueInfo, fmtDate, STATUS, ICON, toast, initi
 import { loadPeople, editTask, addTaskModal } from './tasks.js';
 
 // Menu da produtora (início de uma comunidade → separador "Produtora"): a visão da comunidade toda, além dos projetos.
-// Três colunas: objetivos (por cumprir / cumpridos), tarefas internas (Central de Produção) e tarefas nos projetos.
+// Três colunas: objetivos (para breve, gerais e cumpridos), tarefas internas (Central de Produção) e tarefas nos projetos.
 // Os objetivos vivem em studio.community_goals; as tarefas são as de sempre (studio.tasks).
 
 const NEXT = { todo: 'doing', doing: 'done', done: 'todo' };
@@ -10,6 +10,9 @@ const SICON = { todo: ICON.circle, doing: ICON.half, done: ICON.done };
 // cores dos objetivos: cada novo objetivo leva a seguinte (dá para trocar no objetivo)
 export const GOAL_COLORS = ['#e5579b', '#d9731f', '#b88a00', '#1f9a5c', '#14857f', '#0071e3', '#5e5ce6', '#bf5af2', '#d93a3a'];
 const HEX = /^#[0-9a-f]{6}$/i;
+// dois tipos de objetivo: para breve (o próximo passo) e gerais (o rumo da produtora)
+const HOR = { breve: ['Para breve', 'Novo objetivo para breve…'], geral: ['Gerais', 'Novo objetivo geral…'] };
+const horOf = (g) => (g.horizon === 'geral' ? 'geral' : 'breve');
 const prefKey = (cid) => `portal-hub-mine-${cid}`;
 
 export function mountCommHub(root, comm, { onSummary } = {}) {
@@ -46,7 +49,7 @@ export function mountCommHub(root, comm, { onSummary } = {}) {
       <button type="button" class="g-main" data-gact="edit">
         <span class="g-title">${esc(g.title)}</span>
         ${g.notes ? `<span class="g-notes">${esc(g.notes)}</span>` : ''}
-        <span class="g-meta">${g.done_at ? `<span class="g-when">Cumprido a ${esc(fmtDate(g.done_at))}</span>` : d ? `<span class="due due-${d.tone}">${esc(d.label)}</span>` : ''}</span>
+        <span class="g-meta">${g.done_at ? `<span class="g-when">Cumprido a ${esc(fmtDate(g.done_at))}</span><span class="g-hor">${horOf(g) === 'geral' ? 'Geral' : 'Para breve'}</span>` : d ? `<span class="due due-${d.tone}">${esc(d.label)}</span>` : ''}</span>
       </button>
     </li>`;
   };
@@ -86,10 +89,12 @@ export function mountCommHub(root, comm, { onSummary } = {}) {
         <section class="hub-col hub-goals" aria-labelledby="hub-g">
           <header class="hub-h"><h2 id="hub-g">Objetivos</h2><span class="muted small">${todo.length} por cumprir</span></header>
           <div class="hub-prog" aria-hidden="true"><i style="width:${pct}%"></i></div>
-          <form class="hub-add" data-gadd><input name="t" placeholder="Novo objetivo…" aria-label="Novo objetivo" autocomplete="off"><button class="btn primary sm" aria-label="Juntar objetivo">${ICON.plus}</button></form>
           ${st.goalsErr ? `<p class="muted small">${esc(st.goalsErr)}</p>` : ''}
-          <h3 class="hub-sub">Por cumprir <b>${todo.length}</b></h3>
-          ${todo.length ? `<ul class="goal-list">${todo.map(goalCard).join('')}</ul>` : '<p class="empty-note sm">Sem objetivos por cumprir. Escreve o primeiro em cima.</p>'}
+          ${Object.entries(HOR).map(([k, [label, ph]]) => { const list = todo.filter((g) => horOf(g) === k); return `<div class="hub-hor hor-${k}">
+            <h3 class="hub-sub">${label} <b>${list.length}</b></h3>
+            <form class="hub-add" data-gadd="${k}"><input name="t" placeholder="${esc(ph)}" aria-label="${esc(ph)}" autocomplete="off"><button class="btn primary sm" aria-label="Juntar objetivo ${k === 'geral' ? 'geral' : 'para breve'}">${ICON.plus}</button></form>
+            ${list.length ? `<ul class="goal-list">${list.map(goalCard).join('')}</ul>` : `<p class="muted small hub-none">${k === 'geral' ? 'Sem objetivos gerais por cumprir: o rumo a longo prazo (ex.: ganhar um concurso, ter 5 clientes fixos).' : 'Sem objetivos para breve: o que querem cumprir nas próximas semanas.'}</p>`}
+          </div>`; }).join('')}
           <button type="button" class="hub-sub hub-toggle" data-showdone aria-expanded="${st.showDone}">Cumpridos <b>${done.length}</b>${ICON.chev}</button>
           ${st.showDone ? (done.length ? `<ul class="goal-list done">${done.map(goalCard).join('')}</ul>` : '<p class="muted small">Ainda nenhum. Quando cumprirem um, carreguem no círculo.</p>') : ''}
         </section>
@@ -109,13 +114,13 @@ export function mountCommHub(root, comm, { onSummary } = {}) {
   }
 
   // ---- objetivos ----
-  async function addGoal(title) {
+  async function addGoal(title, horizon = 'breve') {
     const color = GOAL_COLORS[st.goals.length % GOAL_COLORS.length];
     const position = st.goals.reduce((a, g) => Math.max(a, g.position || 0), 0) + 1;
-    const { data, error } = await sb.from('community_goals').insert({ community_id: comm.id, title, color, position }).select().single();
+    const { data, error } = await sb.from('community_goals').insert({ community_id: comm.id, title, color, position, horizon }).select().single();
     if (error) return toast(error.message);
-    if (!st.goals.some((g) => g.id === data.id)) st.goals.push(data);
-    draw(); root.querySelector('[data-gadd] input')?.focus();
+    if (!st.goals.some((g) => g.id === data.id)) st.goals.push({ horizon, ...data });
+    draw(); root.querySelector(`[data-gadd="${horizon}"] input`)?.focus();
   }
   async function toggleGoal(g) {
     const prev = g.done_at; g.done_at = prev ? null : new Date().toISOString(); draw();
@@ -132,6 +137,7 @@ export function mountCommHub(root, comm, { onSummary } = {}) {
         <div class="grid2">
           <div class="field"><label for="gd">Prazo</label><input id="gd" name="due" type="date" value="${esc(g.due || '')}"></div>
           <div class="field"><label for="gs">Estado</label><select id="gs" name="state"><option value="todo" ${g.done_at ? '' : 'selected'}>Por cumprir</option><option value="done" ${g.done_at ? 'selected' : ''}>Cumprido</option></select></div>
+          <div class="field"><label for="gh">Tipo</label><select id="gh" name="horizon"><option value="breve" ${horOf(g) === 'breve' ? 'selected' : ''}>Para breve</option><option value="geral" ${horOf(g) === 'geral' ? 'selected' : ''}>Geral</option></select></div>
         </div>
         <div class="field"><span class="label">Cor</span><div class="look-sw">${GOAL_COLORS.map((c) => `<label class="look-c ${c === cur ? 'on' : ''}" style="--c:${c}"><input type="radio" name="color" value="${c}" ${c === cur ? 'checked' : ''} class="vh">&nbsp;</label>`).join('')}</div></div>
         <div class="row between">
@@ -143,7 +149,7 @@ export function mountCommHub(root, comm, { onSummary } = {}) {
     m.el.querySelector('form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const f = Object.fromEntries(new FormData(e.target));
-      const patch = { title: f.title.trim() || g.title, notes: f.notes || '', due: f.due || null, color: f.color || cur, done_at: f.state === 'done' ? g.done_at || new Date().toISOString() : null };
+      const patch = { title: f.title.trim() || g.title, notes: f.notes || '', due: f.due || null, color: f.color || cur, horizon: f.horizon === 'geral' ? 'geral' : 'breve', done_at: f.state === 'done' ? g.done_at || new Date().toISOString() : null };
       const { data, error } = await sb.from('community_goals').update(patch).eq('id', g.id).select().single();
       if (error) return toast(error.message);
       Object.assign(g, data); m.close(); draw();
@@ -180,7 +186,7 @@ export function mountCommHub(root, comm, { onSummary } = {}) {
     const f = e.target.closest('form'); if (!f) return;
     e.preventDefault();
     const v = String(f.querySelector('input')?.value || '').trim(); if (!v) return;
-    if (f.matches('[data-gadd]')) addGoal(v);
+    if (f.matches('[data-gadd]')) addGoal(v, f.dataset.gadd === 'geral' ? 'geral' : 'breve');
     else if (f.matches('[data-tadd]')) addInternal(v);
   });
   root.addEventListener('click', (e) => {

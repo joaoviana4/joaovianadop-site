@@ -270,3 +270,9 @@ input[type=date], input[type=time], input[type=datetime-local], input[type=month
 .hub-proj { display: inline-flex; align-items: center; gap: 5px; }
 .hub-proj i { width: 8px; height: 8px; border-radius: 50%; background: var(--pc); }
 .empty-note.sm { padding: 14px; font-size: 13px; margin: 0; }
+
+.hub-hor { display: flex; flex-direction: column; gap: 8px; }
+.hub-hor.hor-geral { padding-top: 6px; border-top: 1px dashed var(--line); }
+.hub-hor .hub-sub { margin-top: 4px; }
+.hub-none { margin: 0; }
+.g-hor { padding: 0 7px; border-radius: 99px; background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--muted); }
