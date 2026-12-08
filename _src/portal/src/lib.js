@@ -269,7 +269,7 @@ export function loadComms() {
   return commsP;
 }
 async function loadCommsNow() {
-  const { data } = await sb.from('community_members').select('role, perms, communities(id, name, slug, color, logo_path, business, created_at)').eq('user_id', state.user.id);
+  const { data } = await sb.from('community_members').select('role, perms, communities(id, name, slug, color, logo_path, cover_path, cover_frame, business, created_at)').eq('user_id', state.user.id);
   state.comms = (data || []).filter((x) => x.communities).map((x) => ({ ...x.communities, my_role: x.role, my_perms: x.perms || [] })).sort((a, b) => a.name.localeCompare(b.name, 'pt'));
   return state.comms;
 }

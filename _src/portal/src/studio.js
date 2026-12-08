@@ -10,8 +10,9 @@ import { onWrite, setWriteGuard } from './undo.js';
 import { applyHero, heroEditor, heroTitle } from './herobanner.js';
 import { aheadNotice, bindAhead, aheadOf, stageOptions, projectStrip, bindStrip, phaseBar, bindPhaseBar, shows, modKey, toolKey, selPhase, setSelPhase, phaseLabel, phasesOf, setToolPhase, stagesOn } from './phases.js';
 import { projectSearch } from './psearch.js';
-import { projectLookModal, coverLayer } from './projlook.js';
-import { setProjectAccent } from './appearance.js';
+import { projectLookModal, commLookModal, coverLayer } from './projlook.js';
+import { mountCommHub } from './commhub.js';
+import { setProjectAccent, setCommAccent } from './appearance.js';
 import { mountTasks, loadPeople, clearPeopleCache, addTaskModal } from './tasks.js';
 import { TOOL_KINDS, tableTool, timelineTool, tableTemplate } from './tools.js';
 import { isFolder, loadChildren, rollup, childrenSection, budgetChildrenPanel } from './folders.js';
@@ -122,7 +123,7 @@ async function route() {
   if (parts[0] === 'c' && parts[1]) {
     const c = commById(parts[1]) || (await loadComms(), commById(parts[1]));
     if (!c) { setCtx(); toast('Não tens acesso a esta comunidade.'); return go('#/'); }
-    setCtx({ comm: c });
+    setCtx({ comm: c }); setCommAccent(c.color);
     if (parts[2] === 'central') {
       if (!c.business || !isStaff()) return go(`#/c/${c.id}`);
       const { data } = await sb.from('projects').select('id').eq('is_central', true).eq('community_id', c.id).limit(1).maybeSingle();
@@ -135,7 +136,7 @@ async function route() {
     return homePage(c);
   }
   setCtx();
-  leaveProject(); setProjectAccent(null);
+  leaveProject(); setProjectAccent(null); setCommAccent(null);
   if (parts[0] === 'central') return go(state.comms.find((c) => c.business) ? `#/c/${state.comms.find((c) => c.business).id}/central` : '#/');
   if (parts[0] === 'tarefas') return tasksPage();
   if (parts[0] === 'equipamento') return gearDbPage();
@@ -240,17 +241,46 @@ function popMenu(btn, title, items) {
   onCleanup(close);
 }
 
+// separador escolhido no início de cada comunidade (fica neste computador)
+const commView = (c) => { try { return localStorage.getItem(`portal-cview-${c.id}`) === 'produtora' ? 'produtora' : 'projetos'; } catch { return 'projetos'; } };
+const setCommView = (c, v) => { try { localStorage.setItem(`portal-cview-${c.id}`, v); } catch { /* nada */ } };
+// capa da comunidade no topo do início (com o enquadramento escolhido em "Capa e cor")
+function commHero(el, c) {
+  if (!el || !c?.cover_path) return;
+  const put = (u) => { if (!u || el.querySelector('.cov-img')) return; el.insertAdjacentHTML('afterbegin', coverLayer(u, c.cover_frame, true)); el.classList.add('hero-covered', 'hero-on-dark'); };
+  const k = knownUrl(c.cover_path); if (k) put(k); else signedUrls([c.cover_path]).then((m) => put(m[c.cover_path])).catch(() => {});
+}
 async function homePage(comm = null) {
   const staff = isStaff();
   if (homeState.scope !== (comm?.id || '')) { homeState.scope = comm?.id || ''; homeState.tab = 'active'; homeState.mine = false; }
-  app.innerHTML = `<div class="page">${header(comm ? 'comm' : 'home')}
-    <section class="hero"><div class="grain-layer" aria-hidden="true"></div>
-      ${comm ? '' : `<button type="button" class="hero-edit" data-hero-edit title="Personalizar o banner (só para ti)">${ICON.palette} Personalizar</button>`}
+  // comunidade: capa (comunidades.cover_path) e, para a equipa, dois separadores — a produtora (objetivos e tarefas) e os projetos
+  const hubOn = IS_STUDIO && !!comm && staff;
+  const view = hubOn ? commView(comm) : 'projetos';
+  const heroHtml = `<section class="hero ${comm ? 'hero-commbg' : ''}" ${comm ? `data-covfor="${comm.id}"` : ''}><div class="grain-layer" aria-hidden="true"></div>
+      ${comm ? (isAdmin() && IS_STUDIO ? `<button type="button" class="hero-edit" data-comm-look title="Mudar a capa e a cor da comunidade">${ICON.image} Capa e cor</button>` : '') : `<button type="button" class="hero-edit" data-hero-edit title="Personalizar o banner (só para ti)">${ICON.palette} Personalizar</button>`}
       <div class="wrap hero-in">
         <div>${comm ? `<div class="hero-comm">${isLogo(comm.logo_path) ? commMark(comm, 'hero-logo') : ''}<div><p class="hero-kicker">${isLogo(comm.logo_path) ? '' : `<i style="background:${esc(comm.color)}"></i>`}Comunidade · ${esc(ROLES[comm.my_role])}</p><h1 class="hero-h">${esc(comm.name)}</h1></div></div>` : `<p class="hero-kicker hero-kick-w" data-hero-kicker hidden></p><h1 class="hero-h" data-hero-title>${esc(heroTitle())}</h1>`}<p class="hero-p" data-hero>&nbsp;</p></div>
         ${staff ? `<button type="button" class="btn cream" data-new>${ICON.plus} Novo projeto</button>` : ''}
       </div>
     </section>
+    ${hubOn ? `<div class="wrap comm-tabs-w"><div class="comm-tabs" role="tablist" aria-label="Vista da comunidade">${[['produtora', comm.business ? 'Produtora' : 'Comunidade', ICON.home], ['projetos', 'Projetos', ICON.board]].map(([k, v, ic]) => `<button type="button" role="tab" aria-selected="${view === k}" data-cview="${k}">${ic}<span>${v}</span></button>`).join('')}</div></div>` : ''}`;
+  const bindCommTop = () => {
+    if (!comm) return;
+    commHero(app.querySelector('.hero'), comm);
+    app.querySelector('[data-comm-look]')?.addEventListener('click', () => commLookModal(comm, async () => { await loadComms(); const c2 = commById(comm.id) || comm; setCtx({ comm: c2 }); homePage(c2); }));
+    app.querySelectorAll('[data-cview]').forEach((b) => b.addEventListener('click', () => { if (b.getAttribute('aria-selected') === 'true') return; setCommView(comm, b.dataset.cview); homePage(comm); }));
+  };
+  if (view === 'produtora') {
+    app.innerHTML = `<div class="page">${header('comm')}${heroHtml}<div class="wrap hub-wrap" data-hub></div></div>`;
+    bindHeader(app); bindCommTop();
+    app.querySelector('[data-new]')?.addEventListener('click', () => newProject({ comm }));
+    const heroP = app.querySelector('[data-hero]');
+    const hub = mountCommHub(app.querySelector('[data-hub]'), comm, { onSummary: (s) => { if (heroP) heroP.textContent = `${s.goalsOpen} ${s.goalsOpen === 1 ? 'objetivo' : 'objetivos'} por cumprir · ${s.tasksOpen} ${s.tasksOpen === 1 ? 'tarefa' : 'tarefas'} por fazer.`; } });
+    onCleanup(() => hub.destroy());
+    return;
+  }
+  app.innerHTML = `<div class="page">${header(comm ? 'comm' : 'home')}
+    ${heroHtml}
     <div class="wrap home-grid">
       <section aria-labelledby="h-proj" class="home-main">
         <div class="row between wrap-gap">
@@ -288,7 +318,7 @@ async function homePage(comm = null) {
         <a class="side-link" href="#/equipamento">${ICON.camera || ICON.board} Base de dados de equipamento</a>
       </aside>
     </div></div>`;
-  bindHeader(app);
+  bindHeader(app); bindCommTop();
   if (!comm) { const he = app.querySelector('.hero'); applyHero(he); heroEditor(he); }
   app.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => { homeState.tab = b.dataset.tab; homePage(comm); }));
   app.querySelector('[data-new]')?.addEventListener('click', () => newProject({ comm }));
@@ -828,12 +858,13 @@ async function loadProject(id, { fresh = false } = {}) {
   if (!fresh && c && Date.now() - c.t < 60000) {
     const p = c.p;
     setCtx({ comm: p.community_id ? commById(p.community_id) : null, project: p });
-    setReadOnly(p); setProjectAccent(p.accent);
+    setReadOnly(p); setCommAccent(p.community_id ? commById(p.community_id)?.color : null); setProjectAccent(p.accent);
     return p;
   }
   const p = await loadProjectNow(id);
   if (p) projCache.set(id, { t: Date.now(), p }); else projCache.delete(id);
-  setReadOnly(p); setProjectAccent(p?.accent);
+  // num projeto de uma comunidade: a cor da comunidade, se o projeto não tiver a sua
+  setReadOnly(p); setCommAccent(p?.community_id ? commById(p.community_id)?.color : null); setProjectAccent(p?.accent);
   return p;
 }
 // tudo o que o projeto precisa num só pedido (project_boot, na base de dados); se falhar, os pedidos de antes
@@ -1736,7 +1767,7 @@ async function communityTeamPage(c) {
       <section class="panel stack"><h2 class="h3">Comunidade</h2>
         <form class="stack" data-csettings>
           <div class="grid2"><div class="field"><label for="ccn">Nome</label><input id="ccn" name="name" value="${esc(c.name)}" required></div>
-          <div class="field"><span class="label">Cor</span><div class="look-sw">${COMM_COLORS.map((col) => `<label class="look-c ${col === c.color ? 'on' : ''}" style="--c:${col}"><input type="radio" name="color" value="${col}" ${col === c.color ? 'checked' : ''} class="vh">&nbsp;</label>`).join('')}</div></div></div>
+          <div class="field"><span class="label">Capa e cor</span><div class="row wrap-gap"><span class="look-c on comm-cur" style="--c:${esc(c.color)}" title="${esc(c.color)}"></span><button type="button" class="btn ghost sm" data-clook>${ICON.image} Capa e cor…</button><small class="muted">A cor é o tema da comunidade (preto + esta cor); a capa aparece no topo do início.</small></div></div></div>
           <div class="field"><span class="label">Logo</span><div class="row wrap-gap comm-logo-f">${commMark(c, 'comm-logo-pv')}<button type="button" class="btn ghost sm" data-logoup>${ICON.image || ICON.plus} ${isLogo(c.logo_path) ? 'Mudar o logo' : 'Carregar logo'}</button>${isLogo(c.logo_path) ? '<button type="button" class="link-btn small danger-text" data-logorm>Tirar o logo</button>' : ''}<small class="muted">Quadrado de preferência. Aparece no topo, no início e na lista de comunidades.</small></div></div>
           <label class="sc-opt"><input type="checkbox" name="business" ${c.business ? 'checked' : ''}><span><strong>Parte business</strong><small>Central de Produção com a visão geral, finanças e tarefas internas.</small></span></label>
           <div class="row between"><button type="button" class="btn ghost danger-text" data-leave>Sair da comunidade</button><button class="btn primary">Guardar</button></div>
@@ -1801,7 +1832,7 @@ async function communityTeamPage(c) {
     i.click();
   });
   form.querySelector('[data-logorm]')?.addEventListener('click', () => saveLogo(null));
-  form.querySelectorAll('input[name=color]').forEach((r) => r.addEventListener('change', () => form.querySelectorAll('.look-c').forEach((l) => l.classList.toggle('on', l.contains(r) && r.checked))));
+  form.querySelector('[data-clook]')?.addEventListener('click', () => commLookModal(c, async () => { await loadComms(); const c2 = commById(c.id) || c; setCtx({ comm: c2 }); communityTeamPage(c2); }));
   form.addEventListener('submit', async (e) => {
     e.preventDefault(); const f = new FormData(form);
     const { error } = await sb.from('communities').update({ name: String(f.get('name')).trim() || c.name, color: f.get('color') || c.color, business: !!f.get('business') }).eq('id', c.id);
