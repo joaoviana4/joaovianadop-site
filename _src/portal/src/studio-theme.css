@@ -194,7 +194,9 @@ input[type=date], input[type=time], input[type=datetime-local], input[type=month
 .pl-cover svg { width: 16px; height: 16px; }
 
 /* capa com enquadramento: a imagem é uma camada por baixo do conteúdo (posição + zoom) */
-.proj-cover, .fold-cover, .pm-head, .pl-cover { overflow: hidden; isolation: isolate; }
+/* .proj-cover sem isolation: senão o link do cartão (z-index 1) fica por cima dos botões da capa (⋯) */
+.proj-cover { overflow: hidden; }
+.fold-cover, .pm-head, .pl-cover { overflow: hidden; isolation: isolate; }
 .cov-img { position: absolute; inset: 0; z-index: 0; background-repeat: no-repeat; background-size: cover; pointer-events: none; }
 .cov-img.shade::after { content: ''; position: absolute; inset: 0; background: linear-gradient(rgba(12,12,18,.15), rgba(12,12,18,.75)); }
 .pl-cover .cov-img.shade::after { background: linear-gradient(rgba(12,12,18,0), rgba(12,12,18,.35)); }
