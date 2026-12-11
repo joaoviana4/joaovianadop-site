@@ -904,7 +904,7 @@
       "Series Pilot": "Piloto de série", "Fashion Film": "Fashion film", "Live Session": "Live session",
       "Director of Photography": "Diretor de Fotografia", "Director": "Realizador", "Co-director": "Corealizador",
       "Creative Director": "Diretor Criativo", "Colorist": "Colorista", "Editor": "Montador",
-      "Role": "Função", "Type": "Tipo", "Year": "Ano", "Watch": "Ver", "Next project": "Próximo projeto", "Coming soon": "Em breve",
+      "Role": "Função", "Type": "Tipo", "Year": "Ano", "Watch": "Ver", "Next project": "Próximo projeto", "Coming soon": "Em breve", "In pre-production": "Em pré-produção",
       "Show me more": "Mostrar mais", "Show less": "Mostrar menos", "Let me know more": "Quero saber mais",
       "Want to talk about this project?": "Queres falar sobre este projeto?", "Get in touch": "Contacto",
       "Test": "Teste", "Final": "Final", "Surprise me": "Surpreende-me", "Close ✕": "Fechar ✕",
@@ -1164,7 +1164,7 @@
             <div class="label"><span class="num">${String(i + 1).padStart(2, "0")}</span><span class="txt">${esc(label)}</span></div>
             <div class="frame">
               <div class="media">${media(p, "Still — " + esc(p.title))}</div>
-              ${p.soon ? `<span class="soon">${t("Coming soon")}</span>` : ""}${p.wip ? `<span class="soon">WIP</span>` : ""}
+              ${p.soon ? `<span class="soon">${t("Coming soon")}</span>` : ""}${p.wip ? `<span class="soon">${t("In pre-production")}</span>` : ""}
               <div class="info">${esc(t(p.type) || "")}${p.year ? `<span>${p.year}</span>` : ""}</div>
             </div>
           </a>
