@@ -159,6 +159,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     stage.style.backgroundSize = `${96 * k}px ${96 * k}px`;
     onZoom && onZoom(k);
     placeBar && placeBar();
+    clearTimeout(applyView.s); applyView.s = setTimeout(sharpen, 180);
     clearTimeout(applyView.t);
     applyView.t = setTimeout(() => { try { localStorage.setItem(viewKey, JSON.stringify(st.view)); } catch { /* sem armazenamento */ } }, 300);
   }
@@ -202,6 +203,57 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
 
   // ---------- desenhar cartões ----------
   let urls = {};
+  // Imagens: no board mostra-se uma miniatura (data.thumb, ~480 px); a imagem inteira só quando o cartão fica grande
+  // no ecrã (zoom). Assim um board com centenas de fotos não tem de descodificar centenas de imagens grandes.
+  const THUMB = 480;
+  const bigOnScreen = (it) => it.w * st.view.k * (window.devicePixelRatio || 1) > THUMB * 1.15;
+  const imgSrc = (it) => { const d = it.data || {}; return (d.thumb && urls[d.thumb] && !bigOnScreen(it)) ? urls[d.thumb] : urls[d.path]; };
+  // depois de mexer no zoom: troca miniatura ↔ imagem inteira só nos cartões que estão à vista
+  function sharpen() {
+    const r = stage.getBoundingClientRect(); const { x, y, k } = st.view;
+    const need = [];
+    items.forEach((it) => {
+      if (it.kind !== 'image' || !it.data?.thumb || !it.data?.path) return;
+      const img = world.querySelector(`[data-id="${it.id}"] .img-crop img`); if (!img) return;
+      const vis = it.x * k + x < r.width && (it.x + it.w) * k + x > 0 && it.y * k + y < r.height && (it.y + it.h) * k + y > 0;
+      const want = vis && bigOnScreen(it) ? it.data.path : it.data.thumb;
+      if (!urls[want]) { need.push(want); return; }
+      if (img.getAttribute('src') !== urls[want]) img.src = urls[want];
+    });
+    if (need.length) signedUrls(need).then((u) => { urls = { ...urls, ...u }; sharpen(); });
+  }
+  // miniatura a partir de uma imagem (blob): webp com o lado maior = THUMB
+  async function makeThumb(blob) {
+    const bmp = await createImageBitmap(blob);
+    const s = Math.min(1, THUMB / Math.max(bmp.width, bmp.height));
+    const cv = document.createElement('canvas'); cv.width = Math.max(1, Math.round(bmp.width * s)); cv.height = Math.max(1, Math.round(bmp.height * s));
+    cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height); bmp.close?.();
+    const out = await new Promise((r) => cv.toBlob(r, 'image/webp', 0.8)); cv.width = cv.height = 0;
+    return out;
+  }
+  async function uploadThumb(blob) {
+    const t = await makeThumb(blob); const path = `${projectId}/board/t-${crypto.randomUUID()}.webp`;
+    const { error } = await sb.storage.from(BUCKET).upload(path, t, { contentType: 'image/webp', upsert: false });
+    if (error) throw error; return path;
+  }
+  // imagens antigas sem miniatura: fazem-se aos poucos, em segundo plano, por quem abre o board (só uma vez)
+  async function backfillThumbs() {
+    const todo = [...items.values()].filter((it) => it.kind === 'image' && it.data?.path && !it.data.thumb && !it.data.shared && !/\\.gif$/i.test(it.data.path));
+    for (const it of todo) {
+      if (st.dead) return;
+      try {
+        const u = urls[it.data.path] || (await signedUrls([it.data.path]))[it.data.path]; if (!u) continue;
+        const res = await fetch(u); if (!res.ok) continue;
+        const path = await uploadThumb(await res.blob());
+        const cur = items.get(it.id); if (!cur || cur.data?.thumb) { await sb.storage.from(BUCKET).remove([path]); continue; }
+        const data = { ...cur.data, thumb: path };
+        const { error } = await sb.from('board_items').update({ data }).eq('id', it.id);
+        if (error) { await sb.storage.from(BUCKET).remove([path]); return; } // sem permissão para mexer: pára
+        cur.data = data; urls = { ...urls, ...(await signedUrls([path])) };
+        const img = world.querySelector(`[data-id="${it.id}"] .img-crop img`); if (img && !bigOnScreen(cur)) img.src = urls[path];
+      } catch { /* fica para a próxima */ }
+    }
+  }
   let covers = {}; // capa automática: a primeira imagem do board de dentro
   function inner(it) {
     const d = it.data || {};
@@ -210,7 +262,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
       case 'note': return `<div class="txt note-txt" data-field="text" style="${fmtStyle('note', d.fmt)}">${d.html ? cleanHtml(d.html) : esc(d.text || '')}</div>`;
       case 'title': return `<div class="txt title-txt" data-field="text" style="${fmtStyle('title', d.fmt)}">${d.html ? cleanHtml(d.html) : esc(d.text || 'Título')}</div>`;
       // recorte: pegas a meio de cada lado da imagem (cropSliders, em cardEl)
-      case 'image': return `${urls[d.path] ? `<div class="img-crop"><img src="${esc(urls[d.path])}" alt="${esc(d.caption || '')}" draggable="false" style="${d.crop ? cropImgStyle(d.crop) : 'width:100%;height:100%;object-fit:cover'}"></div>` : '<div class="img-wait">A carregar…</div>'}${d.caption ? `<div class="caption">${esc(d.caption)}</div>` : ''}`;
+      case 'image': return `${urls[d.path] || urls[d.thumb] ? `<div class="img-crop"><img src="${esc(imgSrc(it))}" alt="${esc(d.caption || '')}" draggable="false" loading="lazy" decoding="async" style="${d.crop ? cropImgStyle(d.crop) : 'width:100%;height:100%;object-fit:cover'}"></div>` : '<div class="img-wait">A carregar…</div>'}${d.caption ? `<div class="caption">${esc(d.caption)}</div>` : ''}`;
       case 'palette': return `<div class="txt card-h" data-field="title">${esc(d.title || 'Paleta')}</div>
         <div class="swatches">${(d.colors || []).map((c, i) => `<div class="sw"><button type="button" data-ui="color" data-i="${i}" style="background:${esc(c)}" aria-label="Mudar cor ${esc(c)}"></button><span>${esc(c.toUpperCase())}</span><button type="button" class="x" data-ui="rmcolor" data-i="${i}" aria-label="Tirar cor">${ICON.close}</button></div>`).join('')}
         <button type="button" class="sw-add" data-ui="addcolor" aria-label="Juntar cor">${ICON.plus}</button></div>`;
@@ -1019,7 +1071,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   async function cleanupFiles(it) {
     const path = it.data?.path; if (!path) return;
     if (it.kind === 'image' && it.data.shared) return; // vem do storyboard, do elenco, dos décors…: o ficheiro é deles
-    if (it.kind === 'image') { const { count } = await sb.from('board_items').select('id', { count: 'exact', head: true }).eq('project_id', projectId).eq('data->>path', path); if (!count) await sb.storage.from(BUCKET).remove([path]); return; }
+    if (it.kind === 'image') { const { count } = await sb.from('board_items').select('id', { count: 'exact', head: true }).eq('project_id', projectId).eq('data->>path', path); if (!count) await sb.storage.from(BUCKET).remove([path, it.data.thumb].filter(Boolean)); return; }
     if (it.kind !== 'audio' || it.data.shared) return;
     const [{ count }, { data: pr }, { data: tools }] = await Promise.all([
       sb.from('board_items').select('id', { count: 'exact', head: true }).eq('project_id', projectId).eq('kind', 'audio').eq('data->>path', path),
@@ -1093,10 +1145,11 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
             const path = `${projectId}/board/${crypto.randomUUID()}.webp`;
             const { error } = await sb.storage.from(BUCKET).upload(path, blob, { contentType: 'image/webp', upsert: false });
             if (error) throw error;
-            const data = { ...it.data, path, w: Math.round(bw * k), h: Math.round(bh * k) }; delete data.pdf;
+            let thumb = null; try { thumb = await uploadThumb(blob); } catch { /* sem miniatura: fica a imagem inteira */ }
+            const data = { ...it.data, path, ...(thumb ? { thumb } : {}), w: Math.round(bw * k), h: Math.round(bh * k) }; delete data.pdf;
             const { error: e2 } = await sb.from('board_items').update({ data }).eq('id', it.id);
             if (e2) { await sb.storage.from(BUCKET).remove([path]); throw e2; }
-            urls = { ...urls, ...(await signedUrls([path])) };
+            urls = { ...urls, ...(await signedUrls([path, thumb].filter(Boolean))) };
             const cur = items.get(it.id); if (cur) { cur.data = data; cardEl(cur); }
             done++;
           } catch { failed++; }
@@ -1121,11 +1174,12 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     const childIds = data.filter((r) => r.kind === 'board' && r.data?.board_id).map((r) => r.data.board_id);
     let firstImgs = [];
     if (childIds.length) { const { data: imgs } = await sb.from('board_items').select('board_id, data, z').in('board_id', childIds).eq('kind', 'image').order('z'); firstImgs = imgs || []; }
-    urls = await signedUrls([...data.filter((r) => r.kind === 'image' || r.kind === 'audio').map((r) => r.data?.path), ...data.filter((r) => r.kind === 'board').map((r) => r.data?.cover), ...firstImgs.map((i) => i.data?.path)]);
-    firstImgs.forEach((i) => { if (!covers[i.board_id] && urls[i.data?.path]) covers[i.board_id] = urls[i.data.path]; });
+    urls = await signedUrls([...data.filter((r) => r.kind === 'image').map((r) => r.data?.thumb || r.data?.path), ...data.filter((r) => r.kind === 'audio').map((r) => r.data?.path), ...data.filter((r) => r.kind === 'board').map((r) => r.data?.cover), ...firstImgs.map((i) => i.data?.thumb || i.data?.path)]);
+    firstImgs.forEach((i) => { const u = urls[i.data?.thumb] || urls[i.data?.path]; if (!covers[i.board_id] && u) covers[i.board_id] = u; });
     renderAll();
     relayoutAllCols();
     pdfPending();
+    setTimeout(() => backfillThumbs(), 2500);
     let saved = null; try { saved = JSON.parse(localStorage.getItem(viewKey) || 'null'); } catch { /* nada */ }
     if (saved && Number.isFinite(saved.k)) { st.view = saved; applyView(); } else fit();
   })();

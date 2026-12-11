@@ -124,9 +124,11 @@ async function mountBrainstorm(box, p, base, { onBlocks } = {}) {
     </div></div>
     <div data-blk="b-topics"><section class="panel ov-bt">
       <div class="row between"><h2 class="h3">Questões a resolver</h2>${T[0] ? `<a class="small" href="${base}/f/${T[0].id}">Abrir</a>` : ''}</div>
-      ${colOf.size ? `<div class="bt-cols">${[...colOf.values()].map((c) => { const ts = openT.filter((t) => t.entity_id === c.id); const dn = topicTasks.filter((t) => t.entity_id === c.id && t.status === 'done').length;
-        return `<a class="bt-col" href="${base}/f/${c.board.id}" style="--tc:${esc(c.color)}"><div class="bt-h"><i></i><b>${esc(c.title)}</b><span>${ts.length}</span></div>
-          ${ts.length ? `<ul>${ts.slice(0, 4).map((t) => `<li><span>${esc(t.title)}</span>${whoChips(t, people, { names: false })}</li>`).join('')}${ts.length > 4 ? `<li class="muted">+ ${ts.length - 4}</li>` : ''}</ul>` : `<p class="muted small">${dn ? `Tudo resolvido (${dn}).` : 'Nada por aqui.'}</p>`}</a>`; }).join('')}</div>`
+      ${colOf.size ? (() => { const cols = [...colOf.values()]; const withT = cols.filter((c) => openT.some((t) => t.entity_id === c.id)); const empty = cols.filter((c) => !openT.some((t) => t.entity_id === c.id));
+        return `${withT.length ? `<div class="bt-list">${withT.map((c) => { const ts = openT.filter((t) => t.entity_id === c.id).sort((x, y) => (x.due || '9999').localeCompare(y.due || '9999'));
+          return `<section class="bt-g" style="--tc:${esc(c.color)}"><div class="bt-gh"><i></i><b>${esc(c.title)}</b><span>${ts.length}</span></div>
+            <ul>${ts.map((t) => { const du = dueInfo(t.due, t.status); return `<li><a href="${base}/f/${c.board.id}"><i class="bt-dot"></i><span class="bt-t">${esc(t.title)}</span>${whoChips(t, people, { names: true, size: 'xs' })}${t.due ? `<span class="due due-${du.tone}">${esc(du.label)}</span>` : ''}</a></li>`; }).join('')}</ul></section>`; }).join('')}</div>` : `<p class="muted small">${doneT ? `Tudo resolvido (${doneT}).` : 'Ainda não há questões.'}</p>`}
+        ${empty.length && withT.length ? `<p class="bt-empty muted small">Sem questões: ${empty.map((c) => `<span style="--tc:${esc(c.color)}"><i></i>${esc(c.title)}</span>`).join('')}</p>` : ''}`; })()
         : `<div class="empty-box sm"><p>Ainda não há um quadro de temas.</p></div>`}
     </section></div>
     <div data-blk="b-boards"><section class="panel ov-bb">

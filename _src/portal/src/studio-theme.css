@@ -596,3 +596,20 @@ input[type=date], input[type=time], input[type=datetime-local], input[type=month
 .bv-nav:hover { background: rgba(255, 255, 255, .18); }
 .bv-nav.prev { left: 10px; } .bv-nav.next { right: 10px; }
 @media (max-width: 700px) { .bv-stage { inset: 52px 0 0; } .bv-nav { display: none; } }
+.card.k-image { content-visibility: auto; contain-intrinsic-size: auto 300px; }
+/* visão geral do Brainstorm: questões a resolver em lista, por tema */
+.bt-list { display: flex; flex-direction: column; gap: 14px; margin-top: 10px; }
+.bt-gh { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.bt-gh i { width: 9px; height: 9px; border-radius: 50%; background: var(--tc); box-shadow: 0 0 0 4px color-mix(in srgb, var(--tc) 18%, transparent); flex: none; }
+.bt-gh b { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; }
+.bt-gh span { font-size: 12px; font-weight: 700; min-width: 22px; height: 20px; padding: 0 6px; border-radius: 99px; display: inline-grid; place-items: center; background: color-mix(in srgb, var(--tc) 16%, transparent); }
+.bt-g ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.bt-g li a { display: flex; align-items: center; gap: 10px; padding: 8px 10px; margin: 0 -10px; border-radius: 10px; color: var(--text); text-decoration: none; font-size: 14px; line-height: 1.4; border-bottom: 1px solid var(--line); }
+.bt-g li:last-child a { border-bottom: 0; }
+.bt-g li a:hover { background: var(--panel2); }
+.bt-dot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--tc); flex: none; }
+.bt-t { flex: 1; min-width: 0; }
+.bt-g .due { padding: 2px 8px; font-size: 11px; flex: none; }
+.bt-empty { margin: 12px 0 0; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.bt-empty span { display: inline-flex; align-items: center; gap: 6px; }
+.bt-empty i { width: 7px; height: 7px; border-radius: 50%; background: var(--tc); }
