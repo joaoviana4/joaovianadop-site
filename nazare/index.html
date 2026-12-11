@@ -57,7 +57,7 @@
   .pg.cover { flex-direction: column; }
   .pg.cover figure { height: 64%; width: 80%; }
   .pg.cover .tt { margin-top: 3.2%; text-align: center; }
-  .pg.cover h2 { margin: 0; font: 400 clamp(28px, 4.4vh, 56px)/.9 "Instrument Serif", serif; }
+  .pg.cover h2 { margin: 0; font: 400 clamp(20px, min(3.6vh, 4.2vw), 46px)/1 "Instrument Serif", serif; }
   .pg.cover p { margin: 10px 0 0; font: 400 10px/1.6 "IBM Plex Mono", monospace; letter-spacing: .16em; text-transform: uppercase; color: var(--soft); }
   .nav { position: absolute; top: 50%; transform: translateY(-50%); width: 48px; height: 48px; border-radius: 50%; border: 1px solid var(--line); background: rgba(0,0,0,.35); color: var(--fg); font-size: 22px; line-height: 1; cursor: pointer; backdrop-filter: blur(6px); transition: border-color .2s, color .2s, box-shadow .2s; }
   .nav:hover { border-color: var(--accent); color: var(--accent); box-shadow: var(--glow); }
@@ -155,7 +155,7 @@ function render() {
     pg.innerHTML = `<div class="tx"><p>Um povo que sempre sobreviveu do mar vai<br>perdendo o seu lugar.<br>Hoje, a Nazaré molda-se a quem vem de fora.</p><p class="b">Antes, esperava-se pelos barcos.<br>Agora, aguardam-se os turistas.</p></div>`;
   } else if (cur === -1) {
     pg.className = 'pg cover';
-    pg.innerHTML = `<figure><img src="img/${CAPA[0]}.jpg" width="${CAPA[1]}" height="${CAPA[2]}" alt="Nazaré"></figure><div class="tt"><h2>Nazaré</h2><p>Fotografias de João Viana · 2026</p></div>`;
+    pg.innerHTML = `<figure><img src="img/${CAPA[0]}.jpg" width="${CAPA[1]}" height="${CAPA[2]}" alt="Nazaré"></figure><div class="tt"><h2>Quem foi ao mar, perdeu o lugar</h2><p>Nazaré · Fotografias de João Viana · 2026</p></div>`;
   } else {
     const [f, w, h] = FOTOS[cur - 1];
     pg.className = h > w ? 'pg v' : 'pg';
