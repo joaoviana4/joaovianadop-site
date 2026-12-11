@@ -54,6 +54,8 @@
   .pg.txt .tx { margin: 14% 8% 0 0; text-align: right; white-space: nowrap; }
   .pg.txt p { margin: 0; font: 400 clamp(9px, min(1.9vh, 2.3vw), 21px)/1.6 "IBM Plex Mono", monospace; color: #1b1b1b; letter-spacing: 0; }
   .pg.txt p.b { margin-top: 1.5em; font-weight: 500; }
+  .pg .yr { position: absolute; bottom: 4.6%; right: 5%; font: 400 10px/1 "IBM Plex Mono", monospace; letter-spacing: .14em; color: var(--soft); }
+  .pg.v .yr { bottom: 2.6%; }
   .pg.cover { flex-direction: column; }
   .pg.cover figure { height: 64%; width: 80%; }
   .pg.cover .tt { margin-top: 3.2%; text-align: center; }
@@ -171,7 +173,7 @@ function render() {
   } else {
     const [f, w, h] = FOTOS[cur - 1];
     pg.className = h > w ? 'pg v' : 'pg';
-    pg.innerHTML = `<figure><img src="img/${f}.jpg" width="${w}" height="${h}" alt="${T().photo} ${cur}"></figure><span class="n">${cur}</span>`;
+    pg.innerHTML = `<figure><img src="img/${f}.jpg" width="${w}" height="${h}" alt="${T().photo} ${cur}"></figure><span class="n">${cur}</span><span class="yr">2024 — 2026</span>`;
   }
   $('count').textContent = cur > 0 ? `${cur} / ${N}` : '';
   $('about').classList.toggle('on', cur === 0);
