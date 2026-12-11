@@ -33,8 +33,8 @@
   header .name { text-decoration: none; color: var(--accent); text-shadow: var(--glow); }
   header h1 { margin: 0; font: italic 400 26px/1 "Instrument Serif", serif; letter-spacing: .01em; position: absolute; left: 50%; transform: translateX(-50%); }
   header .hr { display: flex; align-items: center; gap: 18px; }
-  header .count { color: var(--muted); min-width: 70px; text-align: right; }
-  header .about { background: none; border: 1px solid var(--line); border-radius: 99px; padding: 9px 14px; color: var(--fg); cursor: pointer; transition: border-color .2s, color .2s, box-shadow .2s; }
+  header .count { color: var(--accent); text-shadow: var(--glow); min-width: 70px; text-align: right; }
+  header .about { background: none; border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); border-radius: 99px; padding: 9px 14px; color: var(--accent); cursor: pointer; transition: border-color .2s, color .2s, box-shadow .2s; }
   header .about:hover, header .about.on { border-color: var(--accent); color: var(--accent); box-shadow: var(--glow); }
 
   .wrap { position: relative; z-index: 1; height: 100vh; display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(300px, .75fr); padding-top: var(--hd); }
@@ -70,11 +70,11 @@
   .nav:hover { border-color: var(--accent); color: var(--accent); box-shadow: var(--glow); }
   .nav.prev { left: 16px; } .nav.next { right: 16px; }
   .nav[disabled] { opacity: .25; pointer-events: none; }
-  .hint { position: absolute; bottom: 10px; left: 0; right: 0; text-align: center; color: var(--faint); }
+  .hint { position: absolute; bottom: 10px; left: 0; right: 0; text-align: center; color: color-mix(in srgb, var(--accent) 60%, transparent); }
 
   /* vista geral: todas as fotos em miniatura */
   .side { min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: rgba(0,0,0,.45); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
-  .side .sh { display: flex; justify-content: space-between; align-items: baseline; padding: 18px 22px 12px; color: var(--muted); }
+  .side .sh { display: flex; justify-content: space-between; align-items: baseline; padding: 18px 22px 12px; color: var(--accent); text-shadow: var(--glow); }
   /* miniaturas em filas que deslizam (como na página inicial do site); cada foto aparece numa só fila */
   .rows { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 2px 0 22px; overflow: hidden; }
   .hrow { flex: 1; min-height: 0; overflow: hidden; }
@@ -87,7 +87,7 @@
   .th { position: relative; flex: none; height: 100%; aspect-ratio: 4 / 3; padding: 0; border: 0; background: #111; cursor: pointer; overflow: hidden; outline: 1px solid transparent; outline-offset: -1px; }
   .th img { position: absolute; inset: -8%; width: 116%; height: 116%; object-fit: cover; /* corta as margens claras dos negativos */ display: block; filter: brightness(.8); transition: filter .3s, transform .5s; }
   .th:hover img { filter: brightness(1); transform: scale(1.05); }
-  .th span { position: absolute; left: 6px; bottom: 5px; font: 500 9px/1 "IBM Plex Mono", monospace; letter-spacing: .08em; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.9); }
+  .th span { position: absolute; left: 6px; bottom: 5px; font: 500 9px/1 "IBM Plex Mono", monospace; letter-spacing: .08em; color: var(--accent); text-shadow: 0 1px 3px rgba(0,0,0,.9); }
   .th.on { outline-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
   .th.on img { filter: brightness(1); }
   .th:focus-visible { outline: 2px solid var(--accent); }
