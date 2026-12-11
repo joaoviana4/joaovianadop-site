@@ -12,7 +12,7 @@
 <meta name="theme-color" content="#000000">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;400;500&family=Instrument+Serif:ital@0;1&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;400;500;600&family=Instrument+Serif:ital@0;1&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
   :root { --bg: #000; --fg: #fff; --accent: #AFC2A2; --muted: #c9c9c9; --faint: #5a5a5a; --line: rgba(255,255,255,.1); --paper: #fff; --soft: #8d8a84;
     --glow: 0 0 14px color-mix(in srgb, var(--accent) 55%, transparent), 0 0 36px color-mix(in srgb, var(--accent) 25%, transparent); --hd: 64px; }
@@ -46,6 +46,11 @@
   /* fotos ao alto: ocupam quase a altura toda da página */
   .pg.v figure { height: 87%; margin-top: -2.5%; }
   .pg.v .n { bottom: 2.6%; }
+  /* página do texto, a seguir à capa */
+  .pg.txt { justify-content: flex-start; }
+  .pg.txt .tx { padding: 0 12%; max-width: 100%; }
+  .pg.txt p { margin: 0; font: 300 clamp(12px, min(2.4vh, 3.6vw), 26px)/1.5 "Inter Tight", sans-serif; color: #1b1b1b; letter-spacing: -.005em; }
+  .pg.txt p.b { margin-top: 1.5em; font-weight: 600; }
   .pg.cover { flex-direction: column; }
   .pg.cover figure { height: 64%; width: 80%; }
   .pg.cover .tt { margin-top: 3.2%; text-align: center; }
@@ -121,7 +126,7 @@ const FUNDO = ["241", "223"];
 const $ = (id) => document.getElementById(id);
 const pg = $('pg'), grid = $('grid'), N = FOTOS.length;
 $('tot').textContent = N;
-let cur = 0; // 0 = capa, 1..N = páginas
+let cur = -1; // -1 = capa, 0 = página do texto, 1..N = fotografias
 
 // filas de miniaturas: as fotos são baralhadas a cada visita e repartidas pelas filas (cada uma numa só fila),
 // para a mesma foto nunca aparecer em duas filas ao mesmo tempo
@@ -141,6 +146,9 @@ grid.addEventListener('click', (e) => { const b = e.target.closest('.th'); if (b
 
 function render() {
   if (cur === 0) {
+    pg.className = 'pg txt';
+    pg.innerHTML = `<div class="tx"><p>Um povo que sempre sobreviveu do mar vai perdendo o seu lugar.<br>Hoje, a Nazaré molda-se a quem vem de fora.</p><p class="b">Antes, esperava-se pelos barcos.<br>Agora, aguardam-se os turistas.</p></div>`;
+  } else if (cur === -1) {
     pg.className = 'pg cover';
     pg.innerHTML = `<figure><img src="img/${CAPA[0]}.jpg" width="${CAPA[1]}" height="${CAPA[2]}" alt="Nazaré"></figure><div class="tt"><h2>Nazaré</h2><p>Fotografias de João Viana · 2026</p></div>`;
   } else {
@@ -148,15 +156,15 @@ function render() {
     pg.className = h > w ? 'pg v' : 'pg';
     pg.innerHTML = `<figure><img src="img/${f}.jpg" width="${w}" height="${h}" alt="Nazaré, fotografia ${cur}"></figure><span class="n">${cur}</span>`;
   }
-  $('count').textContent = cur ? `${cur} / ${N}` : '';
-  $('prev').disabled = cur === 0; $('next').disabled = cur === N;
+  $('count').textContent = cur > 0 ? `${cur} / ${N}` : '';
+  $('prev').disabled = cur === -1; $('next').disabled = cur === N;
   mark();
-  history.replaceState(null, '', cur ? `#${cur}` : location.pathname);
+  history.replaceState(null, '', cur > 0 ? `#${cur}` : cur === 0 ? '#texto' : location.pathname);
   // pré-carregar a seguinte
-  if (cur < N) { const im = new Image(); im.src = `img/${FOTOS[cur][0]}.jpg`; }
+  if (cur >= 0 && cur < N) { const im = new Image(); im.src = `img/${FOTOS[cur][0]}.jpg`; }
 }
 function go(i, fromGrid) {
-  i = Math.max(0, Math.min(N, i)); if (i === cur) return;
+  i = Math.max(-1, Math.min(N, i)); if (i === cur) return;
   cur = i; pg.classList.add('out');
   setTimeout(() => { render(); requestAnimationFrame(() => pg.classList.remove('out')); }, 140);
   if (fromGrid && matchMedia('(max-width: 900px)').matches) scrollTo({ top: 0, behavior: 'smooth' });
@@ -167,13 +175,13 @@ pg.addEventListener('click', (e) => { const r = pg.getBoundingClientRect(); go(c
 addEventListener('keydown', (e) => {
   if (['ArrowRight', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); go(cur + 1); }
   if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); go(cur - 1); }
-  if (e.key === 'Home') go(0); if (e.key === 'End') go(N);
+  if (e.key === 'Home') go(-1); if (e.key === 'End') go(N);
 });
 let sx = null;
 pg.addEventListener('touchstart', (e) => { sx = e.touches[0].clientX; }, { passive: true });
 pg.addEventListener('touchend', (e) => { if (sx == null) return; const dx = e.changedTouches[0].clientX - sx; sx = null; if (Math.abs(dx) > 40) { e.preventDefault(); go(cur + (dx < 0 ? 1 : -1)); } });
-const h = parseInt(location.hash.slice(1), 10); cur = h >= 1 && h <= N ? h : 0; render(); buildRows();
-if (cur) setTimeout(() => $('hint').remove(), 0); else setTimeout(() => $('hint')?.remove(), 6000);
+const h = parseInt(location.hash.slice(1), 10); cur = h >= 1 && h <= N ? h : location.hash === '#texto' ? 0 : -1; render(); buildRows();
+if (cur >= 0) setTimeout(() => $('hint').remove(), 0); else setTimeout(() => $('hint')?.remove(), 6000);
 
 // fundo
 const bg = document.querySelector('.bg');
