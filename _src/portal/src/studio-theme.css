@@ -444,3 +444,5 @@ input[type=date], input[type=time], input[type=datetime-local], input[type=month
 .tp-dd.all svg { width: 12px; height: 12px; }
 .tp-pop hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
 .tp-pop button:disabled { opacity: .45; }
+.pdf-fill { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 20; display: flex; align-items: center; gap: 14px; max-width: min(720px, calc(100% - 28px)); padding: 10px 12px 10px 16px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line2, var(--line)); box-shadow: 0 10px 30px rgba(0, 0, 0, .25); font-size: 13.5px; }
+.pdf-fill .btn { flex: none; }

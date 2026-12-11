@@ -957,6 +957,70 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     })
     .subscribe();
 
+  // ---------- imagens que vieram de um PDF (ex.: board exportado do Milanote) ----------
+  // Os cartões de imagem guardam onde estavam no PDF (data.pdf.bbox, em pontos). Ao escolher o PDF original,
+  // cada imagem é desenhada a partir dele no próprio browser, comprimida e enviada — nada passa por outro sítio.
+  function pdfPending() {
+    stage.querySelector('.pdf-fill')?.remove();
+    const todo = [...items.values()].filter((i) => i.kind === 'image' && !i.data?.path && i.data?.pdf?.bbox);
+    if (!todo.length) return;
+    const bar = document.createElement('div'); bar.className = 'pdf-fill';
+    bar.innerHTML = `<span>Faltam <b>${todo.length}</b> ${todo.length === 1 ? 'imagem' : 'imagens'} neste board. Escolhe o PDF original (o que foi exportado do Milanote) para as carregar.</span><button type="button" class="btn primary sm" data-pdfpick>Escolher o PDF…</button>`;
+    stage.appendChild(bar);
+    bar.addEventListener('pointerdown', (e) => e.stopPropagation());
+    bar.querySelector('[data-pdfpick]').onclick = () => {
+      const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'application/pdf,.pdf';
+      inp.onchange = () => inp.files[0] && fillFromPdf(inp.files[0], bar);
+      inp.click();
+    };
+  }
+  async function fillFromPdf(file, bar) {
+    const todo = [...items.values()].filter((i) => i.kind === 'image' && !i.data?.path && i.data?.pdf?.bbox);
+    const msg = bar.querySelector('span'); bar.querySelector('[data-pdfpick]').disabled = true;
+    let done = 0, failed = 0;
+    const show = () => { msg.innerHTML = `A carregar as imagens do PDF… <b>${done}</b> de ${todo.length}${failed ? ` · ${failed} falharam` : ''}. Não feches esta página.`; };
+    show();
+    try {
+      const pdfjs = await import('pdfjs-dist');
+      pdfjs.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
+      const doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+      const page = await doc.getPage(1);
+      const base = page.getViewport({ scale: 1 });
+      const running = new Set();
+      for (const it of todo) {
+        if (st.dead) return;
+        const [x0, y0, x1, y1] = it.data.pdf.bbox; const bw = x1 - x0, bh = y1 - y0;
+        if (x1 > base.width + 2 || y1 > base.height + 2) { failed++; show(); continue; } // não é este PDF
+        const k = Math.min(6, (it.data.pdf.px || 900) / Math.max(bw, bh));
+        const cv = document.createElement('canvas'); cv.width = Math.max(1, Math.round(bw * k)); cv.height = Math.max(1, Math.round(bh * k));
+        const ctx = cv.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
+        await page.render({ canvasContext: ctx, viewport: page.getViewport({ scale: k, offsetX: -x0 * k, offsetY: -y0 * k }) }).promise;
+        const blob = await new Promise((r) => cv.toBlob(r, 'image/webp', 0.82));
+        cv.width = cv.height = 0;
+        const job = (async () => {
+          try {
+            const path = `${projectId}/board/${crypto.randomUUID()}.webp`;
+            const { error } = await sb.storage.from(BUCKET).upload(path, blob, { contentType: 'image/webp', upsert: false });
+            if (error) throw error;
+            const data = { ...it.data, path, w: Math.round(bw * k), h: Math.round(bh * k) }; delete data.pdf;
+            const { error: e2 } = await sb.from('board_items').update({ data }).eq('id', it.id);
+            if (e2) { await sb.storage.from(BUCKET).remove([path]); throw e2; }
+            urls = { ...urls, ...(await signedUrls([path])) };
+            const cur = items.get(it.id); if (cur) { cur.data = data; cardEl(cur); }
+            done++;
+          } catch { failed++; }
+          show();
+        })();
+        running.add(job); job.finally(() => running.delete(job));
+        if (running.size >= 3) await Promise.race(running);
+      }
+      await Promise.all(running);
+      page.cleanup(); doc.destroy();
+    } catch (e) { toast('Não consegui ler este PDF: ' + (e.message || e)); }
+    if (failed) toast(`${done} imagens carregadas, ${failed} falharam. Podes tentar outra vez com o mesmo PDF.`); else toast(`Pronto: ${done} imagens carregadas.`);
+    pdfPending();
+  }
+
   // ---------- carregar ----------
   (async () => {
     const { data, error } = await sb.from('board_items').select('*').eq('board_id', boardId);
@@ -969,6 +1033,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     urls = await signedUrls([...data.filter((r) => r.kind === 'image' || r.kind === 'audio').map((r) => r.data?.path), ...data.filter((r) => r.kind === 'board').map((r) => r.data?.cover), ...firstImgs.map((i) => i.data?.path)]);
     firstImgs.forEach((i) => { if (!covers[i.board_id] && urls[i.data?.path]) covers[i.board_id] = urls[i.data.path]; });
     renderAll();
+    pdfPending();
     let saved = null; try { saved = JSON.parse(localStorage.getItem(viewKey) || 'null'); } catch { /* nada */ }
     if (saved && Number.isFinite(saved.k)) { st.view = saved; applyView(); } else fit();
   })();
