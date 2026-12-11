@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nazaré — João Viana</title>
+<meta name="description" content="Nazaré — fotografias de João Viana.">
+<meta name="robots" content="noindex">
+<link rel="canonical" href="https://joaovianadop.com/nazare/">
+<meta property="og:title" content="Nazaré — João Viana">
+<meta property="og:image" content="https://joaovianadop.com/nazare/img/002.jpg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter+Tight:wght@300;400&family=IBM+Plex+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+  :root { --paper: #fff; --desk: #e9e7e2; --ink: #1b1b1b; --soft: #8d8a84; }
+  * { box-sizing: border-box; }
+  html { scroll-snap-type: y proximity; background: var(--desk); }
+  body { margin: 0; color: var(--ink); font-family: "Inter Tight", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  .top { position: fixed; top: 0; left: 0; right: 0; z-index: 5; display: flex; justify-content: space-between; align-items: center; padding: 14px 20px; font: 400 11px/1 "IBM Plex Mono", monospace; letter-spacing: .08em; text-transform: uppercase; color: var(--soft); pointer-events: none; }
+  .top a { color: inherit; text-decoration: none; pointer-events: auto; }
+  .top a:hover { color: var(--ink); }
+  main { display: flex; flex-direction: column; align-items: center; gap: 7vh; padding: 7vh 16px 12vh; }
+  /* uma página de livro: A4 ao alto, branca, a foto ao meio com margens largas */
+  .pg { position: relative; width: min(calc(88vh / 1.4142), calc(100vw - 32px), 760px); aspect-ratio: 1 / 1.4142; background: var(--paper); box-shadow: 0 1px 2px rgba(0,0,0,.06), 0 12px 40px rgba(0,0,0,.08); scroll-snap-align: center; display: flex; align-items: center; justify-content: center; }
+  .pg figure { margin: 0; width: 78%; height: 72%; display: flex; align-items: center; justify-content: center; }
+  .pg img { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; background: #f4f3f0; }
+  .pg .n { position: absolute; bottom: 4.2%; left: 0; right: 0; text-align: center; font: 400 10px/1 "IBM Plex Mono", monospace; letter-spacing: .12em; color: var(--soft); }
+  .cover { flex-direction: column; text-align: center; }
+  .cover h1 { margin: 0; font: 400 clamp(56px, 11vw, 112px)/.9 "Instrument Serif", serif; letter-spacing: -.01em; }
+  .cover p { margin: 18px 0 0; font: 400 12px/1.6 "IBM Plex Mono", monospace; letter-spacing: .14em; text-transform: uppercase; color: var(--soft); }
+  .end p { font: italic 400 22px/1.4 "Instrument Serif", serif; color: var(--soft); text-align: center; margin: 0; }
+  .end a { color: var(--ink); }
+  @media (max-width: 520px) { .top { background: var(--desk); padding: 12px 16px; } main { gap: 4vh; padding-top: 56px; } .pg figure { width: 84%; height: 76%; } }
+  @media print { html { background: #fff; } .top { display: none; } main { gap: 0; padding: 0; } .pg { width: 210mm; box-shadow: none; break-after: page; } }
+</style>
+</head>
+<body>
+<div class="top"><a href="/">João Viana</a><span id="pos"></span></div>
+<main id="book">
+  <section class="pg cover"><h1>Nazaré</h1><p>Fotografias de João Viana<br>2026</p></section>
+</main>
+<script>
+// [ficheiro, largura, altura] — a ordem aqui é a ordem das páginas (o número da página vem da posição)
+const FOTOS = [["002",1072,1600],["003",1600,1000],["007",1053,1600],["008",1600,1053],["009",1600,1080],["010",1600,900],["011",1600,1080],["017",1053,1600],["018",1080,1600],["019",1600,1080],["020",1600,900],["021",1600,1080],["028",1600,1053],["029",1080,1600],["030",1600,1080],["032",1600,1072],["033",1600,1080],["037",1600,1053],["038",1053,1600],["040",1600,1053],["044",1080,1600],["047",1600,1053],["049",1053,1600],["050",1080,1600],["053",1600,1080],["054",1066,1600],["059",1600,1053],["061",1053,1600],["063",1600,1080],["064",1600,1072],["066",1600,1053],["067",1600,1000],["071",1600,1053],["074",1053,1600],["076",1600,1072],["078",1600,1053],["082",1600,1080],["084",1072,1600],["086",1600,1053],["088",1600,1053],["089",1600,1053],["091",1600,1080],["092",1600,900],["093",1072,1600],["094",1600,900],["095",1600,1066],["097",1600,1053],["099",1600,1053],["101",1053,1600],["103",1600,1080],["105",1600,1053],["106",1600,1053],["108",1600,1053],["113",1600,1080],["114",1600,1053],["117",1600,1053],["119",1600,1053],["122",1600,1053],["126",1600,1053],["129",1600,1053],["134",1080,1600],["135",1600,1052],["138",1600,1080],["141",1600,1053],["144",1600,1053],["147",1600,1052],["150",1600,1053],["151",1600,1053],["154",1600,1053],["157",1600,1053],["160",1053,1600],["161",1600,1053],["162",1600,1080],["166",1053,1600],["167",1600,1066],["168",1600,1053],["171",1053,1600],["179",1053,1600],["185",1053,1600],["190",1280,1600],["192",1280,1600],["194",1600,1053],["197",1600,1080],["198",1053,1600],["202",1600,1066],["212",1053,1600],["213",1600,1080],["215",1600,1053],["217",1600,1072],["221",1080,1600],["222",1600,1053],["228",1600,1066],["229",1280,1600],["232",1080,1600],["234",1600,1053],["235",1080,1600],["237",1600,1072],["238",900,1600],["241",1600,1066],["243",1072,1600],["245",1600,1080],["001",1600,1080],["005",1072,1600],["006",1072,1600],["013",1600,1600],["015",1600,1080],["016",1600,1072],["023",1600,1600],["025",1600,1080],["027",1066,1600],["034",1600,1072],["035",1600,1600],["036",1072,1600],["039",1600,1072],["041",1600,1072],["042",1600,900],["045",1600,1600],["046",1072,1600],["048",1600,1072],["051",1072,1600],["055",1600,1600],["056",1072,1600],["060",1600,1072],["062",1600,1067],["065",1600,1080],["068",1600,1600],["069",1600,1072],["073",1600,1072],["075",1072,1600],["077",1600,1080],["080",1600,1600],["081",1600,1072],["085",1600,1080],["090",1600,1072],["100",1600,1072],["102",1600,1072],["104",1600,1072],["107",1600,1072],["109",1600,1066],["112",1600,1072],["115",1600,1080],["116",1600,1072],["118",1600,1107],["120",1600,1072],["121",1600,900],["123",1600,1072],["124",1600,1072],["125",1600,1080],["127",1600,1107],["128",900,1600],["130",1072,1600],["131",1600,1072],["132",1600,1072],["136",1600,1000],["137",1072,1600],["139",1600,1072],["140",1030,1600],["143",1600,1066],["145",1600,1072],["146",1600,900],["148",900,1600],["149",1600,1072],["152",1600,1072],["153",1600,1072],["155",1600,1072],["158",1600,1072],["159",1072,1600],["163",1600,1072],["164",1600,1072],["165",1072,1600],["169",1600,1072],["170",1600,1072],["172",1072,1600],["174",1600,1072],["175",1600,1072],["176",1600,1072],["177",1072,1600],["178",1600,1072],["180",1600,1072],["182",1072,1600],["183",1600,1072],["184",1600,1072],["186",1072,1600],["187",1600,1072],["188",1600,1072],["191",1600,1600],["193",1600,1072],["195",1600,1072],["196",1072,1600],["199",1600,1600],["201",1600,1072],["203",1600,1072],["204",1600,1072],["205",1600,1072],["206",1600,1080],["208",1600,1600],["209",1600,1072],["210",1600,1072],["211",1600,1072],["216",1072,1600],["218",1600,1072],["220",1600,1080],["223",1072,1600],["224",1600,1072],["225",1600,1066],["226",1600,1072],["230",1600,1072],["231",1072,1600],["236",1600,1072],["244",1600,1080],["246",1600,900],["004",1600,1200],["012",1600,1066],["014",1600,1066],["022",1600,1200],["024",1600,1200],["026",1600,900],["031",1600,1280],["043",1600,1200],["052",1600,1200],["057",1600,1200],["070",1600,1200],["072",1600,900],["083",1600,1200],["087",1600,1200],["096",1600,1200],["098",1600,1200],["111",1600,1066],["156",1600,1000],["173",1600,1066],["181",1600,1200],["200",1600,1200],["207",1600,1200],["214",1600,1066],["219",1066,1600],["227",1600,1066],["233",1600,1200],["239",1600,1200],["240",1600,1200],["242",1600,1200],["247",1600,1200]];
+const book = document.getElementById('book');
+const frag = document.createDocumentFragment();
+FOTOS.forEach(([f, w, h], i) => {
+  const s = document.createElement('section'); s.className = 'pg'; s.id = 'p' + (i + 1);
+  s.innerHTML = `<figure><img src="img/${f}.jpg" width="${w}" height="${h}" alt="Nazaré, fotografia ${i + 1}" loading="${i < 2 ? 'eager' : 'lazy'}" decoding="async"></figure><span class="n">${i + 1}</span>`;
+  frag.append(s);
+});
+const end = document.createElement('section'); end.className = 'pg end';
+end.innerHTML = '<p>Nazaré, 2026<br><a href="/">joaovianadop.com</a></p>';
+frag.append(end); book.append(frag);
+// página atual (canto de cima) e setas do teclado para passar de página
+const pages = [...book.children], pos = document.getElementById('pos');
+const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { const i = pages.indexOf(e.target); pos.textContent = i > 0 && i <= FOTOS.length ? `${i} / ${FOTOS.length}` : ''; } }), { threshold: 0.6 });
+pages.forEach((p) => io.observe(p));
+const cur = () => { const mid = innerHeight / 2; let best = 0, d = Infinity; pages.forEach((p, i) => { const r = p.getBoundingClientRect(); const dd = Math.abs(r.top + r.height / 2 - mid); if (dd < d) { d = dd; best = i; } }); return best; };
+addEventListener('keydown', (e) => {
+  if (['ArrowDown', 'ArrowRight', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); pages[Math.min(pages.length - 1, cur() + 1)].scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+  if (['ArrowUp', 'ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); pages[Math.max(0, cur() - 1)].scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+});
+if (location.hash) document.querySelector(location.hash)?.scrollIntoView({ block: 'center' });
+</script>
+</body>
+</html>
