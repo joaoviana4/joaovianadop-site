@@ -35,9 +35,6 @@
   header .hr { display: flex; align-items: center; gap: 18px; }
   header .count { color: var(--muted); min-width: 70px; text-align: right; }
   header .about { background: none; border: 1px solid var(--line); border-radius: 99px; padding: 9px 14px; color: var(--fg); cursor: pointer; transition: border-color .2s, color .2s, box-shadow .2s; }
-  header .lang { background: none; border: 0; padding: 6px 2px; color: var(--faint); cursor: pointer; }
-  header .lang .on { color: var(--accent); text-shadow: var(--glow); }
-  header .lang:hover { color: var(--muted); }
   header .about:hover, header .about.on { border-color: var(--accent); color: var(--accent); box-shadow: var(--glow); }
 
   .wrap { position: relative; z-index: 1; height: 100vh; display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(300px, .75fr); padding-top: var(--hd); }
@@ -110,7 +107,7 @@
 <header>
   <a class="name mono" href="/">João Viana</a>
   <h1>Quem foi ao mar, perdeu o lugar</h1>
-  <span class="hr"><span class="count mono" id="count"></span><button class="about mono" id="about" type="button" data-t="about">About this project</button><button class="lang mono" id="lang" type="button" aria-label="Mudar de língua / Change language"><span data-l="pt">PT</span> / <span data-l="en">EN</span></button></span>
+  <span class="hr"><span class="count mono" id="count"></span><button class="about mono" id="about" type="button" data-t="about">About this project</button></span>
 </header>
 <div class="wrap">
   <section class="stage" aria-label="Livro">
@@ -134,20 +131,17 @@ const FUNDO = ["241", "223"];
 const $ = (id) => document.getElementById(id);
 const pg = $('pg'), grid = $('grid'), N = FOTOS.length;
 $('tot').textContent = N;
-// traduções desta página (português / inglês)
+// textos desta página
 const TXT = {
-  pt: { about: 'Sobre o projeto', hint: '← → para folhear', all: 'Todas as fotografias', page: 'Página', photo: 'Nazaré, fotografia', prev: 'Página anterior', next: 'Página seguinte',
+  pt: { about: 'About this project', hint: '← → para folhear', all: 'Todas as fotografias', page: 'Página', photo: 'Nazaré, fotografia', prev: 'Página anterior', next: 'Página seguinte',
     text: '<p>Um povo que sempre sobreviveu do mar vai<br>perdendo o seu lugar.<br>Hoje, a Nazaré molda-se a quem vem de fora.</p><p class="b">Antes, esperava-se pelos barcos.<br>Agora, aguardam-se os turistas.</p>' },
-  en: { about: 'About this project', hint: '← → to turn the pages', all: 'All photographs', page: 'Page', photo: 'Nazaré, photograph', prev: 'Previous page', next: 'Next page',
-    text: '<p>A people who have always lived from the sea<br>are slowly losing their place.<br>Today, Nazaré shapes itself around outsiders.</p><p class="b">Once, they waited for the boats.<br>Now, they await the tourists.</p>' },
 };
-let LANG = (() => { try { const v = localStorage.getItem('nazare-lang'); if (v === 'pt' || v === 'en') return v; } catch { /* sem memória */ } return /^pt/i.test(navigator.language || '') ? 'pt' : 'en'; })();
+const LANG = 'pt';
 const T = () => TXT[LANG];
 function applyLang() {
   document.documentElement.lang = LANG;
   document.querySelectorAll('[data-t]').forEach((el) => { el.textContent = T()[el.dataset.t]; });
   $('prev').setAttribute('aria-label', T().prev); $('next').setAttribute('aria-label', T().next);
-  document.querySelectorAll('#lang [data-l]').forEach((el) => el.classList.toggle('on', el.dataset.l === LANG));
 }
 let cur = -1; // -1 = capa, 0 = página do texto, 1..N = fotografias
 
@@ -194,7 +188,6 @@ function go(i, fromGrid) {
   if (fromGrid && matchMedia('(max-width: 900px)').matches) scrollTo({ top: 0, behavior: 'smooth' });
 }
 $('about').onclick = () => go(0, true);
-$('lang').onclick = () => { LANG = LANG === 'pt' ? 'en' : 'pt'; try { localStorage.setItem('nazare-lang', LANG); } catch { /* sem memória */ } applyLang(); render(); buildRows(); };
 $('prev').onclick = () => go(cur - 1);
 $('next').onclick = () => go(cur + 1);
 pg.addEventListener('click', (e) => { const r = pg.getBoundingClientRect(); go(cur + (e.clientX - r.left < r.width / 3 ? -1 : 1)); });
