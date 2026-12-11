@@ -31,8 +31,11 @@
 
   header { position: fixed; top: 0; left: 0; right: 0; height: var(--hd); z-index: 3; display: flex; align-items: center; justify-content: space-between; padding: 0 28px; }
   header .name { text-decoration: none; color: var(--accent); text-shadow: var(--glow); }
-  header h1 { margin: 0; font: italic 400 26px/1 "Instrument Serif", serif; letter-spacing: .01em; }
-  header .count { color: var(--muted); min-width: 90px; text-align: right; }
+  header h1 { margin: 0; font: italic 400 26px/1 "Instrument Serif", serif; letter-spacing: .01em; position: absolute; left: 50%; transform: translateX(-50%); }
+  header .hr { display: flex; align-items: center; gap: 18px; }
+  header .count { color: var(--muted); min-width: 70px; text-align: right; }
+  header .about { background: none; border: 1px solid var(--line); border-radius: 99px; padding: 9px 14px; color: var(--fg); cursor: pointer; transition: border-color .2s, color .2s, box-shadow .2s; }
+  header .about:hover, header .about.on { border-color: var(--accent); color: var(--accent); box-shadow: var(--glow); }
 
   .wrap { position: relative; z-index: 1; height: 100vh; display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(300px, .75fr); padding-top: var(--hd); }
 
@@ -87,6 +90,7 @@
     body { overflow: auto; }
     header { position: sticky; background: rgba(0,0,0,.7); backdrop-filter: blur(10px); padding: 0 16px; --hd: 54px; height: 54px; }
     header h1 { font-size: 22px; }
+    header .count { display: none; } header .about { padding: 7px 10px; font-size: 9px; letter-spacing: .08em; }
     .wrap { display: block; height: auto; padding-top: 0; }
     .stage { padding: 12px 12px 36px; }
     .pg { width: 100%; max-width: none; } .pg figure { width: 86%; height: 72%; } .pg .n { bottom: 3.5%; }
@@ -102,7 +106,7 @@
 <header>
   <a class="name mono" href="/">João Viana</a>
   <h1>Nazaré</h1>
-  <span class="count mono" id="count"></span>
+  <span class="hr"><span class="count mono" id="count"></span><button class="about mono" id="about" type="button">About this project</button></span>
 </header>
 <div class="wrap">
   <section class="stage" aria-label="Livro">
@@ -157,6 +161,7 @@ function render() {
     pg.innerHTML = `<figure><img src="img/${f}.jpg" width="${w}" height="${h}" alt="Nazaré, fotografia ${cur}"></figure><span class="n">${cur}</span>`;
   }
   $('count').textContent = cur > 0 ? `${cur} / ${N}` : '';
+  $('about').classList.toggle('on', cur === 0);
   $('prev').disabled = cur === -1; $('next').disabled = cur === N;
   mark();
   history.replaceState(null, '', cur > 0 ? `#${cur}` : cur === 0 ? '#texto' : location.pathname);
@@ -169,6 +174,7 @@ function go(i, fromGrid) {
   setTimeout(() => { render(); requestAnimationFrame(() => pg.classList.remove('out')); }, 140);
   if (fromGrid && matchMedia('(max-width: 900px)').matches) scrollTo({ top: 0, behavior: 'smooth' });
 }
+$('about').onclick = () => go(0, true);
 $('prev').onclick = () => go(cur - 1);
 $('next').onclick = () => go(cur + 1);
 pg.addEventListener('click', (e) => { const r = pg.getBoundingClientRect(); go(cur + (e.clientX - r.left < r.width / 3 ? -1 : 1)); });
