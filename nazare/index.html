@@ -35,6 +35,9 @@
   header .hr { display: flex; align-items: center; gap: 18px; }
   header .count { color: var(--muted); min-width: 70px; text-align: right; }
   header .about { background: none; border: 1px solid var(--line); border-radius: 99px; padding: 9px 14px; color: var(--fg); cursor: pointer; transition: border-color .2s, color .2s, box-shadow .2s; }
+  header .lang { background: none; border: 0; padding: 6px 2px; color: var(--faint); cursor: pointer; }
+  header .lang .on { color: var(--accent); text-shadow: var(--glow); }
+  header .lang:hover { color: var(--muted); }
   header .about:hover, header .about.on { border-color: var(--accent); color: var(--accent); box-shadow: var(--glow); }
 
   .wrap { position: relative; z-index: 1; height: 100vh; display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(300px, .75fr); padding-top: var(--hd); }
@@ -52,8 +55,8 @@
   /* página do texto, a seguir à capa */
   .pg.txt { justify-content: flex-end; }
   .pg.txt .tx { margin: 14% 8% 0 0; text-align: right; white-space: nowrap; }
-  .pg.txt p { margin: 0; font: 300 clamp(10px, min(2.2vh, 2.7vw), 24px)/1.5 "Inter Tight", sans-serif; color: #1b1b1b; letter-spacing: -.005em; }
-  .pg.txt p.b { margin-top: 1.5em; font-weight: 600; }
+  .pg.txt p { margin: 0; font: 400 clamp(9px, min(1.9vh, 2.3vw), 21px)/1.6 "IBM Plex Mono", monospace; color: #1b1b1b; letter-spacing: 0; }
+  .pg.txt p.b { margin-top: 1.5em; font-weight: 500; }
   .pg.cover { flex-direction: column; }
   .pg.cover figure { height: 64%; width: 80%; }
   .pg.cover .tt { margin-top: 3.2%; text-align: center; }
@@ -107,17 +110,17 @@
 <header>
   <a class="name mono" href="/">João Viana</a>
   <h1>Quem foi ao mar, perdeu o lugar</h1>
-  <span class="hr"><span class="count mono" id="count"></span><button class="about mono" id="about" type="button">About this project</button></span>
+  <span class="hr"><span class="count mono" id="count"></span><button class="about mono" id="about" type="button" data-t="about">About this project</button><button class="lang mono" id="lang" type="button" aria-label="Mudar de língua / Change language"><span data-l="pt">PT</span> / <span data-l="en">EN</span></button></span>
 </header>
 <div class="wrap">
   <section class="stage" aria-label="Livro">
     <button class="nav prev" id="prev" aria-label="Página anterior">‹</button>
     <div class="pg cover" id="pg"></div>
     <button class="nav next" id="next" aria-label="Página seguinte">›</button>
-    <div class="hint mono" id="hint">← → para folhear</div>
+    <div class="hint mono" id="hint" data-t="hint">← → para folhear</div>
   </section>
   <aside class="side" aria-label="Todas as fotografias">
-    <div class="sh mono"><span>Todas as fotografias</span><span id="tot"></span></div>
+    <div class="sh mono"><span data-t="all">Todas as fotografias</span><span id="tot"></span></div>
     <div class="rows" id="grid"></div>
   </aside>
 </div>
@@ -131,6 +134,21 @@ const FUNDO = ["241", "223"];
 const $ = (id) => document.getElementById(id);
 const pg = $('pg'), grid = $('grid'), N = FOTOS.length;
 $('tot').textContent = N;
+// traduções desta página (português / inglês)
+const TXT = {
+  pt: { about: 'Sobre o projeto', hint: '← → para folhear', all: 'Todas as fotografias', page: 'Página', photo: 'Nazaré, fotografia', prev: 'Página anterior', next: 'Página seguinte',
+    text: '<p>Um povo que sempre sobreviveu do mar vai<br>perdendo o seu lugar.<br>Hoje, a Nazaré molda-se a quem vem de fora.</p><p class="b">Antes, esperava-se pelos barcos.<br>Agora, aguardam-se os turistas.</p>' },
+  en: { about: 'About this project', hint: '← → to turn the pages', all: 'All photographs', page: 'Page', photo: 'Nazaré, photograph', prev: 'Previous page', next: 'Next page',
+    text: '<p>A people who have always lived from the sea<br>are slowly losing their place.<br>Today, Nazaré shapes itself around outsiders.</p><p class="b">Once, they waited for the boats.<br>Now, they await the tourists.</p>' },
+};
+let LANG = (() => { try { const v = localStorage.getItem('nazare-lang'); if (v === 'pt' || v === 'en') return v; } catch { /* sem memória */ } return /^pt/i.test(navigator.language || '') ? 'pt' : 'en'; })();
+const T = () => TXT[LANG];
+function applyLang() {
+  document.documentElement.lang = LANG;
+  document.querySelectorAll('[data-t]').forEach((el) => { el.textContent = T()[el.dataset.t]; });
+  $('prev').setAttribute('aria-label', T().prev); $('next').setAttribute('aria-label', T().next);
+  document.querySelectorAll('#lang [data-l]').forEach((el) => el.classList.toggle('on', el.dataset.l === LANG));
+}
 let cur = -1; // -1 = capa, 0 = página do texto, 1..N = fotografias
 
 // filas de miniaturas: as fotos são baralhadas a cada visita e repartidas pelas filas (cada uma numa só fila),
@@ -140,7 +158,7 @@ function buildRows() {
   const n = Math.max(3, Math.min(8, Math.round(H / (matchMedia('(max-width: 900px)').matches ? 84 : 112))));
   const idx = FOTOS.map((_, i) => i); for (let i = idx.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [idx[i], idx[j]] = [idx[j], idx[i]]; }
   const rows = Array.from({ length: n }, () => []); idx.forEach((i, k) => rows[k % n].push(i));
-  const tile = (i) => `<button class="th" data-i="${i + 1}" aria-label="Página ${i + 1}"><img src="th/${FOTOS[i][0]}.jpg" alt="" decoding="async"><span>${i + 1}</span></button>`;
+  const tile = (i) => `<button class="th" data-i="${i + 1}" aria-label="${T().page} ${i + 1}"><img src="th/${FOTOS[i][0]}.jpg" alt="" decoding="async"><span>${i + 1}</span></button>`;
   grid.innerHTML = rows.map((list, r) => { const html = list.map(tile).join(''); return `<div class="hrow"><div class="htrack ${r % 2 ? 'l' : 'r'}">${html}${html}</div></div>`; }).join('');
   requestAnimationFrame(() => grid.querySelectorAll('.htrack').forEach((t) => { const w = t.scrollWidth / 2; if (w) t.style.setProperty('--dur', (w / 22).toFixed(1) + 's'); }));
   mark();
@@ -152,14 +170,14 @@ grid.addEventListener('click', (e) => { const b = e.target.closest('.th'); if (b
 function render() {
   if (cur === 0) {
     pg.className = 'pg txt';
-    pg.innerHTML = `<div class="tx"><p>Um povo que sempre sobreviveu do mar vai<br>perdendo o seu lugar.<br>Hoje, a Nazaré molda-se a quem vem de fora.</p><p class="b">Antes, esperava-se pelos barcos.<br>Agora, aguardam-se os turistas.</p></div>`;
+    pg.innerHTML = `<div class="tx">${T().text}</div>`;
   } else if (cur === -1) {
     pg.className = 'pg cover';
     pg.innerHTML = `<figure><img src="img/${CAPA[0]}.jpg" width="${CAPA[1]}" height="${CAPA[2]}" alt="Nazaré"></figure><div class="tt"><h2>Quem foi ao mar, perdeu o lugar</h2><p>João Viana</p></div>`;
   } else {
     const [f, w, h] = FOTOS[cur - 1];
     pg.className = h > w ? 'pg v' : 'pg';
-    pg.innerHTML = `<figure><img src="img/${f}.jpg" width="${w}" height="${h}" alt="Nazaré, fotografia ${cur}"></figure><span class="n">${cur}</span>`;
+    pg.innerHTML = `<figure><img src="img/${f}.jpg" width="${w}" height="${h}" alt="${T().photo} ${cur}"></figure><span class="n">${cur}</span>`;
   }
   $('count').textContent = cur > 0 ? `${cur} / ${N}` : '';
   $('about').classList.toggle('on', cur === 0);
@@ -176,6 +194,7 @@ function go(i, fromGrid) {
   if (fromGrid && matchMedia('(max-width: 900px)').matches) scrollTo({ top: 0, behavior: 'smooth' });
 }
 $('about').onclick = () => go(0, true);
+$('lang').onclick = () => { LANG = LANG === 'pt' ? 'en' : 'pt'; try { localStorage.setItem('nazare-lang', LANG); } catch { /* sem memória */ } applyLang(); render(); buildRows(); };
 $('prev').onclick = () => go(cur - 1);
 $('next').onclick = () => go(cur + 1);
 pg.addEventListener('click', (e) => { const r = pg.getBoundingClientRect(); go(cur + (e.clientX - r.left < r.width / 3 ? -1 : 1)); });
@@ -187,7 +206,7 @@ addEventListener('keydown', (e) => {
 let sx = null;
 pg.addEventListener('touchstart', (e) => { sx = e.touches[0].clientX; }, { passive: true });
 pg.addEventListener('touchend', (e) => { if (sx == null) return; const dx = e.changedTouches[0].clientX - sx; sx = null; if (Math.abs(dx) > 40) { e.preventDefault(); go(cur + (dx < 0 ? 1 : -1)); } });
-const h = parseInt(location.hash.slice(1), 10); cur = h >= 1 && h <= N ? h : location.hash === '#texto' ? 0 : -1; render(); buildRows();
+const h = parseInt(location.hash.slice(1), 10); cur = h >= 1 && h <= N ? h : location.hash === '#texto' ? 0 : -1; applyLang(); render(); buildRows();
 if (cur >= 0) setTimeout(() => $('hint').remove(), 0); else setTimeout(() => $('hint')?.remove(), 6000);
 
 // fundo
