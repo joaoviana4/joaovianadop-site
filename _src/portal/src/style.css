@@ -833,7 +833,7 @@ a.ov-kpi:hover { border-color: var(--line2); }
 .ov-props .ov-pl { overflow-y: auto; max-height: 330px; min-height: 0; flex: 1 1 auto; overscroll-behavior: contain; scrollbar-width: thin; padding-right: 4px; }
 .gi-scroll .ov-props { overflow: hidden; }
 .gi-scroll .ov-props .ov-pl { max-height: none; }
-.ovp-t { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
+.ov-props span.ovp-t { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
 .ovp-n { display: inline-block; min-width: 1.6em; padding: 1px 8px; margin-left: 6px; border-radius: 99px; background: rgba(240, 138, 36, .16); color: #E07A12; font-size: 12px; font-weight: 700; text-align: center; vertical-align: middle; }
 .ovp-mini { display: none; flex-direction: row; align-items: center; gap: 12px; text-decoration: none; color: var(--text); flex: 1 1 auto; min-height: 0; background: none; }
 .ovp-mini strong { font-family: var(--logo); font-size: 44px; line-height: 1; font-weight: 800; letter-spacing: -.02em; }

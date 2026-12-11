@@ -1,7 +1,7 @@
 import { sb, esc, toast, ICON, saveLater, onLeave } from './lib.js';
 
-// Página livre (Studio), como um board do Milanote: cada elemento fica exatamente onde é largado e pode ficar por
-// cima de outro. Nada se mexe sozinho. Arrasta-se pela parte de fora de cada elemento (a moldura que aparece ao passar
+// Página livre (Studio): cada elemento fica onde é largado, mas nunca por cima de outro: o que ficaria tapado
+// desce o necessário. Arrasta-se pela parte de fora de cada elemento (a moldura que aparece ao passar
 // o rato, as margens e o título). Sem barra de botões: só o caixote no canto; o resto (nome, camadas, copiar) está no
 // menu do botão direito e em "Camadas" na barra da direita. Ctrl+C / Ctrl+V copiam e colam.
 // Ao arrastar, cola às arestas e ao centro dos outros elementos, com guias (Alt: sem encaixe).
@@ -151,41 +151,33 @@ export function mountGrid(root, { project, key, items, onRemove, onChange }) {
     root.classList.remove('cg-stack');
     if (!free) pack();
     list.forEach(place);
-    if (free && pushDown()) { list.forEach(place); save(); }
+    if (free && settle()) { list.forEach(place); save(); }
     fitHeight();
   }
   // Página livre: quando um bloco de altura automática cresce (ex.: mais tarefas), o que está por baixo dele
   // desce o que for preciso para não ficar tapado (e o que está por baixo desses também, em cadeia).
   // Só conta o crescimento: o que foi posto por cima de propósito, sem o bloco crescer, fica onde está.
   const hOverlap = (a, b) => a.x < b.x + b.w - 0.01 && b.x < a.x + a.w - 0.01;
-  function pushDown() {
+  // Nada fica por cima de nada: o que ficava tapado desce (em cadeia) até ficar livre. Nunca sobe sozinho.
+  // anchor: o elemento que acabou de ser largado/redimensionado fica onde foi posto; os outros afastam-se.
+  // Exceção: se foi largado na metade de baixo de outro, encaixa por baixo desse.
+  function settle(anchor = null) {
     const v = vis(); let moved = false;
-    const shove = (a, need, seen) => {
-      // tudo o que começa por baixo do topo de `a`, ao lado dele, e que ficaria tapado: desce até ficar livre
-      v.forEach((o) => {
-        if (o === a || seen.has(o) || !hOverlap(a, o) || o.y <= a.y + 0.5) return;
-        const bottom = a.y + need;
-        if (o.y < bottom) {
-          seen.add(o); o.y = Math.ceil(bottom); moved = true;
-          shove(o, spanOf(o), seen);
-          seen.delete(o);
-        }
-      });
+    v.forEach((it) => { it.span = spanOf(it); });
+    const key = (it) => {
+      if (it !== anchor) return it.y;
+      let k = it.y;
+      v.forEach((o) => { if (o !== it && hOverlap(o, it) && o.y < it.y && it.y < o.y + o.span / 2) k = Math.min(k, o.y); });
+      return k - 0.001;
     };
-    v.forEach((a) => {
-      if (a.h) { a.lastSpan = spanOf(a); return; } // altura escolhida à mão: não cresce sozinho
-      const cur = spanOf(a); const base = a.lastSpan;
-      if (base == null || cur > base) {
-        // páginas guardadas antes disto (sem altura medida): só se resolve o que está tapado e começa bem abaixo do topo
-        const from = base == null ? 4 : 0.5;
-        v.forEach((o) => {
-          if (o === a || !hOverlap(a, o) || o.y <= a.y + from) return;
-          if (base != null && o.y < a.y + base - 1) return; // já estava por cima do bloco antes de ele crescer
-          if (o.y < a.y + cur) { o.y = Math.ceil(a.y + cur); moved = true; shove(o, spanOf(o), new Set([a, o])); }
-        });
-      }
-      a.lastSpan = cur;
+    const order = [...v].sort((a, b) => key(a) - key(b) || a.x - b.x);
+    const placed = [];
+    order.forEach((it) => {
+      let hit;
+      while ((hit = placed.find((o) => hOverlap(o, it) && it.y < o.y + o.span - 0.01 && o.y < it.y + it.span - 0.01))) { it.y = r3(hit.y + hit.span); moved = true; }
+      placed.push(it);
     });
+    v.forEach((it) => { it.lastSpan = it.span; });
     return moved;
   }
   // a partir do primeiro arrastar, nada se mexe sozinho
@@ -279,7 +271,7 @@ export function mountGrid(root, { project, key, items, onRemove, onChange }) {
       cancelAnimationFrame(rf); if (ev !== e) step();
       it.x = r3(nl / (cw + GAP)); it.y = r3(nt / ROW); it.g.style.transform = '';
       it.g.classList.remove('dragging'); root.classList.remove('cg-show'); document.body.classList.remove('cg-nosel'); showGuides(null, null); busy = null;
-      place(it); fitHeight(); save(); onChange?.();
+      settle(it); list.forEach(place); fitHeight(); save(); onChange?.();
     };
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
   }
@@ -312,7 +304,7 @@ export function mountGrid(root, { project, key, items, onRemove, onChange }) {
       window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
       cancelAnimationFrame(rf); if (ev !== e) step();
       it.g.classList.remove('resizing'); root.classList.remove('cg-show'); showGuides(null, null); busy = null;
-      fitHeight(); save(); onChange?.();
+      settle(it); list.forEach(place); fitHeight(); save(); onChange?.();
     };
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
   }
@@ -337,7 +329,7 @@ export function mountGrid(root, { project, key, items, onRemove, onChange }) {
     if (d.phase === 'end') {
       it.x = r3(Math.max(0, box0.L + d.dl) / (box0.cw + GAP)); it.y = r3(Math.max(0, box0.T + d.dt) / ROW); it.w = r3(Math.min(COLS, (box0.W + d.dw + GAP) / (box0.cw + GAP)));
     }
-    box0 = null; busy = null; g.classList.remove('cropping'); place(it); fitHeight();
+    box0 = null; busy = null; g.classList.remove('cropping'); place(it); if (d.phase === 'end') { settle(it); list.forEach(place); } fitHeight();
     if (d.phase === 'end') { save(); onChange?.(); }
   }
 
