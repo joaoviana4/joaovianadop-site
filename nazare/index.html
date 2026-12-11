@@ -50,9 +50,9 @@
   .pg.v figure { height: 87%; margin-top: -2.5%; }
   .pg.v .n { bottom: 2.6%; }
   /* página do texto, a seguir à capa */
-  .pg.txt { justify-content: flex-start; }
-  .pg.txt .tx { padding: 0 12%; max-width: 100%; }
-  .pg.txt p { margin: 0; font: 300 clamp(12px, min(2.4vh, 3.6vw), 26px)/1.5 "Inter Tight", sans-serif; color: #1b1b1b; letter-spacing: -.005em; }
+  .pg.txt { justify-content: flex-end; }
+  .pg.txt .tx { margin: 14% 8% 0 0; text-align: right; white-space: nowrap; }
+  .pg.txt p { margin: 0; font: 300 clamp(10px, min(2.2vh, 2.7vw), 24px)/1.5 "Inter Tight", sans-serif; color: #1b1b1b; letter-spacing: -.005em; }
   .pg.txt p.b { margin-top: 1.5em; font-weight: 600; }
   .pg.cover { flex-direction: column; }
   .pg.cover figure { height: 64%; width: 80%; }
@@ -151,7 +151,7 @@ grid.addEventListener('click', (e) => { const b = e.target.closest('.th'); if (b
 function render() {
   if (cur === 0) {
     pg.className = 'pg txt';
-    pg.innerHTML = `<div class="tx"><p>Um povo que sempre sobreviveu do mar vai perdendo o seu lugar.<br>Hoje, a Nazaré molda-se a quem vem de fora.</p><p class="b">Antes, esperava-se pelos barcos.<br>Agora, aguardam-se os turistas.</p></div>`;
+    pg.innerHTML = `<div class="tx"><p>Um povo que sempre sobreviveu do mar vai<br>perdendo o seu lugar.<br>Hoje, a Nazaré molda-se a quem vem de fora.</p><p class="b">Antes, esperava-se pelos barcos.<br>Agora, aguardam-se os turistas.</p></div>`;
   } else if (cur === -1) {
     pg.className = 'pg cover';
     pg.innerHTML = `<figure><img src="img/${CAPA[0]}.jpg" width="${CAPA[1]}" height="${CAPA[2]}" alt="Nazaré"></figure><div class="tt"><h2>Nazaré</h2><p>Fotografias de João Viana · 2026</p></div>`;
