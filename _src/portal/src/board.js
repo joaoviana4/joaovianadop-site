@@ -6,8 +6,8 @@ const DECOMP_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="
 // Board infinito à maneira do Milanote: cada cartão é uma linha própria na base de dados,
 // por isso duas pessoas podem trabalhar no mesmo board sem se apagarem uma à outra.
 
-const MIN = { note: [140, 80], title: [160, 50], image: [80, 60], palette: [180, 110], list: [180, 120], board: [56, 56], link: [180, 80], video: [240, 170], audio: [220, 110] };
-const SIZE = { note: [280, 180], title: [520, 72], palette: [320, 150], list: [280, 220], board: [96, 96], link: [300, 110], video: [480, 316], audio: [340, 128] };
+const MIN = { column: [220, 120], note: [140, 80], title: [160, 50], image: [80, 60], palette: [180, 110], list: [180, 120], board: [56, 56], link: [180, 80], video: [240, 170], audio: [220, 110] };
+const SIZE = { column: [300, 150], note: [280, 180], title: [520, 72], palette: [320, 150], list: [280, 220], board: [96, 96], link: [300, 110], video: [480, 316], audio: [340, 128] };
 
 // ---------- formatação de texto (notas, títulos, listas) ----------
 // Alinhamento, letra e tamanho valem para o cartão inteiro. Negrito, itálico, sublinhado e cor valem para o
@@ -156,7 +156,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     const { x, y, k } = st.view;
     world.style.transform = `translate(${x}px, ${y}px) scale(${k})`;
     stage.style.backgroundPosition = `${x}px ${y}px`;
-    stage.style.backgroundSize = `${24 * k}px ${24 * k}px`;
+    stage.style.backgroundSize = `${96 * k}px ${96 * k}px`;
     onZoom && onZoom(k);
     placeBar && placeBar();
     clearTimeout(applyView.t);
@@ -206,6 +206,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   function inner(it) {
     const d = it.data || {};
     switch (it.kind) {
+      case 'column': { const n = members(it.id).length; return `<div class="col-h"><span class="txt col-title" data-field="title">${esc(d.title || 'Coluna')}</span><span class="col-n">${n}</span></div>${n ? '' : '<div class="col-empty">Arrasta cartões para aqui</div>'}`; }
       case 'note': return `<div class="txt note-txt" data-field="text" style="${fmtStyle('note', d.fmt)}">${d.html ? cleanHtml(d.html) : esc(d.text || '')}</div>`;
       case 'title': return `<div class="txt title-txt" data-field="text" style="${fmtStyle('title', d.fmt)}">${d.html ? cleanHtml(d.html) : esc(d.text || 'Título')}</div>`;
       // recorte: pegas a meio de cada lado da imagem (cropSliders, em cardEl)
@@ -276,6 +277,45 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
       },
     });
   }
+  // ---------- colunas (como no Milanote): os cartões lá dentro empilham-se e a coluna cresce com eles ----------
+  // cada cartão guarda a coluna em data.col e a ordem em data.ci
+  const COL_HEAD = 50, COL_PAD = 10, COL_GAP = 10;
+  function members(colId) { return [...items.values()].filter((i) => i.kind !== 'column' && i.data?.col === colId).sort((a, b) => (a.data.ci ?? 0) - (b.data.ci ?? 0)); }
+  function layoutCol(col, persist = true) {
+    if (!col || col.kind !== 'column') return;
+    let y = col.y + COL_HEAD; const w = Math.max(120, col.w - COL_PAD * 2); const changed = new Set();
+    members(col.id).forEach((m, i) => {
+      let h = m.h;
+      if (m.kind === 'image' && m.data?.w && m.data?.h) h = Math.round(w / (cropAspect(m.data.crop, m.data.w, m.data.h) || m.data.w / m.data.h));
+      if (m.x !== col.x + COL_PAD || m.y !== y || m.w !== w || m.h !== h) { Object.assign(m, { x: col.x + COL_PAD, y, w, h }); changed.add(m); }
+      if (m.z <= col.z) { m.z = col.z + 1 + i; changed.add(m); }
+      y += h + COL_GAP;
+    });
+    const H = Math.max(SIZE.column[1], y - col.y - COL_GAP + COL_PAD + (members(col.id).length ? 0 : 60));
+    if (col.h !== H) { col.h = H; changed.add(col); }
+    cardEl(col); changed.forEach((m) => m !== col && cardEl(m));
+    if (persist) changed.forEach((m) => save(m, m === col ? ['h'] : ['x', 'y', 'w', 'h', 'z'], 250));
+  }
+  // a coluna debaixo do ponteiro (ou do canto do cartão); aceita-se largar até 60 px abaixo do fim da coluna
+  function colUnder(it, pt) {
+    const cx = pt ? pt.x : it.x + Math.min(it.w / 2, 60), cy = pt ? pt.y : it.y + Math.min(it.h / 2, 30);
+    return [...items.values()].filter((c) => c.kind === 'column' && c.id !== it.id && cx >= c.x && cx <= c.x + c.w && cy >= c.y && cy <= c.y + c.h + 60).sort((a, b) => b.z - a.z)[0] || null;
+  }
+  function dropInColumn(it, pt) {
+    const old = it.data?.col ? items.get(it.data.col) : null; const col = colUnder(it, pt);
+    if (col) {
+      const others = members(col.id).filter((m) => m.id !== it.id);
+      const yy = pt ? pt.y : it.y; const idx = others.findIndex((m) => yy < m.y + m.h / 2);
+      const prev = idx <= 0 ? null : others[idx - 1], next = idx < 0 ? null : others[idx];
+      const ci = next && prev ? ((prev.data.ci ?? 0) + (next.data.ci ?? 0)) / 2 : next ? (next.data.ci ?? 0) - 1 : prev || others.length ? ((others[others.length - 1]?.data.ci) ?? 0) + 1 : 0;
+      it.data = { ...(it.data || {}), col: col.id, ci }; save(it, ['data']);
+      if (old && old.id !== col.id) layoutCol(old);
+      layoutCol(col); return true;
+    }
+    if (old) { const d = { ...(it.data || {}) }; delete d.col; delete d.ci; it.data = d; save(it, ['data']); layoutCol(old); cardEl(it); }
+    return false;
+  }
+  function relayoutAllCols() { [...items.values()].filter((c) => c.kind === 'column').forEach((c) => layoutCol(c, false)); }
   function renderAll() { world.innerHTML = ''; [...items.values()].sort((a, b) => a.z - b.z).forEach(cardEl); }
   function select(id) {
     st.sel = id;
@@ -359,6 +399,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     if (error) { toast('Não foi possível criar: ' + error.message); return null; }
     items.set(ins.id, ins); cardEl(ins); select(ins.id);
     record({ t: 'add', row: rowOf(ins) });
+    if (kind !== 'column' && colUnder(ins)) dropInColumn(ins);
     return ins;
   }
 
@@ -458,8 +499,9 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
       m.el.querySelector('form').addEventListener('submit', (e) => { e.preventDefault(); let u = m.el.querySelector('#lurl').value.trim(); if (!u) return; if (!/^https?:\/\//.test(u)) u = 'https://' + u; create('link', null, { url: u, title: m.el.querySelector('#ltit').value.trim() }, ytId(u) ? [300, 230] : undefined); m.close(); });
       return;
     }
-    const defaults = { note: { text: '' }, title: { text: 'Título' }, palette: { title: 'Paleta', colors: ['#1E2AD4', '#F4F1E8', '#0C0C12'] }, list: { title: 'Lista', items: [{ text: 'Primeiro item', done: false }] } };
+    const defaults = { column: { title: 'Coluna' }, note: { text: '' }, title: { text: 'Título' }, palette: { title: 'Paleta', colors: ['#1E2AD4', '#F4F1E8', '#0C0C12'] }, list: { title: 'Lista', items: [{ text: 'Primeiro item', done: false }] } };
     const it = await create(kind, null, defaults[kind] || {});
+    if (it && kind === 'column') { layoutCol(it); startEdit(it.id, world.querySelector(`[data-id="${it.id}"] .txt`)); return; }
     if (it && (kind === 'note' || kind === 'title')) startEdit(it.id, world.querySelector(`[data-id="${it.id}"] .txt`));
   }
 
@@ -661,9 +703,10 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
       const it = items.get(card.dataset.id); if (!it) return;
       if (blocked(it.id)) { e.preventDefault(); return; }
       select(it.id);
-      if (it.z < maxZ()) { it.z = maxZ() + 1; card.style.zIndex = it.z; save(it, ['z']); }
+      if (it.kind !== 'column' && it.z < maxZ()) { it.z = maxZ() + 1; card.style.zIndex = it.z; save(it, ['z']); }
       const rs = e.target.closest('[data-rs]');
-      st.drag = { before: snap(it), mode: rs ? 'resize' : 'move', id: it.id, sx: e.clientX, sy: e.clientY, ox: it.x, oy: it.y, ow: it.w, oh: it.h, moved: false };
+      st.drag = { before: snap(it), mode: rs ? 'resize' : 'move', id: it.id, sx: e.clientX, sy: e.clientY, ox: it.x, oy: it.y, ow: it.w, oh: it.h, moved: false,
+        mem: it.kind === 'column' ? members(it.id).map((m) => ({ m, x: m.x, y: m.y })) : null };
     }
     e.preventDefault();
   });
@@ -683,12 +726,18 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     const it = items.get(g.id); if (!it) return;
     if (Math.abs(dx) + Math.abs(dy) > 3) g.moved = true;
     const k = st.view.k; const el = world.querySelector(`[data-id="${it.id}"]`);
-    if (g.mode === 'move') { it.x = Math.round(g.ox + dx / k); it.y = Math.round(g.oy + dy / k); el.style.left = it.x + 'px'; el.style.top = it.y + 'px'; placeBar(); }
+    if (g.mode === 'move') {
+      it.x = Math.round(g.ox + dx / k); it.y = Math.round(g.oy + dy / k); el.style.left = it.x + 'px'; el.style.top = it.y + 'px';
+      if (g.mem) g.mem.forEach(({ m, x, y }) => { m.x = x + (it.x - g.ox); m.y = y + (it.y - g.oy); const me = world.querySelector(`[data-id="${m.id}"]`); if (me) { me.style.left = m.x + 'px'; me.style.top = m.y + 'px'; } });
+      else if (g.moved) { const c = colUnder(it, toWorld(e.clientX, e.clientY)); world.querySelectorAll('.k-column.col-drop').forEach((x) => x.dataset.id !== c?.id && x.classList.remove('col-drop')); if (c) world.querySelector(`[data-id="${c.id}"]`)?.classList.add('col-drop'); }
+      placeBar();
+    }
     else {
       const [mw, mh] = MIN[it.kind] || [80, 60];
       let w = Math.max(mw, g.ow + dx / k), h = Math.max(mh, g.oh + dy / k);
       if (it.kind === 'image' && it.data?.w) h = w / (cropAspect(it.data.crop, it.data.w, it.data.h) || it.data.w / it.data.h);
       it.w = Math.round(w); it.h = Math.round(h); el.style.width = it.w + 'px'; el.style.height = it.h + 'px';
+      if (it.kind === 'column') layoutCol(it, false);
     }
   };
   window.addEventListener('pointermove', onMove);
@@ -698,7 +747,13 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     const g = st.drag; st.drag = null; stage.classList.remove('panning');
     if (!g || g.mode === 'pan') return;
     const it = items.get(g.id); if (!it) return;
-    if (g.moved) { record({ t: 'upd', id: it.id, before: g.before }); save(it, g.mode === 'move' ? ['x', 'y'] : ['w', 'h']); }
+    world.querySelectorAll('.k-column.col-drop').forEach((x) => x.classList.remove('col-drop'));
+    if (g.moved) {
+      record({ t: 'upd', id: it.id, before: g.before }); save(it, g.mode === 'move' ? ['x', 'y'] : ['w', 'h']);
+      if (it.kind === 'column') { if (g.mem) g.mem.forEach(({ m }) => save(m, ['x', 'y'])); layoutCol(it); }
+      else if (g.mode === 'move') dropInColumn(it, e?.clientX != null ? toWorld(e.clientX, e.clientY) : null);
+      else if (it.data?.col) layoutCol(items.get(it.data.col));
+    }
   };
   window.addEventListener('pointerup', end);
   window.addEventListener('pointercancel', end);
@@ -915,7 +970,10 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
 
   async function remove(it) {
     if (it.kind !== 'board') record({ t: 'del', row: rowOf(it) });
+    const mem = it.kind === 'column' ? members(it.id) : [];
     items.delete(it.id); world.querySelector(`[data-id="${it.id}"]`)?.remove(); st.sel = null; placeBar();
+    mem.forEach((m) => { const d = { ...(m.data || {}) }; delete d.col; delete d.ci; m.data = d; save(m, ['data']); });
+    if (it.data?.col) layoutCol(items.get(it.data.col));
     const { error } = await sb.from('board_items').delete().eq('id', it.id);
     if (error) return toast(error.message);
     if (it.kind === 'board' && it.data?.board_id && !it.data.link) await sb.from('boards').delete().eq('id', it.data.board_id);
@@ -1033,6 +1091,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     urls = await signedUrls([...data.filter((r) => r.kind === 'image' || r.kind === 'audio').map((r) => r.data?.path), ...data.filter((r) => r.kind === 'board').map((r) => r.data?.cover), ...firstImgs.map((i) => i.data?.path)]);
     firstImgs.forEach((i) => { if (!covers[i.board_id] && urls[i.data?.path]) covers[i.board_id] = urls[i.data.path]; });
     renderAll();
+    relayoutAllCols();
     pdfPending();
     let saved = null; try { saved = JSON.parse(localStorage.getItem(viewKey) || 'null'); } catch { /* nada */ }
     if (saved && Number.isFinite(saved.k)) { st.view = saved; applyView(); } else fit();

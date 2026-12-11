@@ -501,3 +501,51 @@ input[type=date], input[type=time], input[type=datetime-local], input[type=month
 .cal-daylist li { display: flex; align-items: center; gap: 8px; }
 .cal-daylist i { width: 9px; height: 9px; border-radius: 3px; flex: none; }
 @media (max-width: 720px) { .cal-week { min-height: 90px; } .cal-task span, .cal-chip span { font-size: 10.5px; } .cal-nav h2 { font-size: 18px; min-width: 0; } }
+
+/* ---------- Boards com a identidade do Studio ----------
+   fundo do tema (claro ou escuro) com uma grelha quadrada discreta, cartões como os do resto do Studio
+   (cantos de 14 px, linha fina, sombra suave), barra de ferramentas como uma doca em baixo, ao centro. */
+:root { --bgrid: rgba(0, 0, 0, .05); --card-sh: 0 1px 2px rgba(0, 0, 0, .05), 0 8px 22px rgba(0, 0, 0, .07); }
+:root[data-theme="dark"] { --bgrid: rgba(255, 255, 255, .045); --card-sh: 0 1px 2px rgba(0, 0, 0, .35), 0 10px 26px rgba(0, 0, 0, .3); }
+.stage { background-color: var(--bg); background-image: linear-gradient(to right, var(--bgrid) 1px, transparent 1px), linear-gradient(to bottom, var(--bgrid) 1px, transparent 1px); }
+.card { border-radius: 14px; box-shadow: var(--card-sh); }
+.card.sel { outline: 2px solid var(--blue); outline-offset: 3px; }
+.card.dflt { background: var(--panel); color: var(--text); box-shadow: 0 0 0 1px var(--line), var(--card-sh); }
+.card.dflt .sw span, .card.dflt .link-host, .card.dflt .add-item, .card.dflt .checklist li.done .txt { color: var(--muted); }
+.card.dflt .chk { border-color: color-mix(in srgb, var(--muted) 80%, transparent); border-radius: 50%; }
+.card.dflt .sw-add { color: var(--text); border-color: var(--line); }
+.card.dflt.k-link .open-link { background: var(--panel2); color: var(--text); border-radius: 999px; }
+.card.dflt .rs { background: linear-gradient(135deg, transparent 50%, color-mix(in srgb, var(--muted) 45%, transparent) 50%); }
+.card.dflt .txt[contenteditable=true] { background: color-mix(in srgb, var(--blue) 6%, transparent); }
+.card .card-h { font-weight: 650; letter-spacing: -.005em; }
+.note-txt { font-size: 14.5px; }
+.card.k-title { color: var(--text); background: transparent; box-shadow: none; }
+.k-title .rs { background: linear-gradient(135deg, transparent 50%, color-mix(in srgb, var(--muted) 45%, transparent) 50%); }
+.k-image { background: var(--panel2); }
+.k-image .caption { font-size: 12.5px; }
+.card.k-board .bname { font-weight: 650; }
+/* colunas */
+.card.k-column { background: color-mix(in srgb, var(--panel2) 82%, transparent); box-shadow: 0 0 0 1px var(--line); border-radius: 18px; overflow: visible; cursor: grab; }
+.card.k-column.dflt { background: color-mix(in srgb, var(--panel2) 82%, transparent); border-top: 0; }
+:root[data-theme="dark"] .card.k-column { background: color-mix(in srgb, var(--panel) 55%, var(--bg)); }
+.card.k-column.col-drop { box-shadow: 0 0 0 2px var(--blue), 0 10px 30px color-mix(in srgb, var(--blue) 25%, transparent); }
+.col-h { display: flex; align-items: center; gap: 8px; height: 50px; padding: 0 14px; }
+.col-title { flex: 1; min-width: 0; font-weight: 700; font-size: 14px; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.col-n { flex: none; min-width: 22px; height: 22px; padding: 0 7px; border-radius: 99px; display: inline-grid; place-items: center; font-size: 11.5px; font-weight: 700; background: color-mix(in srgb, var(--blue) 14%, transparent); color: var(--blue); }
+.col-empty { margin: 0 10px 10px; flex: 1; min-height: 60px; display: grid; place-items: center; border: 1.5px dashed var(--line); border-radius: 12px; color: var(--muted); font-size: 12.5px; }
+.card.k-column.dark-bg .col-n { background: rgba(255, 255, 255, .18); color: #fff; }
+/* barra de topo, zoom e doca com as cores do tema */
+.pv-zoom, .pv-colorpop { background: color-mix(in srgb, var(--panel) 94%, transparent); border-color: var(--line); color: var(--text); box-shadow: 0 10px 30px rgba(0, 0, 0, .12); }
+.pv-zoom button, .pv-tools button { color: var(--text); }
+.pv-zoom button:hover, .pv-tools button:hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.pv-tools { left: 50%; right: auto; top: auto; bottom: 16px; transform: translateX(-50%); flex-direction: row; align-items: center; gap: 2px; padding: 6px; border-radius: 999px; background: color-mix(in srgb, var(--panel) 94%, transparent); border-color: var(--line); box-shadow: 0 12px 34px rgba(0, 0, 0, .16); max-width: calc(100% - 340px); overflow-x: auto; scrollbar-width: none; }
+.pv-tools::-webkit-scrollbar { display: none; }
+.pv-tools button { width: 44px; min-height: 44px; height: 44px; flex: none; padding: 0; border-radius: 50%; gap: 0; position: relative; }
+.pv-tools button > span:not(.cdot) { display: none; }
+.pv-tools button svg { width: 20px; height: 20px; }
+.pv-tools [data-tool="note"] { width: auto; flex-direction: row; padding: 0 14px 0 12px; gap: 6px; border-radius: 999px; background: var(--blue); color: #fff; font-weight: 600; font-size: 13px; }
+.pv-tools [data-tool="note"] > span { display: inline !important; }
+.pv-tools [data-tool="note"]:hover { background: color-mix(in srgb, var(--blue) 88%, #000); }
+.pv-tools hr { width: 1px; height: 26px; border: 0; border-left: 1px solid var(--line); margin: 0 4px; }
+.pv-colorpop { right: auto; left: 50%; top: auto; bottom: 76px; transform: translateX(-50%); }
+@media (max-width: 700px) { .pv-tools { bottom: 62px; max-width: calc(100% - 16px); } .pv-colorpop { bottom: 124px; } }

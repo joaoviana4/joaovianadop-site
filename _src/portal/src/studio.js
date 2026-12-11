@@ -1624,7 +1624,7 @@ async function boardView(projectId, boardId) {
   const chain = []; let b = cur; while (b) { chain.unshift(b); b = boards.find((x) => x.id === b.parent_id); }
   const topId = chain[0].id;
 
-  const tools = [['note', 'Nota', ICON.note], ['image', 'Imagem', ICON.image], ['palette', 'Paleta', ICON.palette], ['list', 'Lista', ICON.list], ['board', 'Board', ICON.board], ['title', 'Título', ICON.title], ['link', 'Ligação', ICON.link], ['video', 'Pre-vis / vídeo', ICON.camera], ['audio', 'Música', ICON.music]];
+  const tools = [['note', 'Nota', ICON.note], ['column', 'Coluna', ICON.columns], ['image', 'Imagem', ICON.image], ['palette', 'Paleta', ICON.palette], ['list', 'Lista', ICON.list], ['board', 'Board', ICON.board], ['title', 'Título', ICON.title], ['link', 'Ligação', ICON.link], ['video', 'Pre-vis / vídeo', ICON.camera], ['audio', 'Música', ICON.music]];
   document.body.classList.add('is-board');
   onCleanup(() => document.body.classList.remove('is-board'));
 
