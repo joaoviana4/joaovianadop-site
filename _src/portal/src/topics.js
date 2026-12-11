@@ -26,11 +26,14 @@ export async function topicsTool(box, p, tool) {
     st.tasks = data || []; st.people = people || []; draw();
   }
 
+  const depts = p.departments || [];
   const row = (t) => {
     const who = st.people.find((x) => x.id === t.assignee_id); const d = t.due ? dueInfo(t.due, t.status) : null;
+    const dep = depts.find((x) => x.id === t.department);
     return `<li class="tp-t ${t.status === 'done' ? 'done' : ''}" data-task="${t.id}" ${canEdit ? 'draggable="true"' : ''}>
       <button type="button" class="tp-cb" data-tact="toggle" aria-label="${t.status === 'done' ? 'Voltar a pôr por fazer' : 'Marcar como feita'}">${t.status === 'done' ? ICON.check : ''}</button>
-      <button type="button" class="tp-tx" data-tact="edit">${esc(t.title)}${d || who ? `<span class="tp-meta">${d ? `<span class="due due-${d.tone}">${esc(d.label)}</span>` : ''}${who ? `<span class="avatar xs" style="--c:${esc(who.color)}${avImg(who)}" title="${esc(who.display_name)}">${esc(initials(who.display_name))}</span>` : ''}</span>` : ''}</button>
+      <button type="button" class="tp-tx" data-tact="edit">${esc(t.title)}${d || who || dep ? `<span class="tp-meta">${who ? `<span class="tp-who"><span class="avatar xs" style="--c:${esc(who.color)}${avImg(who)}">${esc(initials(who.display_name))}</span>${esc(who.display_name.split(' ')[0])}</span>` : ''}${dep ? `<span class="dchip" style="--dc:${esc(dep.color || '#888')}">${esc(dep.name)}</span>` : ''}${d ? `<span class="due due-${d.tone}">${esc(d.label)}</span>` : ''}</span>` : ''}</button>
+      ${canEdit ? `<span class="tp-acts"><button type="button" class="tp-ab" data-tact="who" title="${who ? 'Mudar a pessoa' : 'Atribuir a alguém'}" aria-label="Pessoa">${ICON.team}</button>${depts.length ? `<button type="button" class="tp-ab" data-tact="dept" title="${dep ? 'Mudar o departamento' : 'Juntar a um departamento'}" aria-label="Departamento">${ICON.list}</button>` : ''}</span>` : ''}
     </li>`;
   };
 
@@ -64,6 +67,26 @@ export async function topicsTool(box, p, tool) {
     const prev = t.status; t.status = prev === 'done' ? 'todo' : 'done'; draw();
     const { error } = await sb.from('tasks').update({ status: t.status }).eq('id', t.id);
     if (error) { t.status = prev; draw(); toast(error.message); }
+  }
+  async function setField(t, k, v) {
+    const prev = t[k]; t[k] = v; draw();
+    const { error } = await sb.from('tasks').update({ [k]: v }).eq('id', t.id);
+    if (error) { t[k] = prev; draw(); toast(error.message); }
+  }
+  // menu pequeno junto ao botão, para escolher a pessoa ou o departamento sem abrir a tarefa
+  function pick(btn, title, opts, cur, done) {
+    document.querySelector('.tp-pop')?.remove();
+    const m = document.createElement('div'); m.className = 'gi-menu pop-menu tp-pop'; m.setAttribute('role', 'menu'); m.setAttribute('aria-label', title);
+    m.innerHTML = `<div class="gi-mt">${esc(title)}</div>${opts.map((o, i) => `<button type="button" role="menuitemradio" aria-checked="${(o.id || null) === (cur || null)}" data-o="${i}">${o.html || '<i class="tp-dd none"></i>'}<span>${esc(o.label)}</span>${(o.id || null) === (cur || null) ? '<b class="tp-ck">✓</b>' : ''}</button>`).join('')}`;
+    document.body.append(m);
+    const r = btn.getBoundingClientRect(); const w = m.offsetWidth, h = m.offsetHeight;
+    m.style.left = `${Math.max(8, Math.min(window.innerWidth - w - 8, r.left))}px`;
+    m.style.top = `${r.bottom + 6 + h > window.innerHeight - 8 ? Math.max(8, r.top - h - 6) : r.bottom + 6}px`;
+    const close = () => { m.remove(); document.removeEventListener('pointerdown', out, true); document.removeEventListener('keydown', key, true); };
+    const out = (e) => { if (!m.contains(e.target) && !btn.contains(e.target)) close(); };
+    const key = (e) => { if (e.key === 'Escape') { close(); btn.focus(); } };
+    m.querySelectorAll('[data-o]').forEach((b) => b.addEventListener('click', () => { close(); done(opts[+b.dataset.o].id || null); }));
+    setTimeout(() => { document.addEventListener('pointerdown', out, true); document.addEventListener('keydown', key, true); m.querySelector('[aria-checked="true"]')?.focus(); });
   }
   async function move(t, colId) {
     if (t.entity_id === colId) return;
@@ -105,6 +128,8 @@ export async function topicsTool(box, p, tool) {
     if (tb) {
       const t = st.tasks.find((x) => x.id === tb.closest('[data-task]')?.dataset.task); if (!t) return;
       if (tb.dataset.tact === 'toggle') return canEdit && toggle(t);
+      if (tb.dataset.tact === 'who') return pick(tb, 'Pessoa', [{ id: null, label: 'Ninguém' }, ...st.people.map((x) => ({ id: x.id, label: x.display_name, html: `<span class="avatar xs" style="--c:${esc(x.color)}${avImg(x)}">${esc(initials(x.display_name))}</span>` }))], t.assignee_id, (v) => setField(t, 'assignee_id', v));
+      if (tb.dataset.tact === 'dept') return pick(tb, 'Departamento', [{ id: null, label: 'Nenhum' }, ...depts.map((x) => ({ id: x.id, label: x.name, html: `<i class="tp-dd" style="--dc:${esc(x.color || '#888')}"></i>` }))], t.department, (v) => setField(t, 'department', v));
       return editTask(t, { tasks: st.tasks, people: st.people, projects: new Map([[p.id, p]]) }, () => draw());
     }
     const cm = e.target.closest('[data-cmenu]'); if (cm) return colMenu(st.cols.find((c) => c.id === cm.dataset.cmenu));

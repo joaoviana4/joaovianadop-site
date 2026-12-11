@@ -390,3 +390,20 @@ input[type=date], input[type=time], input[type=datetime-local], input[type=month
 .avatar.xl { width: 96px; height: 96px; font-size: 34px; flex: none; }
 .av-edit { display: flex; align-items: center; gap: 18px; margin: 6px 0 16px; }
 .av-edit p { margin: 0; }
+/* tarefas por tema: pessoa e departamento */
+.tp-t { position: relative; }
+.tp-acts { display: flex; gap: 2px; opacity: 0; transition: opacity .1s; }
+.tp-t:hover .tp-acts, .tp-t:focus-within .tp-acts { opacity: 1; }
+@media (hover: none) { .tp-acts { opacity: .7; } }
+.tp-ab { width: 26px; height: 26px; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; color: var(--muted); cursor: pointer; padding: 0; }
+.tp-ab:hover { background: var(--panel); color: var(--text); }
+.tp-ab svg { width: 15px; height: 15px; }
+.tp-meta { flex-wrap: wrap; }
+.tp-who { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); }
+.tp-meta .dchip { font-size: 11px; }
+.tp-pop { position: fixed; z-index: 1000; min-width: 200px; max-height: 60vh; overflow: auto; }
+.tp-pop button { display: flex; align-items: center; gap: 8px; width: 100%; }
+.tp-pop .avatar.xs { width: 20px; height: 20px; font-size: 9px; }
+.tp-dd { width: 10px; height: 10px; border-radius: 50%; background: var(--dc, transparent); flex: none; margin: 0 5px; }
+.tp-dd.none { border: 1.5px dashed var(--muted); }
+.tp-ck { margin-left: auto; color: var(--blue); }
