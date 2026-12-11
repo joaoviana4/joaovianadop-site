@@ -14,6 +14,7 @@ export const TOOL_KINDS = {
   callsheet: { label: 'Folha de serviço', icon: ICON.calendar },
   transport: { label: 'Mapa de transportes', icon: ICON.car },
   distribution: { label: 'Tabela Distribuição', icon: ICON.globe },
+  topics: { label: 'Tarefas por tema', icon: ICON.task },
 };
 const uid = () => Math.random().toString(36).slice(2, 10);
 const debounce = (fn, ms = 700) => saveLater(fn, ms);

@@ -569,6 +569,7 @@ async function newProject(opts = {}) {
     box.innerHTML = `<h2>${esc(st.name)}</h2>${steps}
       <form class="stack" data-s2>
         <fieldset class="stage-pick"><legend>Em que fase está o projeto?</legend><div class="stage-opts">${opts.map(([v, l], i) => `<label class="stage-o"><input type="radio" name="stage" value="${v}" ${st.stage === v ? 'checked' : ''}><span><b>${i + 1}</b>${esc(l)}</span></label>`).join('')}</div></fieldset>
+        <label class="check np-brain"><input type="checkbox" data-brain ${st.brain ? 'checked' : ''}><span><b>Começar com Brainstorm</b><small class="muted"> — uma etapa antes da pré-produção, com um board livre para ideias e tarefas por tema. Também se junta depois, na barra das etapas.</small></span></label>
         <fieldset class="np-depts"><legend>Departamentos</legend><p class="muted small">Tira os que não precisas ou junta outros. Podes mudar depois em Detalhes.</p>
           <div class="np-dl">${st.depts.map((d, i) => `<label class="np-d ${d.on ? '' : 'off'}"><input type="checkbox" data-di="${i}" ${d.on ? 'checked' : ''}><i style="background:${esc(d.color)}"></i><input class="np-dn" data-dn="${i}" value="${esc(d.name)}" aria-label="Nome do departamento"></label>`).join('')}</div>
           <button type="button" class="link-btn small" data-dadd>${ICON.plus} Departamento</button></fieldset>
@@ -576,6 +577,7 @@ async function newProject(opts = {}) {
       </form>`;
     const f = box.querySelector('[data-s2]');
     f.querySelectorAll('[name=stage]').forEach((r) => r.addEventListener('change', () => { st.stage = r.value; }));
+    f.querySelector('[data-brain]').addEventListener('change', (e) => { st.brain = e.target.checked; });
     f.querySelectorAll('[data-di]').forEach((c) => c.addEventListener('change', () => { st.depts[+c.dataset.di].on = c.checked; c.closest('.np-d').classList.toggle('off', !c.checked); }));
     f.querySelectorAll('[data-dn]').forEach((x) => x.addEventListener('input', () => { st.depts[+x.dataset.dn].name = x.value; }));
     f.querySelector('[data-dadd]').addEventListener('click', () => { const n = st.depts.length; st.depts.push({ id: 'd' + Math.random().toString(36).slice(2, 7), name: 'Novo departamento', color: DEPT_COLORS[n % DEPT_COLORS.length], on: true }); draw(); const ins = box.querySelectorAll('[data-dn]'); const last = ins[ins.length - 1]; last?.focus(); last?.select(); });
@@ -590,11 +592,12 @@ async function newProject(opts = {}) {
     const departments = kind === 'album' ? undefined : (st.depts || deptsFor(kind)).filter((d) => d.on && d.name.trim()).map(({ id, name, color }) => ({ id, name: name.trim(), color }));
     const so = stageOptions(kind).map(([k]) => k);
     const row = { community_id: commId, name: st.name, client: '', kind, stage, parent_id: kind !== 'album' && st.parent_id ? st.parent_id : null, modules,
-      ...(kind === 'album' ? {} : { layouts: { stages: so.slice(0, Math.max(1, so.indexOf(stage) + 1)) }, departments }) };
+      ...(kind === 'album' ? {} : { layouts: { stages: [...(st.brain ? ['brain'] : []), ...so.slice(0, Math.max(1, so.indexOf(stage) + 1))] }, departments }) };
     const { data, error } = await sb.from('projects').insert(row).select(PROJECT_COLS).single();
     if (error) { busy = false; return toast(error.message); }
     await sb.from('project_members').insert({ project_id: data.id, user_id: state.user.id });
     clearPeopleCache();
+    if (st.brain && kind !== 'album') { const { seedBrainstorm } = await import('./brainstorm.js'); await seedBrainstorm(data); setSelPhase(data, 'brain'); }
     m.close(); go(`#/p/${data.id}`);
   };
   draw();
@@ -1019,7 +1022,7 @@ function bindProjectNav(root, p) {
   }));
 }
 
-const TOOL_HINTS = { board: 'moodboard quadro referencias cartoes imagens', table: 'folha lista contactos entregas elenco', timeline: 'calendario datas prazos plano', lightmap: 'luz iluminacao planta', budget: 'custos dinheiro valores', media: 'musica previs video audio', callsheet: 'folha de servico dia de rodagem horarios', transport: 'carros viagens boleias', distribution: 'festivais mostras submissoes premios trailer filme links' };
+const TOOL_HINTS = { board: 'moodboard quadro referencias cartoes imagens', table: 'folha lista contactos entregas elenco', timeline: 'calendario datas prazos plano', lightmap: 'luz iluminacao planta', budget: 'custos dinheiro valores', media: 'musica previs video audio', callsheet: 'folha de servico dia de rodagem horarios', transport: 'carros viagens boleias', distribution: 'festivais mostras submissoes premios trailer filme links', topics: 'brainstorm colunas temas questoes a resolver milanote tarefas' };
 // ferramentas e páginas mais próprias de cada departamento (aparecem primeiro em "Nova ferramenta")
 // cada ferramenta: [tipo, nome sugerido, modelo de tabela]; páginas: chaves de MODULES
 const TPL_NAMES = { blank: 'Tabela', deliverables: 'Entregas', props: 'Adereços por cena', cast: 'Elenco', contacts: 'Contactos' };
@@ -1109,7 +1112,7 @@ function newBoard(p, groupId = '', kind = 'board') {
     if (f.kind === 'lightmap') f.group_id = await ensureDept(p, 'imagem');
     else if (f.group_id === 'imagem' && !deptOf(p, 'imagem')) f.group_id = await ensureDept(p, 'imagem');
     else if (f.group_id === 'arte' && !deptOf(p, 'arte')) f.group_id = await ensureDept(p, 'arte');
-    const data = f.kind === 'table' ? await tableTemplate(p, f.tpl) : f.kind === 'lightmap' ? newLightmapData() : f.kind === 'callsheet' ? { sheets: [(await lazy.callsheet()).newCallsheet(p, 1)] } : f.kind === 'transport' ? (await lazy.transport()).newTransport(p) : f.kind === 'distribution' ? (await import('./distribution.js')).newDistribution() : {};
+    const data = f.kind === 'table' ? await tableTemplate(p, f.tpl) : f.kind === 'lightmap' ? newLightmapData() : f.kind === 'callsheet' ? { sheets: [(await lazy.callsheet()).newCallsheet(p, 1)] } : f.kind === 'transport' ? (await lazy.transport()).newTransport(p) : f.kind === 'distribution' ? (await import('./distribution.js')).newDistribution() : f.kind === 'topics' ? (await import('./brainstorm.js')).defaultTopics() : {};
     const { data: row, error } = await sb.from('boards').insert({ project_id: p.id, title: f.title.trim(), group_id: f.group_id || null, position: p._boards.length, kind: f.kind, data, visible_to: readVis(form) }).select().single();
     if (error) return toast(error.message);
     const sph = p.is_central ? 'all' : selPhase(p);
@@ -1166,6 +1169,7 @@ async function renderToolBody(box, p, tool) {
   if (tool.kind === 'callsheet') (await lazy.callsheet()).callsheetTool(box, p, tool);
   if (tool.kind === 'transport') (await lazy.transport()).transportTool(box, p, tool);
   if (tool.kind === 'distribution') (await import('./distribution.js')).distributionTool(box, p, tool);
+  if (tool.kind === 'topics') (await import('./topics.js')).topicsTool(box, p, tool);
   if (tool.kind === 'lightmap') {
     const { data: chars } = await sb.from('characters').select('name, actor').eq('project_id', p.id).order('position');
     const lm = (await lazy.lightmap()).lightmapTool(box, p, tool, { characters: (chars || []).map((c) => c.name), base: projBase(p) });

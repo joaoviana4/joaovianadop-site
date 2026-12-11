@@ -6,8 +6,8 @@ import { loadPeople, deptOf, editTask, addTaskModal } from './tasks.js';
 
 const NEXT = { todo: 'doing', doing: 'done', done: 'todo' };
 const SICON = { todo: ICON.circle, doing: ICON.half, done: ICON.done };
-const ABOUT = { '': 'Geral', scene: 'Cenas', character: 'Personagens', location: 'Décors', shot: 'Planos', prop: 'Adereços' };
-const ABOUT_ONE = { scene: 'Cena', character: 'Personagem', location: 'Décor', shot: 'Plano', prop: 'Adereço' };
+const ABOUT = { '': 'Geral', topic: 'Temas (brainstorm)', board: 'Ferramentas', scene: 'Cenas', character: 'Personagens', location: 'Décors', shot: 'Planos', prop: 'Adereços' };
+const ABOUT_ONE = { topic: 'Tema', scene: 'Cena', character: 'Personagem', location: 'Décor', shot: 'Plano', prop: 'Adereço' };
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 
 async function entityNames(tasks) {
@@ -15,6 +15,7 @@ async function entityNames(tasks) {
   const conf = { scene: ['scenes', 'number'], character: ['characters', 'name'], location: ['locations', 'name'], shot: ['shots', 'code'], prop: ['props', 'name'] };
   const out = {};
   await Promise.all(Object.entries(by).map(async ([type, ids]) => {
+    if (type === 'topic') { const { data } = await sb.from('boards').select('data').eq('kind', 'topics'); (data || []).forEach((b) => (b.data?.cols || []).forEach((c) => ids.has(c.id) && (out[c.id] = `Tema ${c.title}`))); return; }
     const [table, col] = conf[type] || []; if (!table) return;
     const { data } = await sb.from(table).select(`id, ${col}`).in('id', [...ids]);
     (data || []).forEach((r) => (out[r.id] = `${ABOUT_ONE[type]} ${r[col]}`));

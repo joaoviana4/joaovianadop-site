@@ -8,7 +8,9 @@ import { sb, esc, toast, modal, phaseOf, ICON } from './lib.js';
 export const PHASES = [['pre', 'Pré-produção'], ['prod', 'Produção'], ['pos', 'Pós-produção']];
 // a ficção tem uma quarta etapa: Distribuição (festivais, mostras, salas)
 export const hasDist = (kind) => kind === 'ficcao';
-export const phasesFor = (p) => (hasDist(p?.kind) ? [...PHASES, ['dist', 'Distribuição']] : PHASES);
+// Brainstorm: etapa opcional antes da pré-produção (boards livres e tarefas por tema); só existe se a equipa a ligar
+export const BRAIN = ['brain', 'Brainstorm'];
+export const phasesFor = (p) => [BRAIN, ...(hasDist(p?.kind) ? [...PHASES, ['dist', 'Distribuição']] : PHASES)];
 export const stageOptions = (kind) => (hasDist(kind) ? [...PHASES, ['dist', 'Distribuição']] : PHASES);
 // Etapas ligadas no projeto: um projeto nasce só com a etapa em que está (normalmente pré-produção); as outras
 // juntam-se quando a equipa quiser, com o + da barra das etapas. Guardado em projects.layouts.stages.
@@ -16,12 +18,14 @@ export const stageOptions = (kind) => (hasDist(kind) ? [...PHASES, ['dist', 'Dis
 export function stagesOn(p) {
   const all = phasesFor(p).map(([k]) => k), saved = p?.layouts?.stages;
   if (Array.isArray(saved) && saved.length) { const on = all.filter((k) => saved.includes(k)); if (on.length) return on; }
-  const cur = legacyCurrent(p); const i = Math.max(0, all.indexOf(cur));
-  return all.slice(0, i + 1);
+  const main = all.filter((k) => k !== 'brain');
+  const cur = legacyCurrent(p); const i = Math.max(0, main.indexOf(cur));
+  return main.slice(0, i + 1);
 }
 export const activePhases = (p) => { const on = stagesOn(p); return phasesFor(p).filter(([k]) => on.includes(k)); };
 export const missingPhases = (p) => { const on = stagesOn(p); return phasesFor(p).filter(([k]) => !on.includes(k)); };
 const STAGE_INFO = {
+  brain: 'Antes de arrancar: boards livres para ideias e referências (como no Milanote) e tarefas arrumadas em colunas por tema.',
   pre: 'Guião, décors, elenco, storyboard, planificação, orçamento e tudo o que se prepara antes de filmar.',
   prod: 'Os dias de rodagem: folhas de serviço, transportes, relatórios de câmara e de som, continuidade.',
   pos: 'Montagem, cor, som, música, versões e entregas.',
@@ -31,7 +35,8 @@ const STAGE_INFO = {
 export function lockedStages(p) {
   const all = phasesFor(p).map(([k]) => k), on = stagesOn(p);
   const last = Math.max(all.indexOf(legacyCurrent(p)), ...on.map((k) => all.indexOf(k)).filter((i) => i >= 0).map((i) => i - 1));
-  return all.filter((k, i) => i <= last && on.includes(k));
+  // o brainstorm liga-se e desliga-se quando se quiser; a pré-produção está sempre
+  return all.filter((k, i) => k !== 'brain' && ((i <= last && on.includes(k)) || k === 'pre'));
 }
 export async function setStages(p, list) {
   const lock = lockedStages(p);
@@ -44,7 +49,7 @@ export async function setStages(p, list) {
 export function stagesMenu(p, after) {
   const on = stagesOn(p), list = phasesFor(p), lock = lockedStages(p);
   const m = modal(`<h2>Etapas do projeto</h2><p class="muted small">O projeto começa só com a etapa em que está. Liga as outras quando chegar a altura: cada etapa traz as suas páginas e ferramentas. Uma etapa já iniciada fica sempre no projeto.</p>
-    <div class="stg-list">${list.map(([k, l], i) => `<label class="stg-o ${lock.includes(k) ? 'locked' : ''}"><input type="checkbox" value="${k}" ${on.includes(k) ? 'checked' : ''} ${lock.includes(k) ? 'disabled' : ''}><span class="stg-n">${i + 1}</span><span><b>${esc(l)}${lock.includes(k) ? ' <span class="stg-lock">Iniciada</span>' : ''}</b><small>${esc(STAGE_INFO[k] || '')}</small></span></label>`).join('')}</div>
+    <div class="stg-list">${list.map(([k, l], i) => `<label class="stg-o ${lock.includes(k) ? 'locked' : ''}"><input type="checkbox" value="${k}" ${on.includes(k) ? 'checked' : ''} ${lock.includes(k) ? 'disabled' : ''}><span class="stg-n">${k === 'brain' ? '✦' : i}</span><span><b>${esc(l)}${lock.includes(k) ? ' <span class="stg-lock">Iniciada</span>' : ''}</b><small>${esc(STAGE_INFO[k] || '')}</small></span></label>`).join('')}</div>
     <div class="row end"><button type="button" class="btn ghost" data-close>Cancelar</button><button type="button" class="btn primary" data-save>Guardar</button></div>`);
   m.el.querySelector('[data-save]').addEventListener('click', async () => {
     const v = [...m.el.querySelectorAll('.stg-o input:checked')].map((x) => x.value);
@@ -52,6 +57,7 @@ export function stagesMenu(p, after) {
     const added = v.filter((k) => !on.includes(k));
     if (await setStages(p, v)) {
       m.close();
+      if (added.includes('brain')) { const { seedBrainstorm } = await import('./brainstorm.js'); await seedBrainstorm(p); }
       if (!v.includes(selPhase(p))) setSelPhase(p, 'all');
       if (added.length === 1) setSelPhase(p, added[0]);
       toast(added.length ? `${added.map(phaseLabel).join(', ')} ${added.length > 1 ? 'juntaram-se' : 'juntou-se'} ao projeto.` : 'Etapas guardadas.');
@@ -64,7 +70,7 @@ const ALL = ['pre', 'prod', 'pos'];
 const PRE = ['pre'];
 const MOD_DEF = { rodagem: ['prod'], anotacao: ['prod'] };
 // as folhas de serviço fazem-se na pré-produção e usam-se na rodagem (aí abrem só para ler, com vistos)
-const KIND_DEF = { callsheet: ['pre', 'prod'] };
+const KIND_DEF = { callsheet: ['pre', 'prod'], topics: ['brain'] };
 
 export const modKey = (k) => `mod:${k}`;
 export const toolKey = (b) => `tool:${b.id}`;
@@ -79,7 +85,7 @@ function defaultPhase(p) { const list = activePhases(p); if (!list.length) retur
 export function selPhase(p) { let v = null; try { v = localStorage.getItem(LS(p)); } catch { /* sem memória do navegador */ } return activePhases(p).some(([k]) => k === v) ? v : defaultPhase(p); }
 export function setSelPhase(p, v) { try { if (v === 'all') localStorage.removeItem(LS(p)); else localStorage.setItem(LS(p), v); } catch { /* sem memória do navegador */ } }
 export const shows = (p, key, kind) => { const s = selPhase(p), ph = phasesOf(p, key, kind); return s === 'all' ? ph.some((k) => stagesOn(p).includes(k)) : ph.includes(s); };
-export const phaseLabel = (k) => [...PHASES, ['dist', 'Distribuição']].find(([x]) => x === k)?.[1] || 'Tudo';
+export const phaseLabel = (k) => [BRAIN, ...PHASES, ['dist', 'Distribuição']].find(([x]) => x === k)?.[1] || 'Tudo';
 
 // fase em que o projeto está agora: a que foi escolhida (projects.stage) ou, sem isso, pelas datas do projeto
 function legacyCurrent(p) {
@@ -148,17 +154,19 @@ export function bindAhead(root, p, onChange, onPhase) {
 const SPAN = { pre: [0, 1 / 3], prod: [1 / 3, 2 / 3], pos: [2 / 3, 1] };
 export function projectStrip(p, base, extra = '') {
   const s = selPhase(p); const cur = currentPhase(p); const pct = phaseOf(p).pct || 0; const hasDates = !!(p.starts_on && p.ends_on);
-  const list = activePhases(p); const ci = list.findIndex(([k]) => k === cur); const more = missingPhases(p);
+  const list = activePhases(p); const ci = list.findIndex(([k]) => k === cur); const more = missingPhases(p).filter(([k]) => k !== 'brain');
+  const noBrain = !stagesOn(p).includes('brain');
   // com a fase escolhida: as anteriores ficam feitas, a atual a meio (ou pelas datas), as seguintes vazias
   const fill = (k) => {
+    if (k === 'brain') return 0;
     if (fromTimeline(p)) { const f = tlFill(p, k); if (f != null) return f; }
     if (p.stage && ci >= 0) { const i = list.findIndex(([x]) => x === k); if (i < ci) return 1; if (i > ci) return 0; if (hasDates && SPAN[k]) { const [a, b] = SPAN[k]; return Math.max(0.08, Math.min(0.95, (pct - a) / (b - a))); } return 0.5; }
     if (!hasDates || !SPAN[k]) return 0; const [a, b] = SPAN[k]; return Math.max(0, Math.min(1, (pct - a) / (b - a)));
   };
   return `<div class="proj-strip" role="navigation" aria-label="Etapas do projeto"><div class="ps-in">
     <div class="ps-head"><a class="ps-name" href="${base}" title="Visão geral">${esc(p.name)}</a>${extra}</div>
-    <div class="ps-steps" role="tablist" style="--n:${list.length}">${list.map(([k, l], i) => { const f = fill(k); return `<button type="button" role="tab" class="ps-step ${k === cur ? 'now' : ''} ${f >= 1 ? 'done' : ''}" aria-selected="${s === k}" data-phase="${k}" title="${s === k ? `Estás a ver ${esc(l.toLowerCase())}` : `Ver ${esc(l.toLowerCase())}`}">
-        <span class="ps-l"><span class="ps-n">${f >= 1 ? '✓' : i + 1}</span>${esc(l)}${k === cur ? '<i class="phase-now" title="O projeto está nesta fase"></i>' : ''}</span>
+    <div class="ps-steps" role="tablist" style="--n:${list.length}">${noBrain && p.canEdit !== false ? '<button type="button" class="ps-add ps-brain" data-brainadd title="Juntar uma etapa de Brainstorm antes da pré-produção">+ Brainstorm</button>' : ''}${list.map(([k, l], i) => { const f = fill(k); return `<button type="button" role="tab" class="ps-step ${k === cur ? 'now' : ''} ${f >= 1 ? 'done' : ''}" aria-selected="${s === k}" data-phase="${k}" title="${s === k ? `Estás a ver ${esc(l.toLowerCase())}` : `Ver ${esc(l.toLowerCase())}`}">
+        <span class="ps-l"><span class="ps-n">${k === 'brain' ? '✦' : f >= 1 ? '✓' : list[0][0] === 'brain' ? i : i + 1}</span>${esc(l)}${k === cur ? '<i class="phase-now" title="O projeto está nesta fase"></i>' : ''}</span>
         <span class="ps-bar"><i style="width:${Math.round(f * 100)}%"></i></span></button>`; }).join('')}${p.canEdit !== false ? `<button type="button" class="ps-add" data-stages title="${more.length ? `Juntar ${esc(more.map(([, l]) => l.toLowerCase()).join(', '))}` : 'Etapas do projeto'}" aria-label="Etapas do projeto">${more.length ? `+ ${esc(more[0][1])}` : ICON.more || '⋯'}</button>` : ''}</div>
   </div></div>`;
 }
@@ -166,6 +174,7 @@ export function bindStrip(root, p, { onChange, onPhase, items }) {
   root.querySelectorAll('.proj-strip [data-phase]').forEach((b) => b.addEventListener('click', () => { const k = b.dataset.phase; setSelPhase(p, k); (onPhase || onChange)(); }));
   root.querySelector('.proj-strip [data-phaseorg]')?.addEventListener('click', () => organizePhases(p, items(), onChange));
   root.querySelector('.proj-strip [data-stages]')?.addEventListener('click', () => stagesMenu(p, onPhase || onChange));
+  root.querySelector('.proj-strip [data-brainadd]')?.addEventListener('click', async (e) => { e.currentTarget.disabled = true; const { addBrainstorm } = await import('./brainstorm.js'); if (await addBrainstorm(p)) (onPhase || onChange)(); });
   root.querySelector('.proj-strip [data-stage]')?.addEventListener('change', async (e) => {
     const stage = e.target.value || null;
     const { error } = await sb.from('projects').update({ stage }).eq('id', p.id);

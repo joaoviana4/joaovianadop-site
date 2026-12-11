@@ -1,0 +1,131 @@
+import { sb, esc, toast, modal, confirmBox, dueInfo, initials, ICON, DB_SCHEMA } from './lib.js';
+import { loadPeople, editTask } from './tasks.js';
+import { TOPIC_COLORS } from './brainstorm.js';
+
+// Tarefas por tema (ferramenta "topics", feita para o Brainstorm): colunas de temas lado a lado (Urgente, Personagem,
+// Orçamento…), cada uma com a sua lista de tarefas. As colunas ficam em boards.data.cols = [{ id, title, color }];
+// as tarefas são tarefas normais do projeto (studio.tasks) com entity_type 'topic' e entity_id = id da coluna,
+// por isso aparecem também em "As minhas tarefas", na Central e no menu da produtora.
+const rid = () => (crypto.randomUUID ? crypto.randomUUID() : 'c' + Math.random().toString(36).slice(2, 12));
+
+export async function topicsTool(box, p, tool) {
+  const canEdit = p.canEdit !== false;
+  const st = { cols: Array.isArray(tool.data?.cols) ? tool.data.cols : [], tasks: [], people: [], showDone: {}, dead: false };
+  const save = async () => {
+    tool.data = { ...(tool.data || {}), cols: st.cols };
+    const { error } = await sb.from('boards').update({ data: tool.data }).eq('id', tool.id);
+    if (error) toast(error.message);
+  };
+  async function load() {
+    const ids = st.cols.map((c) => c.id);
+    const [{ data }, people] = await Promise.all([
+      ids.length ? sb.from('tasks').select('*').eq('project_id', p.id).eq('entity_type', 'topic').in('entity_id', ids) : { data: [] },
+      loadPeople(),
+    ]);
+    if (st.dead) return;
+    st.tasks = data || []; st.people = people || []; draw();
+  }
+
+  const row = (t) => {
+    const who = st.people.find((x) => x.id === t.assignee_id); const d = t.due ? dueInfo(t.due, t.status) : null;
+    return `<li class="tp-t ${t.status === 'done' ? 'done' : ''}" data-task="${t.id}" ${canEdit ? 'draggable="true"' : ''}>
+      <button type="button" class="tp-cb" data-tact="toggle" aria-label="${t.status === 'done' ? 'Voltar a pôr por fazer' : 'Marcar como feita'}">${t.status === 'done' ? ICON.check : ''}</button>
+      <button type="button" class="tp-tx" data-tact="edit">${esc(t.title)}${d || who ? `<span class="tp-meta">${d ? `<span class="due due-${d.tone}">${esc(d.label)}</span>` : ''}${who ? `<span class="avatar xs" style="--c:${esc(who.color)}" title="${esc(who.display_name)}">${esc(initials(who.display_name))}</span>` : ''}</span>` : ''}</button>
+    </li>`;
+  };
+
+  function draw() {
+    if (st.dead) return;
+    box.innerHTML = `<div class="tp">
+      <div class="tp-band"><h2>${esc(tool.title)}</h2></div>
+      <div class="tp-cols">${st.cols.map((c) => {
+        const all = st.tasks.filter((t) => t.entity_id === c.id).sort((a, b) => (a.created_at || '').localeCompare(b.created_at || ''));
+        const open = all.filter((t) => t.status !== 'done'), done = all.filter((t) => t.status === 'done');
+        return `<section class="tp-col" style="--tc:${esc(c.color)}" data-col="${c.id}">
+          <header class="tp-h">${canEdit ? `<button type="button" class="tp-more" data-cmenu="${c.id}" aria-label="Opções da coluna ${esc(c.title)}">${ICON.dots}</button>` : ''}<h3>${esc(c.title)}</h3><span>${open.length} ${open.length === 1 ? 'tarefa' : 'tarefas'}${done.length ? ` · ${done.length} ${done.length === 1 ? 'feita' : 'feitas'}` : ''}</span></header>
+          <div class="tp-card">
+            <ul class="tp-list">${open.map(row).join('')}</ul>
+            ${canEdit ? `<form class="tp-add" data-add="${c.id}"><span class="tp-cb ghost" aria-hidden="true"></span><input name="t" placeholder="Adicionar uma tarefa…" aria-label="Adicionar uma tarefa em ${esc(c.title)}" autocomplete="off"></form>` : ''}
+            ${done.length ? `<button type="button" class="tp-donebtn" data-sdone="${c.id}" aria-expanded="${!!st.showDone[c.id]}">${st.showDone[c.id] ? 'Esconder' : 'Ver'} as feitas (${done.length})</button>${st.showDone[c.id] ? `<ul class="tp-list">${done.map(row).join('')}</ul>` : ''}` : ''}
+          </div>
+        </section>`;
+      }).join('')}
+      ${canEdit ? `<button type="button" class="tp-newcol" data-newcol>${ICON.plus}<span>Novo tema</span></button>` : ''}</div>
+    </div>`;
+  }
+
+  async function addTask(colId, title) {
+    const { data, error } = await sb.from('tasks').insert({ project_id: p.id, title, entity_type: 'topic', entity_id: colId }).select().single();
+    if (error) return toast(error.message);
+    if (!st.tasks.some((t) => t.id === data.id)) st.tasks.push(data);
+    draw(); box.querySelector(`[data-add="${colId}"] input`)?.focus();
+  }
+  async function toggle(t) {
+    const prev = t.status; t.status = prev === 'done' ? 'todo' : 'done'; draw();
+    const { error } = await sb.from('tasks').update({ status: t.status }).eq('id', t.id);
+    if (error) { t.status = prev; draw(); toast(error.message); }
+  }
+  async function move(t, colId) {
+    if (t.entity_id === colId) return;
+    const prev = t.entity_id; t.entity_id = colId; draw();
+    const { error } = await sb.from('tasks').update({ entity_type: 'topic', entity_id: colId }).eq('id', t.id);
+    if (error) { t.entity_id = prev; draw(); toast(error.message); }
+  }
+  function colMenu(c) {
+    const i = st.cols.indexOf(c);
+    const m = modal(`<h2>Tema</h2><form class="stack">
+      <div class="field"><label for="tpn">Nome</label><input id="tpn" name="title" value="${esc(c.title)}" required></div>
+      <div class="field"><span class="label">Cor</span><div class="look-sw">${TOPIC_COLORS.map((x) => `<label class="look-c ${x === c.color ? 'on' : ''}" style="--c:${x}"><input type="radio" name="color" value="${x}" ${x === c.color ? 'checked' : ''} class="vh">&nbsp;</label>`).join('')}<label class="look-c look-cc" title="Outra cor"><input type="color" name="custom" value="${esc(c.color)}"></label></div></div>
+      <div class="row wrap-gap"><button type="button" class="btn ghost sm" data-mv="-1" ${i === 0 ? 'disabled' : ''}>← Para a esquerda</button><button type="button" class="btn ghost sm" data-mv="1" ${i === st.cols.length - 1 ? 'disabled' : ''}>Para a direita →</button></div>
+      <div class="row between"><button type="button" class="btn ghost danger-text" data-del>${ICON.trash} Apagar tema</button><div class="row"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn primary">Guardar</button></div></div>
+    </form>`);
+    let custom = null;
+    m.el.querySelector('[name=custom]').addEventListener('input', (e) => { custom = e.target.value; m.el.querySelectorAll('[name=color]').forEach((r) => (r.checked = false)); m.el.querySelectorAll('.look-c').forEach((l) => l.classList.toggle('on', l.classList.contains('look-cc'))); });
+    m.el.querySelectorAll('[name=color]').forEach((r) => r.addEventListener('change', () => { custom = null; m.el.querySelectorAll('.look-c').forEach((l) => l.classList.toggle('on', l.contains(r))); }));
+    m.el.querySelectorAll('[data-mv]').forEach((b) => b.addEventListener('click', async () => { const j = i + +b.dataset.mv; st.cols.splice(i, 1); st.cols.splice(j, 0, c); m.close(); draw(); await save(); }));
+    m.el.querySelector('form').addEventListener('submit', async (e) => {
+      e.preventDefault(); const f = new FormData(e.target);
+      c.title = String(f.get('title')).trim() || c.title; c.color = custom || f.get('color') || c.color;
+      m.close(); draw(); await save();
+    });
+    m.el.querySelector('[data-del]').addEventListener('click', async () => {
+      const n = st.tasks.filter((t) => t.entity_id === c.id).length; m.close();
+      if (!(await confirmBox(`Apagar o tema "${c.title}"?${n ? ` As ${n} tarefas dele continuam no projeto, mas sem tema.` : ''}`, 'Apagar tema'))) return;
+      if (n) { const { error } = await sb.from('tasks').update({ entity_type: null, entity_id: null }).eq('entity_type', 'topic').eq('entity_id', c.id); if (error) return toast(error.message); }
+      st.cols = st.cols.filter((x) => x !== c); st.tasks = st.tasks.filter((t) => t.entity_id !== c.id); draw(); await save();
+    });
+  }
+
+  box.addEventListener('submit', (e) => {
+    const f = e.target.closest('[data-add]'); if (!f) return; e.preventDefault();
+    const v = String(f.querySelector('input').value || '').trim(); if (v) addTask(f.dataset.add, v);
+  });
+  box.addEventListener('click', async (e) => {
+    const tb = e.target.closest('[data-tact]');
+    if (tb) {
+      const t = st.tasks.find((x) => x.id === tb.closest('[data-task]')?.dataset.task); if (!t) return;
+      if (tb.dataset.tact === 'toggle') return canEdit && toggle(t);
+      return editTask(t, { tasks: st.tasks, people: st.people, projects: new Map([[p.id, p]]) }, () => draw());
+    }
+    const cm = e.target.closest('[data-cmenu]'); if (cm) return colMenu(st.cols.find((c) => c.id === cm.dataset.cmenu));
+    const sd = e.target.closest('[data-sdone]'); if (sd) { st.showDone[sd.dataset.sdone] = !st.showDone[sd.dataset.sdone]; return draw(); }
+    if (e.target.closest('[data-newcol]')) {
+      const c = { id: rid(), title: 'Novo tema', color: TOPIC_COLORS[st.cols.length % TOPIC_COLORS.length] };
+      st.cols.push(c); draw(); await save(); colMenu(c);
+    }
+  });
+  // arrastar tarefas de um tema para outro
+  let drag = null;
+  box.addEventListener('dragstart', (e) => { const li = e.target.closest?.('[data-task]'); if (!li) return; drag = li.dataset.task; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', drag); li.classList.add('dragging'); });
+  box.addEventListener('dragend', () => { drag = null; box.querySelectorAll('.dragging, .drop-on').forEach((x) => x.classList.remove('dragging', 'drop-on')); });
+  box.addEventListener('dragover', (e) => { const col = e.target.closest?.('[data-col]'); if (!col || !drag) return; e.preventDefault(); box.querySelectorAll('.drop-on').forEach((x) => x !== col && x.classList.remove('drop-on')); col.classList.add('drop-on'); });
+  box.addEventListener('drop', (e) => { const col = e.target.closest?.('[data-col]'); if (!col || !drag) return; e.preventDefault(); const t = st.tasks.find((x) => x.id === drag); if (t) move(t, col.dataset.col); });
+
+  const reload = () => { clearTimeout(ch._t); ch._t = setTimeout(() => { const a = document.activeElement; if (box.contains(a) && a.matches('input')) return; load(); }, 500); };
+  const ch = sb.channel('topics-' + tool.id + Math.random().toString(36).slice(2))
+    .on('postgres_changes', { event: '*', schema: DB_SCHEMA, table: 'tasks', filter: `project_id=eq.${p.id}` }, reload).subscribe();
+  const obs = new MutationObserver(() => { if (!document.body.contains(box)) { st.dead = true; sb.removeChannel(ch); obs.disconnect(); } });
+  obs.observe(document.body, { childList: true, subtree: true });
+  box.innerHTML = '<p class="muted">A carregar…</p>';
+  load();
+}
