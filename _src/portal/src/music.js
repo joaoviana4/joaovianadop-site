@@ -11,6 +11,7 @@ import { shotCard, bindShots, shotViewer } from './fiction.js';
 import { mountLayout, fullscreenButton } from './layout.js';
 import { ensureModules } from './modules.js';
 import { quickInfo, heroPhoto } from './quickinfo.js';
+import { pdfCropBar } from './pdfcrop.js';
 
 // Videoclipes: a música partida em secções (intro, versos, refrões, ponte…), como no Studio.
 // Cada secção é uma linha de "scenes" com tempos; décors = locations, pessoas = characters (figurantes têm info.extra).
@@ -413,6 +414,18 @@ async function entityList(main, p, f, kind, base) {
          <h2 class="h3">Figurantes</h2>${extras.length ? view(extras) : '<p class="muted small">Ninguém ainda.</p>'}`}`;
   bindMode(main, mk, () => entityList(main, p, f, kind, base));
   bindEdits(main, all);
+  // fotos de pessoas importadas de um PDF do Milanote (info.pdf.bbox): carregam-se ao escolher o PDF original
+  if (!isPlace) pdfCropBar(main, {
+    todo: f.characters.filter((c) => c.info?.pdf?.bbox && !c.info?.photo).map((c) => ({ bbox: c.info.pdf.bbox, px: c.info.pdf.px, save: async (blob) => {
+      const path = `${p.id}/elenco/${crypto.randomUUID()}.webp`;
+      const { error } = await sb.storage.from(BUCKET).upload(path, blob, { contentType: 'image/webp', upsert: false }); if (error) throw error;
+      const info = { ...(c.info || {}), photo: path }; delete info.pdf;
+      const { error: e2 } = await sb.from('characters').update({ info }).eq('id', c.id);
+      if (e2) { await sb.storage.from(BUCKET).remove([path]); throw e2; }
+      c.info = info;
+    } })),
+    onDone: () => entityList(main, p, f, kind, base),
+  });
   main.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => {
     const k = b.dataset.add;
     const m = modal(`<h2>${k === 'place' ? 'Novo décor' : k === 'extra' ? 'Novo figurante' : 'Novo ator ou atriz'}</h2><form class="stack"><div class="field"><label for="nm">Nome</label><input id="nm" required></div><div class="row end"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn primary">Criar</button></div></form>`);
