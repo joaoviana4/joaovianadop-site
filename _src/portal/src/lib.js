@@ -278,14 +278,15 @@ export function setCtx({ comm = null, project = null } = {}) { state.ctx = { com
 export const CID = () => state.ctx?.comm?.id || null;
 // junta a comunidade atual a uma linha (ou lista de linhas) antes de gravar
 export const withC = (x) => (Array.isArray(x) ? x.map((r) => ({ ...r, community_id: CID() })) : { ...x, community_id: CID() });
-const ownsCtxProject = () => { const p = state.ctx?.project; return !!p && p.created_by === state.user?.id; };
+const ownsCtxProject = () => { const p = state.ctx?.project; return !!p && (p.created_by === state.user?.id || !!p._padmin); };
+const projAdmin = () => !!state.ctx?.project?._padmin;
 // "equipa" = membro ou administrador da comunidade; num projeto pessoal, o dono; fora de tudo (início), eu
-export const isStaff = () => { const c = state.ctx?.comm; if (c) return ['admin', 'member'].includes(c.my_role); return state.ctx?.project ? ownsCtxProject() : true; };
-export const isAdmin = () => { const c = state.ctx?.comm; if (c) return c.my_role === 'admin'; return state.ctx?.project ? ownsCtxProject() : true; };
+export const isStaff = () => { const c = state.ctx?.comm; if (projAdmin()) return true; if (c) return ['admin', 'member'].includes(c.my_role); return state.ctx?.project ? ownsCtxProject() : true; };
+export const isAdmin = () => { const c = state.ctx?.comm; if (projAdmin()) return true; if (c) return c.my_role === 'admin'; return state.ctx?.project ? ownsCtxProject() : true; };
 export const isPlatformAdmin = () => state.profile?.role === 'admin';
 // permissões dentro da comunidade (dadas pelo administrador): orçamentos e finanças
 export const PERMS = { budget: ['Orçamentos', 'Vê e edita o orçamento e os valores de todos os projetos da comunidade'], finance: ['Finanças', 'Vê e edita as finanças da Central (movimentos, contas e despesas)'] };
-export const hasPerm = (k) => { const c = state.ctx?.comm; if (c) return c.my_role === 'admin' || (c.my_perms || []).includes(k); return state.ctx?.project ? ownsCtxProject() && k === 'budget' : false; };
+export const hasPerm = (k) => { const c = state.ctx?.comm; if (projAdmin() && k === 'budget') return true; if (c) return c.my_role === 'admin' || (c.my_perms || []).includes(k); return state.ctx?.project ? ownsCtxProject() && k === 'budget' : false; };
 // colunas de projects que a app pode ler (os valores vivem em project_budgets, protegidos)
 export const PROJECT_COLS = 'id, community_id, name, client, kind, status, is_central, cover_path, cover_frame, accent, departments, starts_on, ends_on, created_by, created_at, updated_at, done_at, music, layouts, modules, deleted_at, deleted_by, parent_id, lead_id, lead_ids, manager_id, stage';
 // líderes do projeto (vários); lead_id fica com o primeiro, para o que ainda o lê

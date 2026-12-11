@@ -700,12 +700,11 @@ async function projectTeam(root, p) {
   const crewP = p.is_central ? null : sb.from('project_crew').select('*').eq('project_id', p.id).order('created_at');
   const accP = p.canBudget ? budgetAccess(p) : null;
   const [{ data: members }, people, { data: invites }] = await Promise.all([
-    sb.from('project_members').select('user_id, added_at, depts, job, phone, email, can_edit').eq('project_id', p.id),
+    sb.from('project_members').select('user_id, added_at, depts, job, phone, email, can_edit, is_admin').eq('project_id', p.id),
     loadPeople(),
     isStaff() ? sb.from('invites').select('id, email, created_at, expires_at, used_at').eq('project_id', p.id).order('created_at', { ascending: false }) : Promise.resolve({ data: [] }),
   ]);
   const staff = people.filter((x) => x.role !== 'guest');
-  const guests = people.filter((x) => x.role === 'guest' && (members || []).some((m) => m.user_id === x.id));
   const inv = (invites || []);
   const istate = (i) => (i.used_at ? `Usado a ${fmtDate(i.used_at)}` : new Date(i.expires_at) < new Date() ? 'Expirou' : `Válido até ${fmtDate(i.expires_at)}`);
   root.innerHTML = `
@@ -718,13 +717,9 @@ async function projectTeam(root, p) {
       <p class="muted small">Quem não estiver aqui não vê o orçamento nem o valor do projeto em lado nenhum.</p>
       <div data-budgetacc></div>
     </section>` : ''}
-    ${p.is_central ? '' : `<section class="stack">
-      <h3 class="h3">Convidados externos</h3>
-      ${guests.length ? `<ul class="people">${guests.map((x) => { const gm = (members || []).find((m) => m.user_id === x.id); return `<li><span class="avatar sm" style="--c:${esc(x.color)}">${esc(initials(x.display_name))}</span><span>${esc(x.display_name)}</span>${isStaff() && p.canEdit !== false ? `<select class="acc-sel" data-gacc="${x.id}" aria-label="Acesso de ${esc(x.display_name)}"><option value="1" ${gm?.can_edit !== false ? 'selected' : ''}>Pode editar</option><option value="0" ${gm?.can_edit === false ? 'selected' : ''}>Só leitura</option></select><button type="button" class="link-btn danger-text" data-rmguest="${x.id}">Tirar do projeto</button>` : gm?.can_edit === false ? '<span class="ro-tag">Só leitura</span>' : ''}</li>`; }).join('')}</ul>` : '<p class="muted small">Ainda ninguém de fora.</p>'}
-    </section>
-    ${isStaff() && p.canEdit !== false ? `<section class="stack">
-      <h3 class="h3">Convidar pessoa externa</h3>
-      <p class="muted small">Gera um código que só funciona uma vez, para este email e este projeto. Vale 14 dias.</p>
+    ${p.is_central ? '' : `${isStaff() && p.canEdit !== false ? `<section class="stack">
+      <h3 class="h3">Convidar alguém sem conta</h3>
+      <p class="muted small">Para quem ainda não tem conta: gera um código que só funciona uma vez, para este email e este projeto. Vale 14 dias. Quem já tem conta junta-se em “Adicionar pessoa”.</p>
       <form class="row wrap-gap" data-invite><input type="email" name="email" placeholder="email@exemplo.com" aria-label="Email da pessoa" required><select name="acc" aria-label="Acesso" class="acc-sel"><option value="1">Pode editar</option><option value="0">Só leitura</option></select><button class="btn primary">Gerar código</button></form>
       <div data-code></div>
       ${inv.length ? `<ul class="invites">${inv.map((i) => `<li><span>${esc(i.email)}</span><span class="muted small">${istate(i)}</span>${!i.used_at ? `<button type="button" class="icon-btn" data-rminv="${i.id}" aria-label="Anular convite">${ICON.trash}</button>` : ''}</li>`).join('')}</ul>` : ''}
@@ -753,6 +748,9 @@ async function projectTeam(root, p) {
   root.querySelectorAll('[data-rminv]').forEach((b) => b.addEventListener('click', async () => { await sb.from('invites').delete().eq('id', b.dataset.rminv); projectTeam(root, p); }));
 }
 
+// quem pode dar o cargo de administrador: o dono, os administradores da comunidade e os administradores do projeto
+const canAdminProj = () => { const pr = state.ctx?.project; const c = state.ctx?.comm; return !!pr && (pr._padmin || (c ? c.my_role === 'admin' : pr.created_by === state.user?.id)); };
+
 // ---------- equipa do projeto por departamento ----------
 // Pessoas da Grain (project_members) e pessoas sem conta (project_crew), cada uma com função e departamentos.
 async function crewPanel(el, p, people, members, reload, crewP) {
@@ -760,14 +758,14 @@ async function crewPanel(el, p, people, members, reload, crewP) {
   const depts = p.departments || [];
   const byId = new Map(people.map((x) => [x.id, x]));
   const list = [
-    ...members.filter((m) => byId.has(m.user_id) && byId.get(m.user_id).role !== 'guest').map((m) => { const x = byId.get(m.user_id); const phone = m.phone || x.phone || ''; return { t: 'm', id: m.user_id, canEdit: m.can_edit !== false, name: x.display_name, color: x.color, job: m.job || '', depts: m.depts || [], sub: [phone, m.email].filter(Boolean).join(' · ') || ROLES[x.role], phone, email: m.email || '' }; }),
+    ...members.filter((m) => byId.has(m.user_id)).map((m) => { const x = byId.get(m.user_id); const phone = m.phone || x.phone || ''; const email = m.email || x.email || ''; return { t: 'm', id: m.user_id, canEdit: m.can_edit !== false, admin: !!m.is_admin, name: x.display_name, color: x.color, job: m.job || '', depts: m.depts || [], sub: [phone, email].filter(Boolean).join(' · ') || 'com conta', phone, email }; }),
     ...(crewRows || []).map((c) => ({ t: 'c', id: c.id, name: c.name, color: '#5A5A66', job: c.job || '', depts: c.depts || [], sub: [c.phone, c.email].filter(Boolean).join(' · ') || 'sem conta no studio', email: c.email, phone: c.phone })),
   ];
   const canEdit = isStaff() && p.canEdit !== false;
   const dchip = (id) => { const d = depts.find((x) => x.id === id); return d ? `<span class="dchip" style="--dc:${esc(d.color)}">${esc(d.name)}</span>` : ''; };
   const row = (x) => `<li class="crew-row"><span class="avatar sm" style="--c:${esc(x.color)}">${esc(initials(x.name))}</span>
     <span class="crew-n"><b>${esc(x.name)}</b><small class="muted">${esc(x.job || x.sub || '')}${x.job && x.sub ? ` · ${esc(x.sub)}` : ''}</small></span>
-    <span class="crew-d">${x.depts.map(dchip).join('')}${x.t === 'm' && !x.canEdit ? '<span class="ro-tag" title="Vê o projeto mas não muda nada">Só leitura</span>' : ''}</span>
+    <span class="crew-d">${x.depts.map(dchip).join('')}${x.t === 'm' && x.admin ? '<span class="ro-tag adm-tag" title="Acesso ao projeto todo">Administrador</span>' : x.t === 'm' && !x.canEdit ? '<span class="ro-tag" title="Vê o projeto mas não muda nada">Só leitura</span>' : ''}</span>
     ${canEdit ? `<span class="crew-a"><button type="button" class="link-btn" data-cedit="${x.t}:${x.id}">Editar</button><button type="button" class="link-btn danger-text" data-crm="${x.t}:${x.id}">Tirar</button></span>` : ''}</li>`;
   const groups = depts.map((d) => ({ d, xs: list.filter((x) => x.depts.includes(d.id)) }));
   const none = list.filter((x) => !x.depts.some((id) => depts.some((d) => d.id === id)));
@@ -777,38 +775,55 @@ async function crewPanel(el, p, people, members, reload, crewP) {
     ${!list.length && !depts.length ? `<p class="empty-note">Ainda ninguém na equipa.${canEdit ? ' Usa “Adicionar pessoa”.' : ''}</p>` : ''}`;
   const form = (x, preDept) => {
     const isNew = !x; const inProj = (id) => members.find((m) => m.user_id === id);
-    const free = people.filter((y) => y.role !== 'guest');
+    const free = people.filter((y) => y.id !== state.user.id || !inProj(y.id));
     const m = modal(`<h2>${isNew ? 'Adicionar pessoa' : esc(x.name)}</h2><form class="stack" data-cf>
       ${isNew ? `<div class="seg dark" role="tablist"><button type="button" role="tab" aria-selected="true" data-ct="m">Com conta</button><button type="button" role="tab" aria-selected="false" data-ct="c">Sem conta</button></div>
-        <div class="field" data-for="m"><label for="cu">Pessoa</label><select id="cu" name="user_id">${free.map((y) => `<option value="${y.id}">${esc(y.display_name)}${inProj(y.id) ? ' — já está no projeto' : ''}</option>`).join('')}</select></div>
+        <div class="field" data-for="m"><label for="cu">Pessoa</label><select id="cu" name="user_id">${free.map((y) => `<option value="${y.id}" data-email="${esc(y.email || '')}">${esc(y.display_name)}${inProj(y.id) ? ' — já está no projeto' : ''}</option>`).join('')}<option value="__find">Outra conta (procurar por email ou utilizador)…</option></select></div>
+        <div class="field" data-for="m" data-findbox hidden><label for="cq">Email ou nome de utilizador da conta</label><div class="row"><input id="cq" placeholder="nome@email.com ou utilizador" autocomplete="off"><button type="button" class="btn ghost" data-findgo>Procurar</button></div><small class="muted" data-findres></small></div>
         <div data-for="c" hidden class="field"><label for="cn2">Nome</label><input id="cn2" name="name"></div>`
         : x.t === 'c' ? `<div class="field"><label for="cn2">Nome</label><input id="cn2" name="name" value="${esc(x.name)}" required></div>` : ''}
       <div class="grid2"><div class="field"><label for="cp">Telefone</label><input id="cp" name="phone" type="tel" inputmode="tel" value="${esc(x?.phone || '')}" placeholder="912 345 678"></div><div class="field"><label for="ce">Email</label><input id="ce" name="email" type="email" value="${esc(x?.email || '')}"></div></div>
       <p class="muted small">O contacto fica associado a esta pessoa: aparece sozinho na folha de contactos, na folha de serviço e no mapa de transportes.</p>
       <div class="field"><label for="cj">Função</label><input id="cj" name="job" value="${esc(x?.job || '')}" placeholder="Ex.: Gaffer, 1.º AC, Produtora" list="crew-jobs"></div>
       ${isNew || x.t === 'm' ? `<fieldset class="acc-pick" ${isNew ? 'data-for="m"' : ''}><legend>Acesso ao projeto</legend>
-        <label><input type="radio" name="acc" value="1" ${!x || x.canEdit ? 'checked' : ''}><span><b>Pode editar</b><small>Cria, muda e apaga nas páginas que vê.</small></span></label>
+        ${canAdminProj() ? `<label><input type="radio" name="acc" value="admin" ${x?.admin ? 'checked' : ''}><span><b>Administrador</b><small>Acesso ao projeto todo: todas as páginas, orçamento, equipa e convites.</small></span></label>` : ''}
+        <label><input type="radio" name="acc" value="1" ${!x || (x.canEdit && !x.admin) ? 'checked' : ''}><span><b>Pode editar</b><small>Cria, muda e apaga nas páginas que vê.</small></span></label>
         <label><input type="radio" name="acc" value="0" ${x && !x.canEdit ? 'checked' : ''}><span><b>Só leitura</b><small>Vê as páginas que lhe estão abertas, sem mudar nada. Pode marcar as tarefas que são dele.</small></span></label>
         ${p.community_id ? '<small class="muted">Os administradores da comunidade e os líderes do projeto podem sempre editar.</small>' : ''}</fieldset>` : ''}
       <fieldset class="dpick"><legend>Departamentos</legend>${depts.length ? depts.map((d) => `<label><input type="checkbox" name="dept" value="${esc(d.id)}" ${x?.depts.includes(d.id) || (isNew && preDept === d.id) ? 'checked' : ''}><span style="--dc:${esc(d.color)}">${esc(d.name)}</span></label>`).join('') : '<p class="muted small">Este projeto ainda não tem departamentos (Detalhes → Departamentos e cores).</p>'}</fieldset>
       <div class="row end"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn primary">${isNew ? 'Adicionar' : 'Guardar'}</button></div></form>
       <datalist id="crew-jobs">${['Realização', 'Produção', 'Direção de fotografia', '1.º assistente de câmara', '2.º assistente de câmara', 'Gaffer', 'Eletricista', 'Maquinista', 'Direção de arte', 'Adereços', 'Guarda-roupa', 'Cabelos e maquilhagem', 'Som direto', 'Montagem', 'Cor', 'Assistente de produção', 'Making of'].map((j) => `<option value="${j}">`).join('')}</datalist>`, { wide: true });
-    let tab = 'm';
+    let tab = 'm'; let found = null;
+    // o email da conta fica logo como email da pessoa na equipa (pode mudar-se)
+    const emailIn = m.el.querySelector('#ce'); let autoEmail = '';
+    const setEmail = (v) => { if (!emailIn || (emailIn.value && emailIn.value !== autoEmail)) return; emailIn.value = v || ''; autoEmail = emailIn.value; };
+    const cu = m.el.querySelector('#cu');
+    const onPick = () => { const o = cu.selectedOptions[0]; m.el.querySelector('[data-findbox]').hidden = cu.value !== '__find'; if (cu.value !== '__find') { found = null; const cur = inProj(cu.value); setEmail(cur?.email || o?.dataset.email || ''); } else setEmail(found?.email || ''); };
+    cu?.addEventListener('change', onPick); if (cu) onPick();
+    if (!isNew && x?.t === 'm' && !x.email) setEmail(byId.get(x.id)?.email || '');
+    m.el.querySelector('[data-findgo]')?.addEventListener('click', async () => {
+      const q = m.el.querySelector('#cq').value.trim(); const res = m.el.querySelector('[data-findres]'); if (!q) return;
+      const { data, error } = await sb.rpc('find_account', { q }); const a = (data || [])[0];
+      if (error || !a) { found = null; res.textContent = 'Não encontrei nenhuma conta com esse email ou utilizador. Para quem não tem conta, usa “Convidar alguém sem conta”.'; return; }
+      found = a; res.textContent = `Encontrada: ${a.display_name}${a.username ? ' (@' + a.username + ')' : ''}${inProj(a.id) ? ' — já está no projeto' : ''}`; setEmail(a.email);
+    });
+    m.el.querySelector('#cq')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); m.el.querySelector('[data-findgo]').click(); } });
     m.el.querySelectorAll('[data-ct]').forEach((b) => b.addEventListener('click', () => { tab = b.dataset.ct; m.el.querySelectorAll('[data-ct]').forEach((y) => y.setAttribute('aria-selected', y === b)); m.el.querySelectorAll('[data-for]').forEach((y) => { y.hidden = y.dataset.for !== tab; }); }));
     m.el.querySelector('[data-cf]').addEventListener('submit', async (e) => {
       e.preventDefault(); const fd = new FormData(e.target); const dsel = fd.getAll('dept'); const job = (fd.get('job') || '').trim() || null;
       const phone = (fd.get('phone') || '').trim() || null; const email = (fd.get('email') || '').trim() || null;
-      const can_edit = fd.get('acc') !== '0';
+      const can_edit = fd.get('acc') !== '0'; const adm = fd.get('acc') === 'admin';
+      const admPatch = canAdminProj() && (isNew ? adm : x?.t === 'm' && adm !== !!x.admin) ? { is_admin: adm } : {};
       let r;
       if (isNew && tab === 'm') {
-        const uid = fd.get('user_id'); if (!uid) return toast('Escolhe uma pessoa.');
+        const uid = fd.get('user_id') === '__find' ? found?.id : fd.get('user_id'); if (!uid) return toast(fd.get('user_id') === '__find' ? 'Procura primeiro a conta.' : 'Escolhe uma pessoa.');
         const cur = inProj(uid);
         // quem já está no projeto: junta os departamentos novos aos que já tinha
-        r = cur ? await sb.from('project_members').update({ depts: [...new Set([...(cur.depts || []), ...dsel])], job: job || cur.job || null, phone: phone || cur.phone || null, email: email || cur.email || null, can_edit }).eq('project_id', p.id).eq('user_id', uid)
-          : await sb.from('project_members').insert({ project_id: p.id, user_id: uid, depts: dsel, job, phone, email, can_edit });
+        r = cur ? await sb.from('project_members').update({ depts: [...new Set([...(cur.depts || []), ...dsel])], job: job || cur.job || null, phone: phone || cur.phone || null, email: email || cur.email || null, can_edit, ...admPatch }).eq('project_id', p.id).eq('user_id', uid)
+          : await sb.from('project_members').insert({ project_id: p.id, user_id: uid, depts: dsel, job, phone, email, can_edit, added_by: state.user.id, ...admPatch });
       }
       else if (isNew) { const name = (fd.get('name') || '').trim(); if (!name) return toast('Escreve o nome.'); r = await sb.from('project_crew').insert({ project_id: p.id, name, email, phone, depts: dsel, job }); }
-      else if (x.t === 'm') r = await sb.from('project_members').update({ depts: dsel, job, phone, email, can_edit }).eq('project_id', p.id).eq('user_id', x.id);
+      else if (x.t === 'm') r = await sb.from('project_members').update({ depts: dsel, job, phone, email, can_edit, ...admPatch }).eq('project_id', p.id).eq('user_id', x.id);
       else r = await sb.from('project_crew').update({ name: (fd.get('name') || '').trim() || x.name, email, phone, depts: dsel, job }).eq('id', x.id);
       if (r.error) return toast(r.error.message);
       m.close(); toast(isNew ? 'Adicionado à equipa.' : 'Guardado.'); reload();
@@ -879,10 +894,10 @@ async function loadProject(id, { fresh = false } = {}) {
 const bootQ = (id) => sb.rpc('project_boot', { p: id }, { get: true });
 export function warmProject(id) { if (!projCache.get(id)) bootQ(id).then(() => {}, () => {}); }
 async function loadProjectNow(id) {
-  let p, fin, grant, nScripts, boards, canEdit, tl;
+  let p, fin, grant, nScripts, boards, canEdit, tl, padmin = false;
   const { data: bt, error: be } = await bootQ(id);
   if (!be && bt) {
-    ({ project: p, fin, grant, nScripts, boards, canEdit, tl } = bt);
+    ({ project: p, fin, grant, nScripts, boards, canEdit, tl, padmin = false } = bt);
     tl = tl ? [tl] : [];
   } else {
     let pr, gr;
@@ -897,9 +912,11 @@ async function loadProjectNow(id) {
       sb.from('boards').select('id, phases:data->phases').eq('project_id', id).eq('kind', 'timeline').order('position').limit(1),
     ]);
     p = pr; grant = !!gr;
+    if (p) padmin = !!(await sb.rpc('is_project_admin', { p: id })).data;
   }
   if (!p || p.deleted_at) return null;
   p.canEdit = canEdit !== false;
+  p._padmin = !!padmin; // administrador do projeto: acesso ao projeto todo
   { const t = (tl || [])[0]; const ph = t ? t.phases || t.data?.phases || null : null; p._tlPhases = ph && typeof ph === 'object' ? ph : null; p._tlHref = t ? `${p.is_central ? `#/c/${p.community_id}/central` : `#/p/${p.id}`}/f/${t.id}` : null; }
   // permissões do ecrã: as da comunidade do projeto, ou de dono/convidado num projeto pessoal
   if (p.community_id && !commById(p.community_id)) await loadComms();

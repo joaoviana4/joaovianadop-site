@@ -383,3 +383,4 @@ input[type=date], input[type=time], input[type=datetime-local], input[type=month
 .ps-steps .ps-add:hover { color: var(--text); border-style: solid; border-color: var(--blue); background: color-mix(in srgb, var(--blue) 10%, transparent); }
 .ps-steps .ps-add b { font-weight: 500; font-size: 15px; line-height: 1; opacity: .8; }
 .ps-steps .ps-brain b { font-size: 12px; }
+.ro-tag.adm-tag { background: color-mix(in srgb, var(--blue) 16%, transparent); color: var(--blue); border-color: transparent; }
