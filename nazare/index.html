@@ -60,14 +60,23 @@
   /* vista geral: todas as fotos em miniatura */
   .side { min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: rgba(0,0,0,.45); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
   .side .sh { display: flex; justify-content: space-between; align-items: baseline; padding: 18px 22px 12px; color: var(--muted); }
-  .grid { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 22px 28px; display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 10px; align-content: start; scrollbar-width: thin; scrollbar-color: #333 transparent; }
-  .th { position: relative; height: 0; padding: 0 0 100%; border: 0; background: rgba(255,255,255,.04); cursor: pointer; overflow: hidden; outline: 1px solid transparent; transition: outline-color .2s, transform .2s; }
-  .th img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; opacity: .78; transition: opacity .2s, transform .4s; }
-  .th:hover img { opacity: 1; transform: scale(1.04); }
+  /* miniaturas em filas que deslizam (como na página inicial do site); cada foto aparece numa só fila */
+  .rows { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 2px 0 22px; overflow: hidden; }
+  .hrow { flex: 1; min-height: 0; overflow: hidden; }
+  .htrack { display: flex; gap: 8px; width: max-content; height: 100%; will-change: transform; }
+  .htrack.l { animation: reel-l var(--dur, 120s) linear infinite; }
+  .htrack.r { animation: reel-r var(--dur, 120s) linear infinite; }
+  .hrow:hover .htrack { animation-play-state: paused; }
+  @keyframes reel-l { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+  @keyframes reel-r { from { transform: translateX(-50%); } to { transform: translateX(0); } }
+  .th { position: relative; flex: none; height: 100%; aspect-ratio: 4 / 3; padding: 0; border: 0; background: #111; cursor: pointer; overflow: hidden; outline: 1px solid transparent; outline-offset: -1px; }
+  .th img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; filter: brightness(.8); transition: filter .3s, transform .5s; }
+  .th:hover img { filter: brightness(1); transform: scale(1.05); }
   .th span { position: absolute; left: 6px; bottom: 5px; font: 500 9px/1 "IBM Plex Mono", monospace; letter-spacing: .08em; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.9); }
-  .th.on { outline: 1px solid var(--accent); box-shadow: var(--glow); }
-  .th.on img { opacity: 1; }
+  .th.on { outline-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .th.on img { filter: brightness(1); }
   .th:focus-visible { outline: 2px solid var(--accent); }
+  @media (prefers-reduced-motion: reduce) { .htrack { animation: none !important; } .hrow { overflow-x: auto; } }
 
   @media (max-width: 900px) {
     body { overflow: auto; }
@@ -78,7 +87,7 @@
     .pg { width: 100%; max-width: none; } .pg figure { width: 86%; height: 72%; } .pg .n { bottom: 3.5%; }
     .nav { display: none; }
     .side { border-left: 0; border-top: 1px solid var(--line); }
-    .grid { overflow: visible; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 6px; padding: 4px 16px 40px; }
+    .rows { height: 62vh; flex: none; gap: 6px; padding-bottom: 28px; } .htrack { gap: 6px; }
   }
   @media (prefers-reduced-motion: reduce) { .bg i { animation: none; transition: none; } .pg { transition: none; } }
 </style>
@@ -99,7 +108,7 @@
   </section>
   <aside class="side" aria-label="Todas as fotografias">
     <div class="sh mono"><span>Todas as fotografias</span><span id="tot"></span></div>
-    <div class="grid" id="grid"></div>
+    <div class="rows" id="grid"></div>
   </aside>
 </div>
 <script>
@@ -114,7 +123,20 @@ const pg = $('pg'), grid = $('grid'), N = FOTOS.length;
 $('tot').textContent = N;
 let cur = 0; // 0 = capa, 1..N = páginas
 
-grid.innerHTML = FOTOS.map(([f], i) => `<button class="th" data-i="${i + 1}" aria-label="Página ${i + 1}"><img src="th/${f}.jpg" alt="" loading="lazy" decoding="async"><span>${i + 1}</span></button>`).join('');
+// filas de miniaturas: as fotos são baralhadas a cada visita e repartidas pelas filas (cada uma numa só fila),
+// para a mesma foto nunca aparecer em duas filas ao mesmo tempo
+function buildRows() {
+  const H = grid.clientHeight || 400, W = grid.clientWidth || 400;
+  const n = Math.max(3, Math.min(8, Math.round(H / (matchMedia('(max-width: 900px)').matches ? 84 : 112))));
+  const idx = FOTOS.map((_, i) => i); for (let i = idx.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [idx[i], idx[j]] = [idx[j], idx[i]]; }
+  const rows = Array.from({ length: n }, () => []); idx.forEach((i, k) => rows[k % n].push(i));
+  const tile = (i) => `<button class="th" data-i="${i + 1}" aria-label="Página ${i + 1}"><img src="th/${FOTOS[i][0]}.jpg" alt="" decoding="async"><span>${i + 1}</span></button>`;
+  grid.innerHTML = rows.map((list, r) => { const html = list.map(tile).join(''); return `<div class="hrow"><div class="htrack ${r % 2 ? 'l' : 'r'}">${html}${html}</div></div>`; }).join('');
+  requestAnimationFrame(() => grid.querySelectorAll('.htrack').forEach((t) => { const w = t.scrollWidth / 2; if (w) t.style.setProperty('--dur', (w / 22).toFixed(1) + 's'); }));
+  mark();
+}
+function mark() { grid.querySelectorAll('.th.on').forEach((t) => t.classList.remove('on')); grid.querySelectorAll(`[data-i="${cur}"]`).forEach((t) => t.classList.add('on')); }
+let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(buildRows, 300); });
 grid.addEventListener('click', (e) => { const b = e.target.closest('.th'); if (b) go(+b.dataset.i, true); });
 
 function render() {
@@ -128,9 +150,7 @@ function render() {
   }
   $('count').textContent = cur ? `${cur} / ${N}` : '';
   $('prev').disabled = cur === 0; $('next').disabled = cur === N;
-  grid.querySelectorAll('.th.on').forEach((t) => t.classList.remove('on'));
-  const t = grid.querySelector(`[data-i="${cur}"]`);
-  if (t) { t.classList.add('on'); if (matchMedia('(min-width: 901px)').matches) t.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+  mark();
   history.replaceState(null, '', cur ? `#${cur}` : location.pathname);
   // pré-carregar a seguinte
   if (cur < N) { const im = new Image(); im.src = `img/${FOTOS[cur][0]}.jpg`; }
@@ -152,7 +172,7 @@ addEventListener('keydown', (e) => {
 let sx = null;
 pg.addEventListener('touchstart', (e) => { sx = e.touches[0].clientX; }, { passive: true });
 pg.addEventListener('touchend', (e) => { if (sx == null) return; const dx = e.changedTouches[0].clientX - sx; sx = null; if (Math.abs(dx) > 40) { e.preventDefault(); go(cur + (dx < 0 ? 1 : -1)); } });
-const h = parseInt(location.hash.slice(1), 10); cur = h >= 1 && h <= N ? h : 0; render();
+const h = parseInt(location.hash.slice(1), 10); cur = h >= 1 && h <= N ? h : 0; render(); buildRows();
 if (cur) setTimeout(() => $('hint').remove(), 0); else setTimeout(() => $('hint')?.remove(), 6000);
 
 // fundo
