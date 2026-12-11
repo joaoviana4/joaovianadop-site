@@ -37,15 +37,15 @@ export async function topicsTool(box, p, tool) {
   function draw() {
     if (st.dead) return;
     box.innerHTML = `<div class="tp">
-      <div class="tp-band"><h2>${esc(tool.title)}</h2></div>
       <div class="tp-cols">${st.cols.map((c) => {
         const all = st.tasks.filter((t) => t.entity_id === c.id).sort((a, b) => (a.created_at || '').localeCompare(b.created_at || ''));
         const open = all.filter((t) => t.status !== 'done'), done = all.filter((t) => t.status === 'done');
         return `<section class="tp-col" style="--tc:${esc(c.color)}" data-col="${c.id}">
-          <header class="tp-h">${canEdit ? `<button type="button" class="tp-more" data-cmenu="${c.id}" aria-label="Opções da coluna ${esc(c.title)}">${ICON.dots}</button>` : ''}<h3>${esc(c.title)}</h3><span>${open.length} ${open.length === 1 ? 'tarefa' : 'tarefas'}${done.length ? ` · ${done.length} ${done.length === 1 ? 'feita' : 'feitas'}` : ''}</span></header>
+          <header class="tp-h"><span class="tp-dot" aria-hidden="true"></span><h3>${esc(c.title)}</h3><span class="tp-count" title="${open.length} por fazer · ${done.length} ${done.length === 1 ? 'feita' : 'feitas'}">${open.length}</span>${canEdit ? `<button type="button" class="tp-more" data-cmenu="${c.id}" aria-label="Opções do tema ${esc(c.title)}">${ICON.dots}</button>` : ''}</header>
+          ${all.length ? `<div class="tp-prog" aria-hidden="true"><i style="width:${Math.round((done.length / all.length) * 100)}%"></i></div>` : ''}
           <div class="tp-card">
             <ul class="tp-list">${open.map(row).join('')}</ul>
-            ${canEdit ? `<form class="tp-add" data-add="${c.id}"><span class="tp-cb ghost" aria-hidden="true"></span><input name="t" placeholder="Adicionar uma tarefa…" aria-label="Adicionar uma tarefa em ${esc(c.title)}" autocomplete="off"></form>` : ''}
+            ${canEdit ? `<form class="tp-add" data-add="${c.id}"><span class="tp-plus" aria-hidden="true">${ICON.plus}</span><input name="t" placeholder="Adicionar tarefa" aria-label="Adicionar uma tarefa em ${esc(c.title)}" autocomplete="off"></form>` : ''}
             ${done.length ? `<button type="button" class="tp-donebtn" data-sdone="${c.id}" aria-expanded="${!!st.showDone[c.id]}">${st.showDone[c.id] ? 'Esconder' : 'Ver'} as feitas (${done.length})</button>${st.showDone[c.id] ? `<ul class="tp-list">${done.map(row).join('')}</ul>` : ''}` : ''}
           </div>
         </section>`;
