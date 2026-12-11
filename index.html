@@ -885,6 +885,7 @@
       { slug: "nunca-te-esqueco", title: "Nunca Te Esqueço, Meu Amor", artist: "Inês Monstro", type: "Music Video", year: 2024, dir: "Vasco Souto", role: "Director of Photography, Editor, Colorist", yt: "m5fvunfNXOI", cover: "nunca-te-esqueco", stills: ["01.jpg", "02.jpg", "03.jpg", "04.jpg", "05.jpg", "06.jpg"] }
     ];
     const DIRECTION = [
+      { slug: "quem-foi-ao-mar", title: "Quem foi ao mar, perdeu o lugar", type: "Documentary", year: 2026, dir: "João Viana", role: "Director", cover: "quem-foi-ao-mar", wip: true, href: "/nazare/" },   // em desenvolvimento: abre o livro de fotografia
       { slug: "a-grande-viagem", title: "A Grande Viagem Rumo ao Recorde Mundial", type: "Documentary", year: 2025, dir: "João Viana, Maria Flores", role: "Director, Director of Photography", cover: "a-grande-viagem", moreLater: true, stills: ["01.jpg", "02.jpg", "03.jpg", "04.jpg", "05.jpg", "06.jpg"] },
       { slug: "severa", title: "Severa", type: "Fashion Film", year: 2025, dir: "João Viana", role: "Director", cover: "severa", stills: ["01.jpg", "02.jpg", "03.jpg", "04.jpg", "05.jpg", "06.jpg", "07.jpg"] },
       { slug: "alegria", title: "Alegria", type: "Short Film", year: 2025, dir: "João Viana", role: "Director, Director of Photography", cover: "alegria", stills: ["01.jpg", "02.jpg", "03.jpg", "04.jpg", "05.jpg", "06.jpg", "07.jpg"] },
@@ -1159,11 +1160,11 @@
         const label = p.artist && p.artist !== p.title ? `${p.artist} '${p.title}'` : `${p.title} '${t(p.type) || ""}'`;
         return `
         <li class="card">
-          <a href="#/${sec}/${p.slug}" aria-label="${esc(label)}${p.year ? ", " + p.year : ""}">
+          <a href="${p.href || `#/${sec}/${p.slug}`}" aria-label="${esc(label)}${p.year ? ", " + p.year : ""}">
             <div class="label"><span class="num">${String(i + 1).padStart(2, "0")}</span><span class="txt">${esc(label)}</span></div>
             <div class="frame">
               <div class="media">${media(p, "Still — " + esc(p.title))}</div>
-              ${p.soon ? `<span class="soon">${t("Coming soon")}</span>` : ""}
+              ${p.soon ? `<span class="soon">${t("Coming soon")}</span>` : ""}${p.wip ? `<span class="soon">WIP</span>` : ""}
               <div class="info">${esc(t(p.type) || "")}${p.year ? `<span>${p.year}</span>` : ""}</div>
             </div>
           </a>
@@ -1530,7 +1531,8 @@
       const list = LISTS[sec]; if (!list) return null;
       const i = list.findIndex(x => x.slug === slug);
       if (i < 0) return null;
-      const p = list[i], nx = list[(i + 1) % list.length];
+      const p = list[i]; if (p.href) { location.replace(p.href); return null; }
+      let nx = list[(i + 1) % list.length]; for (let k = 2; nx.href && k <= list.length; k++) nx = list[(i + k) % list.length];
       const backTo = sec === "work" ? ["#/cinematography", t("Selected work")] : ["#/direction", t("Direction")];
       // stills: files in assets/stills/<slug>/ listed in p.stills; until they exist, the cover is the only still
       const stills = (p.stills && p.stills.length) ? p.stills.map(f => `assets/stills/${p.slug}/${f}`) : (p.cover ? [coverSrc(p)] : []);
@@ -1647,7 +1649,7 @@
     // ----- surprise me: a roulette of project names rushing right to left, landing on a random project -----
     $("#surprise").addEventListener("click", () => {
       const seen = new Set(), pool = [];
-      [["work", DP], ["direction", DIRECTION]].forEach(([sec, list]) => list.forEach(p => { if (!seen.has(p.slug)) { seen.add(p.slug); pool.push({ sec, p }); } }));
+      [["work", DP], ["direction", DIRECTION]].forEach(([sec, list]) => list.forEach(p => { if (!p.href && !seen.has(p.slug)) { seen.add(p.slug); pool.push({ sec, p }); } }));
       const current = (location.hash.match(/^#\/(?:work|direction)\/(.+)$/) || [])[1];
       const choices = pool.filter(x => x.p.slug !== current);
       const target = choices[Math.floor(Math.random() * choices.length)];
