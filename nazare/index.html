@@ -155,7 +155,7 @@ function render() {
     pg.innerHTML = `<div class="tx"><p>Um povo que sempre sobreviveu do mar vai<br>perdendo o seu lugar.<br>Hoje, a Nazaré molda-se a quem vem de fora.</p><p class="b">Antes, esperava-se pelos barcos.<br>Agora, aguardam-se os turistas.</p></div>`;
   } else if (cur === -1) {
     pg.className = 'pg cover';
-    pg.innerHTML = `<figure><img src="img/${CAPA[0]}.jpg" width="${CAPA[1]}" height="${CAPA[2]}" alt="Nazaré"></figure><div class="tt"><h2>Quem foi ao mar, perdeu o lugar</h2><p>Nazaré · Fotografias de João Viana · 2026</p></div>`;
+    pg.innerHTML = `<figure><img src="img/${CAPA[0]}.jpg" width="${CAPA[1]}" height="${CAPA[2]}" alt="Nazaré"></figure><div class="tt"><h2>Quem foi ao mar, perdeu o lugar</h2><p>João Viana</p></div>`;
   } else {
     const [f, w, h] = FOTOS[cur - 1];
     pg.className = h > w ? 'pg v' : 'pg';
