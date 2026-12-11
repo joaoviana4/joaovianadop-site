@@ -1,4 +1,4 @@
-import { DB_SCHEMA, sb, esc, state, dueInfo, fmtDate, STATUS, ICON, modal, confirmBox, toast, initials, todayISO } from './lib.js';
+import { DB_SCHEMA, sb, esc, state, dueInfo, fmtDate, STATUS, ICON, modal, confirmBox, toast, initials, todayISO, avImg } from './lib.js';
 
 // Lista de tarefas reutilizada no projeto, na Central, na página "Tarefas" e no telemóvel.
 // scope: { projectId } para um projeto, ou { mine: true } para as tarefas da pessoa em todos os projetos.
@@ -12,7 +12,7 @@ let peopleCache = null;
 //  · numa comunidade: os membros dela (admin/member/guest) + convidados do projeto aberto (guest)
 //  · num projeto pessoal: o dono (admin) + os convidados (guest)
 //  · no início: todas as pessoas que consigo ver
-const PCOLS = 'id, display_name, username, role, color, phone, email';
+const PCOLS = 'id, display_name, username, role, color, phone, email, avatar_url';
 async function fetchPeople() {
   const c = state.ctx?.comm; const pr = state.ctx?.project;
   const projGuests = async (pid) => { if (!pid) return []; const { data } = await sb.from('project_members').select(`user_id, profiles!project_members_user_id_fkey(${PCOLS})`).eq('project_id', pid); return (data || []).map((m) => m.profiles).filter(Boolean); };
@@ -67,7 +67,7 @@ export function taskRow(t, { project, people, showProject }) {
         ${t.status === 'done' && t.done_at ? `<span class="muted">Feita a ${fmtDate(t.done_at)}</span>` : ''}
       </span>
     </button>
-    ${who ? `<span class="avatar sm" title="${esc(who.display_name)}" style="--c:${esc(who.color)}">${esc(initials(who.display_name))}</span>` : (dept ? '' : '<span class="avatar sm empty" title="Sem responsável"></span>')}
+    ${who ? `<span class="avatar sm" title="${esc(who.display_name)}" style="--c:${esc(who.color)}${avImg(who)}">${esc(initials(who.display_name))}</span>` : (dept ? '' : '<span class="avatar sm empty" title="Sem responsável"></span>')}
     ${t.status !== 'done' ? `<span class="due due-${due.tone}">${esc(due.label)}</span>` : ''}
   </li>`;
 }

@@ -1,4 +1,4 @@
-import { sb, esc, toast, modal, confirmBox, ICON, KINDS, fmtDate, initials, isStaff, saveLater } from './lib.js';
+import { sb, esc, toast, modal, confirmBox, ICON, KINDS, fmtDate, initials, isStaff, saveLater, avImg } from './lib.js';
 import { loadPeople } from './tasks.js';
 import { isFolder } from './folders.js';
 
@@ -86,7 +86,7 @@ export async function marketingPage(main, p, sub, base) {
     const list = D.items.filter((i) => (!ui.kind || i.kind === ui.kind) && (!ui.who || i.assignee_id === ui.who));
     const undated = list.filter((i) => !i.date);
     const person = (id) => D.people.find((x) => x.id === id);
-    const chip = (i) => { const k = kindOf(i.kind); const who = person(i.assignee_id); return `<button type="button" class="mk-chip st-${i.status}" draggable="true" data-it="${i.id}" style="--mk:${k.color}" title="${esc(`${k.label} · ${i.title} · ${stLabel(i.status)}${who ? ' · ' + who.display_name : ''}`)}"><i></i><span>${esc(i.title)}</span>${i.linked_project_id ? `<em>${ICON.open}</em>` : ''}${who ? `<b class="avatar xs" style="--c:${esc(who.color)}">${esc(initials(who.display_name))}</b>` : ''}</button>`; };
+    const chip = (i) => { const k = kindOf(i.kind); const who = person(i.assignee_id); return `<button type="button" class="mk-chip st-${i.status}" draggable="true" data-it="${i.id}" style="--mk:${k.color}" title="${esc(`${k.label} · ${i.title} · ${stLabel(i.status)}${who ? ' · ' + who.display_name : ''}`)}"><i></i><span>${esc(i.title)}</span>${i.linked_project_id ? `<em>${ICON.open}</em>` : ''}${who ? `<b class="avatar xs" style="--c:${esc(who.color)}${avImg(who)}">${esc(initials(who.display_name))}</b>` : ''}</button>`; };
     const [y, m] = ui.ym.split('-').map(Number);
     let body = '';
     if (ui.view === 'stats') body = '<div data-stats></div>';
@@ -100,7 +100,7 @@ export async function marketingPage(main, p, sub, base) {
       const dated = list.filter((i) => i.date).sort((a, b) => a.date.localeCompare(b.date));
       const wk = (iso) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return isoD(d); };
       const weeks = [...new Set(dated.map((i) => wk(i.date)))];
-      body = weeks.length ? `<div class="mk-roll">${weeks.map((w) => { const end = new Date(w + 'T12:00:00'); end.setDate(end.getDate() + 6); return `<section class="mk-week ${isoD(end) < todayISO() ? 'past' : ''}"><h3>Semana de ${fmtDate(w)}</h3><ul>${dated.filter((i) => wk(i.date) === w).map((i) => { const k = kindOf(i.kind); const who = person(i.assignee_id); return `<li class="mk-row" data-it="${i.id}" style="--mk:${k.color}"><span class="mk-date">${fmtDate(i.date)}</span><span class="mk-kind"><i></i>${esc(k.label)}</span><b>${esc(i.title)}</b>${i.linked_project_id ? `<small class="muted">projeto ${ICON.open}</small>` : ''}<span class="mk-st st-${i.status}">${stLabel(i.status)}</span><span class="mk-who">${who ? `<b class="avatar xs" style="--c:${esc(who.color)}">${esc(initials(who.display_name))}</b>${esc(who.display_name)}` : '<span class="muted">sem responsável</span>'}</span>${(i.platforms || []).length ? `<small class="muted">${esc(i.platforms.join(' · '))}</small>` : ''}</li>`; }).join('')}</ul></section>`; }).join('')}</div>` : '<p class="empty-note">Ainda não há nada com data. Junta o primeiro lançamento.</p>';
+      body = weeks.length ? `<div class="mk-roll">${weeks.map((w) => { const end = new Date(w + 'T12:00:00'); end.setDate(end.getDate() + 6); return `<section class="mk-week ${isoD(end) < todayISO() ? 'past' : ''}"><h3>Semana de ${fmtDate(w)}</h3><ul>${dated.filter((i) => wk(i.date) === w).map((i) => { const k = kindOf(i.kind); const who = person(i.assignee_id); return `<li class="mk-row" data-it="${i.id}" style="--mk:${k.color}"><span class="mk-date">${fmtDate(i.date)}</span><span class="mk-kind"><i></i>${esc(k.label)}</span><b>${esc(i.title)}</b>${i.linked_project_id ? `<small class="muted">projeto ${ICON.open}</small>` : ''}<span class="mk-st st-${i.status}">${stLabel(i.status)}</span><span class="mk-who">${who ? `<b class="avatar xs" style="--c:${esc(who.color)}${avImg(who)}">${esc(initials(who.display_name))}</b>${esc(who.display_name)}` : '<span class="muted">sem responsável</span>'}</span>${(i.platforms || []).length ? `<small class="muted">${esc(i.platforms.join(' · '))}</small>` : ''}</li>`; }).join('')}</ul></section>`; }).join('')}</div>` : '<p class="empty-note">Ainda não há nada com data. Junta o primeiro lançamento.</p>';
     }
     const counts = Object.keys(MK).map((k) => [k, D.items.filter((i) => i.kind === k).length]).filter(([, n]) => n);
     main.innerHTML = `

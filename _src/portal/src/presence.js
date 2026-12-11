@@ -1,4 +1,4 @@
-import { sb, state, esc, initials, ICON } from './lib.js';
+import { sb, state, esc, initials, ICON, avImg } from './lib.js';
 
 // Quem está onde, em tempo real (Supabase Realtime Presence), por projeto.
 // · Páginas e ferramentas: só uma janela pode editar de cada vez. Quem chega depois vê em modo de leitura,
@@ -25,7 +25,7 @@ const IDLE_MS = 5 * 60 * 1000;
 let room = null; // { pid, ch, me, subs: Set, ready }
 
 function meBase() {
-  return { uid: state.user.id, name: state.profile?.display_name || 'Alguém', color: state.profile?.color || '#8A8A99', tab: TAB, at: Date.now(), page: null, holds: null, since: null, board: null, card: null };
+  return { uid: state.user.id, name: state.profile?.display_name || 'Alguém', color: state.profile?.color || '#8A8A99', avatar_url: state.profile?.avatar_url || null, tab: TAB, at: Date.now(), page: null, holds: null, since: null, board: null, card: null };
 }
 
 function others() {
@@ -98,7 +98,7 @@ export function lockPage(key, root, { reopen } = {}) {
       mode = 'viewer'; wasViewer = true; lastHolder = h;
       setLocked(true);
       banner.hidden = false;
-      banner.innerHTML = `<span class="avatar sm" style="--c:${esc(h.color)}">${esc(initials(h.name))}</span><span><strong>${esc(whoLabel(h))} está a editar isto.</strong> Para não se apagarem um ao outro, aqui ficas só a ver. Quando sair, podes editar.</span>`;
+      banner.innerHTML = `<span class="avatar sm" style="--c:${esc(h.color)}${avImg(h)}">${esc(initials(h.name))}</span><span><strong>${esc(whoLabel(h))} está a editar isto.</strong> Para não se apagarem um ao outro, aqui ficas só a ver. Quando sair, podes editar.</span>`;
     } else if (room.me.holds === key) {
       setLocked(false);
       if (wasViewer && mode === 'viewer') {

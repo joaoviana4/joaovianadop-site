@@ -202,6 +202,8 @@ export function dueInfo(iso, status) {
 const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 export function fmtDate(iso) { if (!iso) return ''; const d = new Date(iso.length <= 10 ? iso + 'T00:00:00' : iso); return `${d.getDate()} ${MESES[d.getMonth()]}`; }
 export function greeting() { const h = new Date().getHours(); return h < 6 ? 'Boa noite' : h < 13 ? 'Bom dia' : h < 20 ? 'Boa tarde' : 'Boa noite'; }
+// foto de perfil: junta-se ao estilo do círculo (style="--c:…${avImg(x)}"); sem foto ficam as iniciais
+export function avImg(x) { const u = x && (x.avatar_url || (state.profile && x.id === state.profile.id ? state.profile.avatar_url : null)); return u && /^https:\/\//.test(u) ? `;--img:url('${String(u).replace(/['"()\\\s<>]/g, (c) => '%' + c.charCodeAt(0).toString(16).padStart(2, '0'))}')` : ''; }
 export function initials(name) { return String(name || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase(); }
 
 export const KINDS = {

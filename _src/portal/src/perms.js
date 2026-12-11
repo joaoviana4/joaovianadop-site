@@ -1,4 +1,4 @@
-import { sb, esc, toast, modal, ICON, ROLES, PERMS, hasPerm, isAdmin, initials, state, CID } from './lib.js';
+import { sb, esc, toast, modal, ICON, ROLES, PERMS, hasPerm, isAdmin, initials, state, CID, avImg } from './lib.js';
 import { loadPeople } from './tasks.js';
 
 // Quem pode ver o orçamento de um projeto:
@@ -22,7 +22,7 @@ export async function budgetAccess(p) {
   return { people: inProject, how, sees: inProject.filter((x) => how(x)) };
 }
 
-const avatar = (x) => `<span class="avatar sm" title="${esc(x.display_name)}" style="--c:${esc(x.color)}">${esc(initials(x.display_name))}</span>`;
+const avatar = (x) => `<span class="avatar sm" title="${esc(x.display_name)}" style="--c:${esc(x.color)}${avImg(x)}">${esc(initials(x.display_name))}</span>`;
 
 // pequeno resumo "quem vê" para pôr no topo do orçamento
 export async function budgetWhoChip(box, p, onManage) {
@@ -60,7 +60,7 @@ export async function budgetAccessPanel(root, p, after, pre) {
 // Equipa e permissões (administradores): interruptores globais por pessoa
 export async function globalPermsPanel(root) {
   const [{ data: people }, { data: perms }] = await Promise.all([
-    sb.from('profiles').select('id, display_name, role, color').order('display_name'),
+    sb.from('profiles').select('id, display_name, role, color, avatar_url').order('display_name'),
     CID() ? sb.from('community_members').select('user_id, perms').eq('community_id', CID()) : Promise.resolve({ data: [] }),
   ]);
   const has = (u, k) => (perms || []).some((x) => x.user_id === u && x.perm === k);

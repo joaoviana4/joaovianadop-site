@@ -1,4 +1,4 @@
-import { sb, esc, toast, modal, confirmBox, ICON, dueInfo, fmtDate, initials, daysUntil, todayISO, state } from './lib.js';
+import { sb, esc, toast, modal, confirmBox, ICON, dueInfo, fmtDate, initials, daysUntil, todayISO, state, avImg } from './lib.js';
 import { loadPeople } from './tasks.js';
 import { PROP_STATUS } from './propstatus.js';
 import { trackHtml, musicStats } from './music.js';
@@ -12,7 +12,7 @@ import { selPhase, currentPhase } from './phases.js';
 const READY = new Set(['pronto', 'comprado', 'alugado', 'emprestado', 'construido']);
 const PH = [['pre', 'Pré-produção', '#7C5CFF'], ['prod', 'Rodagem', '#F08A24'], ['post', 'Pós-produção', '#2FB67C'], ['dist', 'Distribuição', '#1F8A8A']];
 const plural = (n, a, b) => `${n} ${n === 1 ? a : b}`;
-const av = (x) => (x ? `<span class="avatar sm" title="${esc(x.display_name)}" style="--c:${esc(x.color)}">${esc(initials(x.display_name))}</span>` : '<span class="avatar sm empty" title="Sem responsável"></span>');
+const av = (x) => (x ? `<span class="avatar sm" title="${esc(x.display_name)}" style="--c:${esc(x.color)}${avImg(x)}">${esc(initials(x.display_name))}</span>` : '<span class="avatar sm empty" title="Sem responsável"></span>');
 
 function milestone(p, phases) {
   const t = todayISO();

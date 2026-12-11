@@ -1,5 +1,5 @@
 import './style.css';
-import { DB_SCHEMA, sb, state, esc, $, loadProfile, toast, ICON, LOGO, dueInfo, daysUntil, fmtDate, initials, registerSW, STATUS, BASE, pushState, enablePush, disablePush, isIOS } from './lib.js';
+import { DB_SCHEMA, sb, state, esc, $, loadProfile, toast, ICON, LOGO, dueInfo, daysUntil, fmtDate, initials, registerSW, STATUS, BASE, pushState, enablePush, disablePush, isIOS, avImg } from './lib.js';
 import { renderAuth } from './auth.js';
 import { loadPeople, deptOf, editTask, addTaskModal } from './tasks.js';
 
@@ -44,7 +44,7 @@ function shell() {
         ${LOGO('tasks')}
         <div class="row">
           <button type="button" class="icon-btn light" data-refresh aria-label="Atualizar">${ICON.refresh}</button>
-          <button type="button" class="avatar" data-me style="--c:${esc(p.color)}" aria-label="Conta">${esc(initials(p.display_name))}</button>
+          <button type="button" class="avatar" data-me style="--c:${esc(p.color)}${avImg(p)}" aria-label="Conta">${esc(initials(p.display_name))}</button>
         </div>
       </div>
       <div class="m-sum" data-sum>&nbsp;</div>
@@ -60,9 +60,10 @@ function shell() {
   app.querySelector('[data-refresh]').addEventListener('click', () => { load(); toast('Atualizado.'); });
   app.querySelector('[data-me]').addEventListener('click', async () => {
     const { modal } = await import('./lib.js');
-    const m = modal(`<div class="acct-card"><span class="avatar lg" style="--c:${esc(p.color)}">${esc(initials(p.display_name))}</span><div><strong>${esc(p.display_name)}</strong><div class="muted small">${esc(p.username ? '@' + p.username : p.email)}</div></div></div>
-      <div class="menu-list"><button type="button" data-pushtog>${ICON.bell || '🔔'} <span data-pushlbl>Avisos de novas tarefas…</span></button><a href="${BASE}">${ICON.board} Abrir o Studio</a><button type="button" data-out>${ICON.logout} Sair</button></div>
+    const m = modal(`<div class="acct-card"><span class="avatar lg" style="--c:${esc(p.color)}${avImg(p)}">${esc(initials(p.display_name))}</span><div><strong>${esc(p.display_name)}</strong><div class="muted small">${esc(p.username ? '@' + p.username : p.email)}</div></div></div>
+      <div class="menu-list"><button type="button" data-photo>${ICON.image} Foto de perfil</button><button type="button" data-pushtog>${ICON.bell || '🔔'} <span data-pushlbl>Avisos de novas tarefas…</span></button><a href="${BASE}">${ICON.board} Abrir o Studio</a><button type="button" data-out>${ICON.logout} Sair</button></div>
       <div class="row end"><button class="btn ghost" data-close>Fechar</button></div>`);
+    m.el.querySelector('[data-photo]').addEventListener('click', async () => { m.close(); (await import('./avatar.js')).avatarModal(() => { shell(); load(); }); });
     m.el.querySelector('[data-out]').addEventListener('click', async () => { m.close(); await disablePush().catch(() => {}); await sb.auth.signOut(); });
     const lbl = m.el.querySelector('[data-pushlbl]'); const ps = await pushState();
     lbl.textContent = ps === 'on' ? 'Desligar avisos de novas tarefas' : 'Ligar avisos de novas tarefas';
@@ -125,7 +126,7 @@ function card(t, { showProj = true } = {}) {
     <button type="button" class="t-status" data-act="cycle" aria-label="Estado: ${STATUS[t.status]}. Mudar">${SICON[t.status]}</button>
     <button type="button" class="m-main" data-act="edit">
       <span class="t-title">${esc(t.title)}</span>
-      <span class="t-meta">${showProj ? `<span class="t-proj">${esc(pname(p))}</span>` : ''}${dept ? `<span class="t-dept"><i></i>${esc(dept.name)}</span>` : ''}${who ? `<span class="t-who"><span class="avatar xs" style="--c:${esc(who.color)}">${esc(initials(who.display_name))}</span>${esc(who.display_name.split(' ')[0])}</span>` : !t.assignee_id && !showProj ? '<span class="t-who muted">sem pessoa</span>' : ''}</span>
+      <span class="t-meta">${showProj ? `<span class="t-proj">${esc(pname(p))}</span>` : ''}${dept ? `<span class="t-dept"><i></i>${esc(dept.name)}</span>` : ''}${who ? `<span class="t-who"><span class="avatar xs" style="--c:${esc(who.color)}${avImg(who)}">${esc(initials(who.display_name))}</span>${esc(who.display_name.split(' ')[0])}</span>` : !t.assignee_id && !showProj ? '<span class="t-who muted">sem pessoa</span>' : ''}</span>
     </button>
     <span class="due due-${t.status === 'done' ? 'none' : due.tone}">${esc(t.status === 'done' ? (t.done_at ? fmtDate(t.done_at) : 'Feita') : due.label)}</span>
   </li>`;
@@ -199,7 +200,7 @@ function projectHtml(p) {
   const open = list.filter((t) => t.status !== 'done').sort(byDue); const done = list.filter((t) => t.status === 'done');
   const per = new Map(); list.forEach((t) => { const k = t.assignee_id || ''; const r = per.get(k) || { open: 0, done: 0 }; t.status === 'done' ? r.done++ : r.open++; per.set(k, r); });
   const people = [...per.entries()].sort((a, b) => b[1].open - a[1].open).map(([id, r]) => { const who = st.people.find((x) => x.id === id);
-    return `<li><span class="avatar xs" style="--c:${esc(who?.color || '#999')}">${esc(who ? initials(who.display_name) : '–')}</span><span class="m-pp-n">${esc(who?.display_name || 'Sem pessoa')}</span><span class="m-pp-b"><i style="width:${((r.done) / (r.open + r.done)) * 100}%"></i></span><span class="muted small">${r.open} / ${r.open + r.done}</span></li>`; }).join('');
+    return `<li><span class="avatar xs" style="--c:${esc(who?.color || '#999')}${avImg(who)}">${esc(who ? initials(who.display_name) : '–')}</span><span class="m-pp-n">${esc(who?.display_name || 'Sem pessoa')}</span><span class="m-pp-b"><i style="width:${((r.done) / (r.open + r.done)) * 100}%"></i></span><span class="muted small">${r.open} / ${r.open + r.done}</span></li>`; }).join('');
   const cols = [['doing', 'Em curso'], ['todo', 'Por fazer']];
   return `<div class="m-pd">
     <button type="button" class="link-btn m-back" data-back>${ICON.back} Projetos</button>

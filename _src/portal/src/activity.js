@@ -1,4 +1,4 @@
-import { sb, state, esc, ICON, modal, initials, DB_SCHEMA } from './lib.js';
+import { sb, state, esc, ICON, modal, initials, DB_SCHEMA, avImg } from './lib.js';
 
 // Atividade: "Rúben Mendes alterou o orçamento · da.selva". Um sino no topo com as novidades dos meus
 // projetos (as minhas próprias alterações não contam), um aviso no momento quando alguém mexe,
@@ -64,7 +64,7 @@ async function hydrate(rows) {
   const ppl = [...new Set(rows.map((r) => r.actor_id).filter((id) => id && !st.names.has(id)))];
   const prj = [...new Set(rows.map((r) => r.project_id).filter((id) => !st.projects.has(id)))];
   const [a, b] = await Promise.all([
-    ppl.length ? sb.from('profiles').select('id, display_name, color').in('id', ppl) : Promise.resolve({ data: [] }),
+    ppl.length ? sb.from('profiles').select('id, display_name, color, avatar_url').in('id', ppl) : Promise.resolve({ data: [] }),
     prj.length ? sb.from('projects').select('id, name, kind, modules, is_central, community_id').in('id', prj) : Promise.resolve({ data: [] }),
   ]);
   (a.data || []).forEach((x) => st.names.set(x.id, x));
@@ -116,7 +116,7 @@ async function start() {
       st.listeners.forEach((f) => f(a));
       if (eventType !== 'INSERT') return; // juntar alterações não volta a avisar
       const p = st.projects.get(a.project_id); const x = who(a.actor_id);
-      pop(`<a href="${hrefOf(a, p)}" class="act-toast"><span class="avatar sm" style="--c:${esc(x.color)}">${esc(initials(x.display_name))}</span><span><b>${esc(x.display_name)}</b> ${esc(describe(a))}${p ? `<small class="muted">${esc(p.is_central ? 'Central de Produção' : p.name)}</small>` : ''}</span></a>`);
+      pop(`<a href="${hrefOf(a, p)}" class="act-toast"><span class="avatar sm" style="--c:${esc(x.color)}${avImg(x)}">${esc(initials(x.display_name))}</span><span><b>${esc(x.display_name)}</b> ${esc(describe(a))}${p ? `<small class="muted">${esc(p.is_central ? 'Central de Produção' : p.name)}</small>` : ''}</span></a>`);
     })
     .subscribe();
 }
@@ -148,7 +148,7 @@ function rowHtml(a, { showProject = true, seen = null } = {}) {
   const x = who(a.actor_id); const p = st.projects.get(a.project_id);
   const unread = seen && a.actor_id !== state.user.id && new Date(a.updated_at) > new Date(seen);
   return `<li class="act-row ${unread ? 'unread' : ''}"><a href="${hrefOf(a, p)}">
-    <span class="avatar sm" style="--c:${esc(x.color)}">${esc(initials(x.display_name))}</span>
+    <span class="avatar sm" style="--c:${esc(x.color)}${avImg(x)}">${esc(initials(x.display_name))}</span>
     <span class="act-txt"><span><b>${esc(a.actor_id === state.user.id ? 'Tu' : x.display_name)}</b> ${esc(describe(a))}${a.n > 1 ? ` <span class="muted small">(${a.n} alterações)</span>` : ''}</span>
       <small class="muted">${showProject && p ? `${esc(p.is_central ? 'Central de Produção' : p.name)} · ` : ''}${ago(a.updated_at)}</small></span>
     ${unread ? '<i class="act-dot" aria-label="Nova"></i>' : ''}</a></li>`;

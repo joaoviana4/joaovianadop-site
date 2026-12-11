@@ -384,3 +384,9 @@ input[type=date], input[type=time], input[type=datetime-local], input[type=month
 .ps-steps .ps-add b { font-weight: 500; font-size: 15px; line-height: 1; opacity: .8; }
 .ps-steps .ps-brain b { font-size: 12px; }
 .ro-tag.adm-tag { background: color-mix(in srgb, var(--blue) 16%, transparent); color: var(--blue); border-color: transparent; }
+
+/* fotos de perfil: o círculo mostra a foto por cima da cor e das iniciais */
+.avatar[style*="--img"] { background-image: var(--img); background-size: cover; background-position: center; color: transparent !important; text-shadow: none; }
+.avatar.xl { width: 96px; height: 96px; font-size: 34px; flex: none; }
+.av-edit { display: flex; align-items: center; gap: 18px; margin: 6px 0 16px; }
+.av-edit p { margin: 0; }

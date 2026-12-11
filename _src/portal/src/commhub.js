@@ -1,4 +1,4 @@
-import { DB_SCHEMA, sb, esc, state, dueInfo, fmtDate, STATUS, ICON, toast, initials, modal, confirmBox } from './lib.js';
+import { DB_SCHEMA, sb, esc, state, dueInfo, fmtDate, STATUS, ICON, toast, initials, modal, confirmBox, avImg } from './lib.js';
 import { loadPeople, editTask, addTaskModal } from './tasks.js';
 
 // Menu da produtora (início de uma comunidade → separador "Produtora"): a visão da comunidade toda, além dos projetos.
@@ -63,7 +63,7 @@ export function mountCommHub(root, comm, { onSummary } = {}) {
         <span class="t-title">${esc(t.title)}</span>
         <span class="t-meta">${showProject && p ? `<span class="hub-proj" style="--pc:${esc(HEX.test(p.accent || '') ? p.accent : 'var(--muted)')}"><i></i>${esc(p.name)}</span>` : ''}${t.status === 'doing' ? '<span class="t-doing">Em curso</span>' : ''}</span>
       </button>
-      ${who ? `<span class="avatar sm" title="${esc(who.display_name)}" style="--c:${esc(who.color)}">${esc(initials(who.display_name))}</span>` : '<span class="avatar sm empty" title="Sem responsável"></span>'}
+      ${who ? `<span class="avatar sm" title="${esc(who.display_name)}" style="--c:${esc(who.color)}${avImg(who)}">${esc(initials(who.display_name))}</span>` : '<span class="avatar sm empty" title="Sem responsável"></span>'}
       <span class="due due-${due.tone}">${esc(due.label)}</span>
     </li>`;
   };

@@ -1,4 +1,4 @@
-import { DB_SCHEMA, sb, esc, state, dueInfo, fmtDate, STATUS, ICON, toast, initials } from './lib.js';
+import { DB_SCHEMA, sb, esc, state, dueInfo, fmtDate, STATUS, ICON, toast, initials, avImg } from './lib.js';
 import { loadPeople, deptOf, editTask, addTaskModal } from './tasks.js';
 
 // Central de tarefas, como no Studio, em três partes:
@@ -62,7 +62,7 @@ export function mountTaskCenter(root, { projectId = null, communityId = null, mi
       <button type="button" class="t-status" data-act="cycle" aria-label="Estado: ${STATUS[t.status]}. Mudar">${SICON[t.status]}</button>
       <button type="button" class="t-main" data-act="edit"><span class="t-title">${esc(t.title)}</span>
         <span class="t-meta">${!projectId ? `<span class="t-proj">${esc(projName(p))}</span>` : ''}${about ? `<span>${esc(about)}</span>` : ''}${dept ? `<span class="t-dept"><i></i>${esc(dept.name)}</span>` : ''}${t.status === 'doing' ? '<span class="t-doing">Em curso</span>' : ''}${t.status === 'done' && t.done_at ? `<span>Feita a ${fmtDate(t.done_at)}</span>` : ''}</span></button>
-      ${showWho ? (who ? `<span class="avatar sm" title="${esc(who.display_name)}" style="--c:${esc(who.color)}">${esc(initials(who.display_name))}</span>` : dept ? `<span class="dept-badge" title="${esc(dept.name)}" style="--dept:${esc(dept.color)}">${esc(dept.name.slice(0, 3))}</span>` : '<span class="avatar sm empty" title="Sem responsável"></span>') : ''}
+      ${showWho ? (who ? `<span class="avatar sm" title="${esc(who.display_name)}" style="--c:${esc(who.color)}${avImg(who)}">${esc(initials(who.display_name))}</span>` : dept ? `<span class="dept-badge" title="${esc(dept.name)}" style="--dept:${esc(dept.color)}">${esc(dept.name.slice(0, 3))}</span>` : '<span class="avatar sm empty" title="Sem responsável"></span>') : ''}
       ${t.status !== 'done' ? `<span class="due due-${due.tone}">${esc(due.label)}</span>` : `<button type="button" class="link-btn" data-act="reopen">Reabrir</button>`}
     </li>`;
   }

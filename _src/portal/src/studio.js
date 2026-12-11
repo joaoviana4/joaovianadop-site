@@ -1,5 +1,5 @@
 import './style.css';
-import { settleSaves, navStart, daysUntil, runLeave } from './lib.js';
+import { settleSaves, navStart, daysUntil, runLeave, avImg } from './lib.js';
 import { loadHidden, hideProject, unhideProject } from './lib.js';
 import { loadComms, commById, setCtx, CID, isPlatformAdmin, PERMS } from './lib.js';
 import { activityButton, bindActivity, activityPage } from './activity.js';
@@ -165,7 +165,7 @@ function header(active) {
     ${IS_STUDIO ? `<button type="button" class="icon-btn look-btn" data-look aria-label="Aparência" title="Aparência">${ICON.palette}</button>` : ''}
     <button type="button" class="acct" data-acct aria-label="Conta e definições">
       <span class="acct-role">${esc(role)}</span>
-      <span class="avatar" style="--c:${esc(p.color)}">${esc(initials(p.display_name))}</span>
+      <span class="avatar" style="--c:${esc(p.color)}${avImg(p)}">${esc(initials(p.display_name))}</span>
     </button>
     </div>
   </header>`;
@@ -178,9 +178,10 @@ function bindHeader(root) {
 function accountMenu() {
   const p = state.profile;
   const m = modal(`
-    <div class="acct-card"><span class="avatar lg" style="--c:${esc(p.color)}">${esc(initials(p.display_name))}</span>
+    <div class="acct-card"><span class="avatar lg" style="--c:${esc(p.color)}${avImg(p)}">${esc(initials(p.display_name))}</span>
       <div><strong>${esc(p.display_name)}</strong><div class="muted">${esc(p.username ? '@' + p.username : p.email)}</div></div></div>
     <div class="menu-list">
+      <button type="button" data-a="photo">${ICON.image} Foto de perfil</button>
       <button type="button" data-a="name">${ICON.team} O meu nome e telefone</button>
       <button type="button" data-a="pw">${ICON.info} Mudar palavra-passe</button>
       <a href="${BASE}tasks/" target="_blank" rel="noopener">${ICON.task} Abrir a app de tarefas (telemóvel)</a>
@@ -202,6 +203,7 @@ function accountMenu() {
       <div class="row end"><button type="button" class="btn primary" data-close>Percebi</button></div>`);
   });
   m.el.querySelector('[data-a=pw]').addEventListener('click', () => { m.close(); changePassword(); });
+  m.el.querySelector('[data-a=photo]').addEventListener('click', async () => { m.close(); (await import('./avatar.js')).avatarModal(() => { clearPeopleCache(); route(); }); });
   m.el.querySelector('[data-a=name]').addEventListener('click', () => {
     m.close();
     const n = modal(`<h2>Os teus dados</h2><form class="stack"><div class="field"><label for="dn">Nome</label><input id="dn" value="${esc(p.display_name)}" required></div><div class="field"><label for="dph">Telefone</label><input id="dph" type="tel" inputmode="tel" value="${esc(p.phone || '')}"><span class="muted small">Aparece nas folhas de contactos e de serviço dos projetos onde estás.</span></div><div class="row end"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn primary">Guardar</button></div></form>`);
@@ -324,7 +326,7 @@ async function homePage(comm = null) {
   app.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => { homeState.tab = b.dataset.tab; homePage(comm); }));
   app.querySelector('[data-new]')?.addEventListener('click', () => newProject({ comm }));
   app.querySelector('[data-newcomm]')?.addEventListener('click', () => newCommunity());
-  const cpe = app.querySelector('[data-cpeople]'); if (cpe) loadPeople().then((pp) => { cpe.innerHTML = pp.slice(0, 8).map((x) => `<span class="avatar sm" title="${esc(x.display_name)}" style="--c:${esc(x.color)}">${esc(initials(x.display_name))}</span>`).join('') + (pp.length > 8 ? `<span class="avatar sm more">+${pp.length - 8}</span>` : ''); });
+  const cpe = app.querySelector('[data-cpeople]'); if (cpe) loadPeople().then((pp) => { cpe.innerHTML = pp.slice(0, 8).map((x) => `<span class="avatar sm" title="${esc(x.display_name)}" style="--c:${esc(x.color)}${avImg(x)}">${esc(initials(x.display_name))}</span>`).join('') + (pp.length > 8 ? `<span class="avatar sm more">+${pp.length - 8}</span>` : ''); });
 
   const pq = sb.from('projects').select(PROJECT_COLS).eq('is_central', false).order('updated_at', { ascending: false });
   const [{ data: projects0 }, { data: tasks0 }, { data: myMem }, hidden, { data: pins }] = await Promise.all([
@@ -634,7 +636,7 @@ function detailsForm(p) {
     </div>
     <div class="pd-sec"><span class="pd-lab">Líderes</span><div class="pm-leads in-form" data-leadsform></div></div>`}
     <div class="pd-sec"><span class="pd-lab">Departamentos</span>
-      <div class="pd-depts">${(p.departments || []).map((d, i) => `<span class="pd-dept" style="--c:${esc(d.color)}"><label class="pd-dc" title="Mudar a cor"><input type="color" value="${esc(d.color)}" data-dcolor="${i}" aria-label="Cor de ${esc(d.name)}"></label><input class="pd-dn" value="${esc(d.name)}" size="${Math.max(3, (d.name || '').length + 1)}" data-dname="${i}" aria-label="Nome do departamento"><button type="button" class="pd-dx" data-drm="${i}" aria-label="Tirar ${esc(d.name)}" title="Tirar">${ICON.close}</button></span>`).join('')}
+      <div class="pd-depts">${(p.departments || []).map((d, i) => `<span class="pd-dept" style="--c:${esc(d.color)}${avImg(d)}"><label class="pd-dc" title="Mudar a cor"><input type="color" value="${esc(d.color)}" data-dcolor="${i}" aria-label="Cor de ${esc(d.name)}"></label><input class="pd-dn" value="${esc(d.name)}" size="${Math.max(3, (d.name || '').length + 1)}" data-dname="${i}" aria-label="Nome do departamento"><button type="button" class="pd-dx" data-drm="${i}" aria-label="Tirar ${esc(d.name)}" title="Tirar">${ICON.close}</button></span>`).join('')}
         <button type="button" class="pd-dadd" data-dadd>${ICON.plus} Departamento</button></div>
     </div>
     ${more ? `<details class="pd-more"><summary>Mais opções</summary><div class="pd-row">
@@ -710,7 +712,7 @@ async function projectTeam(root, p) {
   root.innerHTML = `
     <section class="stack">
       ${p.is_central ? `<h3 class="h3">Equipa de ${esc(state.ctx?.comm?.name || '')}</h3><p class="muted small">Todos os membros e administradores da comunidade têm acesso à Central.</p>` : ''}
-      ${p.is_central ? `<ul class="people">${staff.map((x) => `<li><span class="avatar sm" style="--c:${esc(x.color)}">${esc(initials(x.display_name))}</span><span>${esc(x.display_name)}</span><span class="muted small">${esc(ROLES[x.role])}</span></li>`).join('')}</ul>` : '<div data-crew></div>'}
+      ${p.is_central ? `<ul class="people">${staff.map((x) => `<li><span class="avatar sm" style="--c:${esc(x.color)}${avImg(x)}">${esc(initials(x.display_name))}</span><span>${esc(x.display_name)}</span><span class="muted small">${esc(ROLES[x.role])}</span></li>`).join('')}</ul>` : '<div data-crew></div>'}
     </section>
     ${p.canBudget ? `<section class="stack">
       <h3 class="h3">${ICON.lock} Quem vê o orçamento</h3>
@@ -758,12 +760,12 @@ async function crewPanel(el, p, people, members, reload, crewP) {
   const depts = p.departments || [];
   const byId = new Map(people.map((x) => [x.id, x]));
   const list = [
-    ...members.filter((m) => byId.has(m.user_id)).map((m) => { const x = byId.get(m.user_id); const phone = m.phone || x.phone || ''; const email = m.email || x.email || ''; return { t: 'm', id: m.user_id, canEdit: m.can_edit !== false, admin: !!m.is_admin, name: x.display_name, color: x.color, job: m.job || '', depts: m.depts || [], sub: [phone, email].filter(Boolean).join(' · ') || 'com conta', phone, email }; }),
+    ...members.filter((m) => byId.has(m.user_id)).map((m) => { const x = byId.get(m.user_id); const phone = m.phone || x.phone || ''; const email = m.email || x.email || ''; return { t: 'm', id: m.user_id, canEdit: m.can_edit !== false, admin: !!m.is_admin, name: x.display_name, color: x.color, avatar_url: x.avatar_url, job: m.job || '', depts: m.depts || [], sub: [phone, email].filter(Boolean).join(' · ') || 'com conta', phone, email }; }),
     ...(crewRows || []).map((c) => ({ t: 'c', id: c.id, name: c.name, color: '#5A5A66', job: c.job || '', depts: c.depts || [], sub: [c.phone, c.email].filter(Boolean).join(' · ') || 'sem conta no studio', email: c.email, phone: c.phone })),
   ];
   const canEdit = isStaff() && p.canEdit !== false;
   const dchip = (id) => { const d = depts.find((x) => x.id === id); return d ? `<span class="dchip" style="--dc:${esc(d.color)}">${esc(d.name)}</span>` : ''; };
-  const row = (x) => `<li class="crew-row"><span class="avatar sm" style="--c:${esc(x.color)}">${esc(initials(x.name))}</span>
+  const row = (x) => `<li class="crew-row"><span class="avatar sm" style="--c:${esc(x.color)}${avImg(x)}">${esc(initials(x.name))}</span>
     <span class="crew-n"><b>${esc(x.name)}</b><small class="muted">${esc(x.job || x.sub || '')}${x.job && x.sub ? ` · ${esc(x.sub)}` : ''}</small></span>
     <span class="crew-d">${x.depts.map(dchip).join('')}${x.t === 'm' && x.admin ? '<span class="ro-tag adm-tag" title="Acesso ao projeto todo">Administrador</span>' : x.t === 'm' && !x.canEdit ? '<span class="ro-tag" title="Vê o projeto mas não muda nada">Só leitura</span>' : ''}</span>
     ${canEdit ? `<span class="crew-a"><button type="button" class="link-btn" data-cedit="${x.t}:${x.id}">Editar</button><button type="button" class="link-btn danger-text" data-crm="${x.t}:${x.id}">Tirar</button></span>` : ''}</li>`;
@@ -1014,7 +1016,7 @@ function bindProjectNav(root, p) {
     const off = onPresence((list) => {
       const seen = new Map(); list.forEach((x) => seen.set(x.uid === state.user.id ? x.tab : x.uid, x));
       const ppl = [...seen.values()];
-      box.innerHTML = ppl.length ? `<span class="av-stack">${ppl.slice(0, 5).map((x) => `<span class="avatar sm" style="--c:${esc(x.color)}" title="${esc(whoLabel(x))}">${esc(initials(x.name))}</span>`).join('')}</span><small>${ppl.length === 1 ? `${esc(whoLabel(ppl[0]))} também está aqui` : `+${ppl.length} aqui agora`}</small>` : '';
+      box.innerHTML = ppl.length ? `<span class="av-stack">${ppl.slice(0, 5).map((x) => `<span class="avatar sm" style="--c:${esc(x.color)}${avImg(x)}" title="${esc(whoLabel(x))}">${esc(initials(x.name))}</span>`).join('')}</span><small>${ppl.length === 1 ? `${esc(whoLabel(ppl[0]))} também está aqui` : `+${ppl.length} aqui agora`}</small>` : '';
     });
     onCleanup(off);
   }
@@ -1501,11 +1503,11 @@ const eur = new Intl.NumberFormat('pt-PT', { style: 'currency', currency: 'EUR',
 async function drawLeads(el, p) {
   const people = await loadPeople(); const by = (id) => people.find((x) => x.id === id);
   const ids = leadsOf(p);
-  const chip = (x) => `<span class="pm-lead"><small>Líder</small><span class="avatar sm" style="--c:${esc(x.color)}">${esc(initials(x.display_name))}</span><b>${esc(x.display_name)}</b></span>`;
+  const chip = (x) => `<span class="pm-lead"><small>Líder</small><span class="avatar sm" style="--c:${esc(x.color)}${avImg(x)}">${esc(initials(x.display_name))}</span><b>${esc(x.display_name)}</b></span>`;
   el.innerHTML = `${ids.map(by).filter(Boolean).map(chip).join('')}${isStaff() ? `<button type="button" class="pm-lead ${ids.length ? 'add' : 'empty'}" data-lk title="Escolher os líderes do projeto">${ids.length ? '+ Líder' : '<small>Líder</small><b>Atribuir</b>'}</button>` : ids.length ? '' : '<span class="pm-lead empty"><small>Líder</small><b>—</b></span>'}`;
   el.querySelector('[data-lk]')?.addEventListener('click', () => {
     const sel = new Set(ids);
-    const m = modal(`<h2>Líderes do projeto</h2><p class="muted small">Quem lidera e responde pelo projeto. Podem ser várias pessoas.</p><div class="lead-pick">${people.filter((x) => x.role !== 'guest').map((x) => `<button type="button" class="lead-opt ${sel.has(x.id) ? 'on' : ''}" data-pid="${x.id}"><span class="avatar sm" style="--c:${esc(x.color)}">${esc(initials(x.display_name))}</span><span>${esc(x.display_name)}</span></button>`).join('')}</div>
+    const m = modal(`<h2>Líderes do projeto</h2><p class="muted small">Quem lidera e responde pelo projeto. Podem ser várias pessoas.</p><div class="lead-pick">${people.filter((x) => x.role !== 'guest').map((x) => `<button type="button" class="lead-opt ${sel.has(x.id) ? 'on' : ''}" data-pid="${x.id}"><span class="avatar sm" style="--c:${esc(x.color)}${avImg(x)}">${esc(initials(x.display_name))}</span><span>${esc(x.display_name)}</span></button>`).join('')}</div>
       <div class="row end"><button type="button" class="btn ghost" data-close>Cancelar</button><button type="button" class="btn primary" data-ok>Guardar</button></div>`);
     m.el.querySelectorAll('[data-pid]').forEach((o) => o.addEventListener('click', () => { const id = o.dataset.pid; if (sel.has(id)) sel.delete(id); else sel.add(id); o.classList.toggle('on', sel.has(id)); }));
     m.el.querySelector('[data-ok]').addEventListener('click', async () => {
@@ -1535,7 +1537,7 @@ async function centralOverview(box) {
   const vmap = new Map((fins || []).map((x) => [x.project_id, x.value]));
   (projects || []).forEach((x) => { x.value = vmap.get(x.id) ?? null; });
   const who = (pid) => { const ids = new Set([...(members || []).filter((m) => m.project_id === pid).map((m) => m.user_id), ...(tasks || []).filter((t) => t.project_id === pid && t.assignee_id).map((t) => t.assignee_id)]); return people.filter((x) => ids.has(x.id)).sort((a, b) => staffIds.has(b.id) - staffIds.has(a.id)); };
-  const avatars = (pid) => { const l = who(pid); return l.length ? `<span class="av-stack">${l.slice(0, 4).map((x) => `<span class="avatar sm" title="${esc(x.display_name)}" style="--c:${esc(x.color)}">${esc(initials(x.display_name))}</span>`).join('')}${l.length > 4 ? `<span class="avatar sm more">+${l.length - 4}</span>` : ''}</span>` : '<span class="muted small">—</span>'; };
+  const avatars = (pid) => { const l = who(pid); return l.length ? `<span class="av-stack">${l.slice(0, 4).map((x) => `<span class="avatar sm" title="${esc(x.display_name)}" style="--c:${esc(x.color)}${avImg(x)}">${esc(initials(x.display_name))}</span>`).join('')}${l.length > 4 ? `<span class="avatar sm more">+${l.length - 4}</span>` : ''}</span>` : '<span class="muted small">—</span>'; };
   const open = (pid) => (tasks || []).filter((t) => t.project_id === pid && t.status !== 'done').length;
   const pname = (id) => people.find((x) => x.id === id)?.display_name;
   const leadCell = (x) => { const ns = leadsOf(x).map(pname).filter(Boolean); return ns.length ? `<b>${ns.map(esc).join(', ')}</b>` : '<span class="muted">sem líder</span>'; };
@@ -1794,7 +1796,7 @@ async function communityTeamPage(c) {
       <section class="panel stack"><h2 class="h3">Comunidade</h2>
         <form class="stack" data-csettings>
           <div class="grid2"><div class="field"><label for="ccn">Nome</label><input id="ccn" name="name" value="${esc(c.name)}" required></div>
-          <div class="field"><span class="label">Capa e cor</span><div class="row wrap-gap"><span class="look-c on comm-cur" style="--c:${esc(c.color)}" title="${esc(c.color)}"></span><button type="button" class="btn ghost sm" data-clook>${ICON.image} Capa e cor…</button><small class="muted">A cor é o tema da comunidade (preto + esta cor); a capa aparece no topo do início.</small></div></div></div>
+          <div class="field"><span class="label">Capa e cor</span><div class="row wrap-gap"><span class="look-c on comm-cur" style="--c:${esc(c.color)}${avImg(c)}" title="${esc(c.color)}"></span><button type="button" class="btn ghost sm" data-clook>${ICON.image} Capa e cor…</button><small class="muted">A cor é o tema da comunidade (preto + esta cor); a capa aparece no topo do início.</small></div></div></div>
           <div class="field"><span class="label">Logo</span><div class="row wrap-gap comm-logo-f">${commMark(c, 'comm-logo-pv')}<button type="button" class="btn ghost sm" data-logoup>${ICON.image || ICON.plus} ${isLogo(c.logo_path) ? 'Mudar o logo' : 'Carregar logo'}</button>${isLogo(c.logo_path) ? '<button type="button" class="link-btn small danger-text" data-logorm>Tirar o logo</button>' : ''}<small class="muted">Quadrado de preferência. Aparece no topo, no início e na lista de comunidades.</small></div></div>
           <label class="sc-opt"><input type="checkbox" name="business" ${c.business ? 'checked' : ''}><span><strong>Parte business</strong><small>Central de Produção com a visão geral, finanças e tarefas internas.</small></span></label>
           <div class="row between"><button type="button" class="btn ghost danger-text" data-leave>Sair da comunidade</button><button class="btn primary">Guardar</button></div>
@@ -1807,7 +1809,7 @@ async function communityTeamPage(c) {
   const people = (rows || []).filter((r) => r.profiles).map((r) => ({ ...r.profiles, role: r.role, perms: r.perms || [] })).sort((a, b) => ['admin', 'member', 'guest'].indexOf(a.role) - ['admin', 'member', 'guest'].indexOf(b.role) || a.display_name.localeCompare(b.display_name, 'pt'));
   const call = (body) => callFn('admin-users', { community_id: c.id, ...body });
   app.querySelector('[data-users]').innerHTML = people.map((u) => `<tr>
-    <td><span class="cell-person"><span class="avatar sm" style="--c:${esc(u.color)}">${esc(initials(u.display_name))}</span>${esc(u.display_name)}</span></td>
+    <td><span class="cell-person"><span class="avatar sm" style="--c:${esc(u.color)}${avImg(u)}">${esc(initials(u.display_name))}</span>${esc(u.display_name)}</span></td>
     <td>${u.username ? '@' + esc(u.username) : '<span class="muted">—</span>'}</td>
     <td class="muted">${esc(u.email || '')}</td>
     <td><select data-role="${u.id}" aria-label="Papel de ${esc(u.display_name)}" ${u.id === state.user.id ? 'disabled' : ''}>${Object.entries(ROLES).map(([k, v]) => `<option value="${k}" ${u.role === k ? 'selected' : ''}>${v}</option>`).join('')}</select></td>

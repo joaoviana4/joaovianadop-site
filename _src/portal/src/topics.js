@@ -1,4 +1,4 @@
-import { sb, esc, toast, modal, confirmBox, dueInfo, initials, ICON, DB_SCHEMA } from './lib.js';
+import { sb, esc, toast, modal, confirmBox, dueInfo, initials, ICON, DB_SCHEMA, avImg } from './lib.js';
 import { loadPeople, editTask } from './tasks.js';
 import { TOPIC_COLORS } from './brainstorm.js';
 
@@ -30,7 +30,7 @@ export async function topicsTool(box, p, tool) {
     const who = st.people.find((x) => x.id === t.assignee_id); const d = t.due ? dueInfo(t.due, t.status) : null;
     return `<li class="tp-t ${t.status === 'done' ? 'done' : ''}" data-task="${t.id}" ${canEdit ? 'draggable="true"' : ''}>
       <button type="button" class="tp-cb" data-tact="toggle" aria-label="${t.status === 'done' ? 'Voltar a pôr por fazer' : 'Marcar como feita'}">${t.status === 'done' ? ICON.check : ''}</button>
-      <button type="button" class="tp-tx" data-tact="edit">${esc(t.title)}${d || who ? `<span class="tp-meta">${d ? `<span class="due due-${d.tone}">${esc(d.label)}</span>` : ''}${who ? `<span class="avatar xs" style="--c:${esc(who.color)}" title="${esc(who.display_name)}">${esc(initials(who.display_name))}</span>` : ''}</span>` : ''}</button>
+      <button type="button" class="tp-tx" data-tact="edit">${esc(t.title)}${d || who ? `<span class="tp-meta">${d ? `<span class="due due-${d.tone}">${esc(d.label)}</span>` : ''}${who ? `<span class="avatar xs" style="--c:${esc(who.color)}${avImg(who)}" title="${esc(who.display_name)}">${esc(initials(who.display_name))}</span>` : ''}</span>` : ''}</button>
     </li>`;
   };
 
