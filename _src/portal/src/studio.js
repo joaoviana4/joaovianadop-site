@@ -1488,10 +1488,11 @@ async function projectOverview(main, p, { plain = false } = {}) {
     head.querySelector('.pm-head')?.setAttribute('data-gdrag', ''); // o banner arrasta-se por qualquer sítio que não seja um botão
     sit.innerHTML = '<p class="muted cv-wait">A preparar a visão geral…</p>';
     // projetos novos: a visão geral começa só com o que é das tarefas; o resto junta-se pela barra da direita
-    const fresh = !p.layouts?.['pg:geral']?.grid && String(p.created_at || '') >= '2026-10-19';
+    const brainView = selPhase(p) === 'brain'; // o Brainstorm tem a sua própria visão geral (e arrumação)
+    const fresh = !brainView && !p.layouts?.['pg:geral']?.grid && String(p.created_at || '') >= '2026-10-19';
     const TASKY = new Set(['who', 'depts']);
     await mountSituation(sit, p, base, { onBlocks: (blocks) => {
-      mountCanvas(main, p, { key: 'pg:geral', pageLabel: 'visão geral', here: { kind: 'page', page: 'geral', sub: null },
+      mountCanvas(main, p, { key: brainView ? 'pg:geral:brain' : 'pg:geral', pageLabel: brainView ? 'visão geral do Brainstorm' : 'visão geral', here: { kind: 'page', page: 'geral', sub: null },
         native: [{ id: 'head', label: 'Banner do projeto', el: head, removable: false }, ...blocks.map((b) => ({ id: b.id, label: b.label, el: b.el, w: fresh && b.id === 'who' ? 12 : b.w, x: fresh && b.id === 'who' ? 0 : b.x, off: fresh && !TASKY.has(b.id) ? true : b.off, icon: b.icon, ref: { kind: 'block', block: b.id } }))],
         render: (bx, ref) => renderRef(bx, p, ref) });
     } });

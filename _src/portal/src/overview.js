@@ -1,4 +1,4 @@
-import { sb, esc, toast, modal, confirmBox, ICON, dueInfo, fmtDate, initials, daysUntil, todayISO, state, avImg } from './lib.js';
+import { sb, esc, toast, modal, confirmBox, ICON, dueInfo, fmtDate, initials, daysUntil, todayISO, state, avImg, signedUrls, whoChips, taskPeople } from './lib.js';
 import { loadPeople } from './tasks.js';
 import { PROP_STATUS } from './propstatus.js';
 import { trackHtml, musicStats } from './music.js';
@@ -90,7 +90,81 @@ export function situationData(p, tasksP) {
     import('./rodagem.js').then((m) => m.shootProgress(p)).catch(() => null),
   ]);
 }
+// ---------- visão geral da etapa Brainstorm ----------
+// Mostra o que é desta etapa: as questões por resolver (Tarefas por tema), os boards de ideias e de pesquisa,
+// as últimas ideias que entraram e quem está com o quê — em vez dos números da pré-produção.
+async function mountBrainstorm(box, p, base, { onBlocks } = {}) {
+  box.innerHTML = '<p class="muted">A preparar o Brainstorm…</p>';
+  const inBrain = (b) => (p.layouts?.phases?.[`tool:${b.id}`] || []).includes('brain');
+  const tools = (p._boards || []).filter((b) => !b.parent_id && inBrain(b));
+  const boardIds = tools.filter((b) => b.kind === 'board').map((b) => b.id);
+  const [{ data: topics }, { data: tasks }, people, { data: cards }] = await Promise.all([
+    sb.from('boards').select('id, title, data').eq('project_id', p.id).eq('kind', 'topics').order('position'),
+    sb.from('tasks').select('id, title, status, due, assignee_id, assignee_ids, for_all, entity_type, entity_id, created_at').eq('project_id', p.id),
+    loadPeople(),
+    boardIds.length ? sb.from('board_items').select('id, board_id, kind, data, updated_at').in('board_id', boardIds).order('updated_at', { ascending: false }).limit(600) : { data: [] },
+  ]);
+  const T = topics || [], all = tasks || [], C = cards || [];
+  const colOf = new Map(); T.forEach((b) => (b.data?.cols || []).forEach((c) => colOf.set(c.id, { ...c, board: b })));
+  const topicTasks = all.filter((t) => t.entity_type === 'topic' && colOf.has(t.entity_id));
+  const openT = topicTasks.filter((t) => t.status !== 'done');
+  const doneT = topicTasks.length - openT.length;
+  const imgs = C.filter((c) => c.kind === 'image' && c.data?.path);
+  const thumbsBy = new Map(); boardIds.forEach((id) => thumbsBy.set(id, imgs.filter((c) => c.board_id === id).slice(0, 4)));
+  const urls = await signedUrls([...new Set([...thumbsBy.values()].flat().map((c) => c.data.path))]).catch(() => ({}));
+  const ideas = C.filter((c) => (c.kind === 'note' || c.kind === 'title') && (c.data?.text || '').trim().length > 2).slice(0, 8);
+  const boardName = (id) => tools.find((b) => b.id === id)?.title || 'Board';
+  const pct = topicTasks.length ? Math.round((doneT / topicTasks.length) * 100) : 0;
+  box.innerHTML = `<div data-lay>
+    <div data-blk="b-kpis"><div class="ov-kpis">
+      <a class="ov-kpi ${openT.length ? '' : ''}" href="${T[0] ? `${base}/f/${T[0].id}` : `${base}/tarefas`}"><span class="k-ic">${ICON.task}</span><strong>${openT.length}</strong><span>${openT.length === 1 ? 'questão por resolver' : 'questões por resolver'}</span>${topicTasks.length ? `<em>${pct}% resolvidas</em>` : ''}</a>
+      <div class="ov-kpi"><span class="k-ic">${ICON.board}</span><strong>${boardIds.length}</strong><span>${boardIds.length === 1 ? 'board de ideias' : 'boards de ideias e pesquisa'}</span><em>${plural(C.length, 'cartão', 'cartões')}</em></div>
+      <div class="ov-kpi"><span class="k-ic">${ICON.image}</span><strong>${imgs.length}</strong><span>${imgs.length === 1 ? 'referência visual' : 'referências visuais'}</span></div>
+      <div class="ov-kpi"><span class="k-ic">${ICON.list}</span><strong>${[...colOf.keys()].length}</strong><span>${[...colOf.keys()].length === 1 ? 'tema' : 'temas'}</span></div>
+    </div></div>
+    <div data-blk="b-topics"><section class="panel ov-bt">
+      <div class="row between"><h2 class="h3">Questões a resolver</h2>${T[0] ? `<a class="small" href="${base}/f/${T[0].id}">Abrir</a>` : ''}</div>
+      ${colOf.size ? `<div class="bt-cols">${[...colOf.values()].map((c) => { const ts = openT.filter((t) => t.entity_id === c.id); const dn = topicTasks.filter((t) => t.entity_id === c.id && t.status === 'done').length;
+        return `<a class="bt-col" href="${base}/f/${c.board.id}" style="--tc:${esc(c.color)}"><div class="bt-h"><i></i><b>${esc(c.title)}</b><span>${ts.length}</span></div>
+          ${ts.length ? `<ul>${ts.slice(0, 4).map((t) => `<li><span>${esc(t.title)}</span>${whoChips(t, people, { names: false })}</li>`).join('')}${ts.length > 4 ? `<li class="muted">+ ${ts.length - 4}</li>` : ''}</ul>` : `<p class="muted small">${dn ? `Tudo resolvido (${dn}).` : 'Nada por aqui.'}</p>`}</a>`; }).join('')}</div>`
+        : `<div class="empty-box sm"><p>Ainda não há um quadro de temas.</p></div>`}
+    </section></div>
+    <div data-blk="b-boards"><section class="panel ov-bb">
+      <div class="row between"><h2 class="h3">Boards do Brainstorm</h2></div>
+      ${boardIds.length ? `<ul class="bb-list">${boardIds.map((id) => { const n = C.filter((c) => c.board_id === id).length; const th = thumbsBy.get(id) || [];
+        return `<li><a href="${base}/b/${id}"><span class="bb-th">${th.length ? th.map((c) => urls[c.data.path] ? `<img src="${esc(urls[c.data.path])}" alt="" loading="lazy">` : '<i></i>').join('') : `<span class="bb-ic">${ICON.board}</span>`}</span><span class="bb-t"><b>${esc(boardName(id))}</b><span class="muted small">${plural(n, 'cartão', 'cartões')}</span></span></a></li>`; }).join('')}</ul>`
+        : '<p class="muted small">Ainda não há boards nesta etapa.</p>'}
+    </section></div>
+    <div data-blk="b-ideas"><section class="panel ov-bi">
+      <div class="row between"><h2 class="h3">Últimas ideias</h2></div>
+      ${ideas.length ? `<ul class="bi-list">${ideas.map((c) => { const [h, ...rest] = String(c.data.text).split('\n'); return `<li><a href="${base}/b/${c.board_id}"><b>${esc(h.slice(0, 90))}</b>${rest.join(' ').trim() ? `<span>${esc(rest.join(' ').trim().slice(0, 140))}</span>` : ''}<em>${esc(boardName(c.board_id))} · ${fmtDate(String(c.updated_at || '').slice(0, 10))}</em></a></li>`; }).join('')}</ul>` : '<p class="muted small">As notas que forem entrando nos boards aparecem aqui.</p>'}
+    </section></div>
+    <div data-blk="b-who"><section class="panel ov-who">
+      <div class="row between"><h2 class="h3">Quem está com o quê</h2><a class="small" href="${base}/tarefas">Todas as tarefas</a></div>
+      ${(() => { const by = new Map(); openT.forEach((t) => (t.for_all ? ['__all'] : taskPeople(t).length ? taskPeople(t) : ['']).forEach((k) => by.set(k, [...(by.get(k) || []), t])));
+        if (!by.size) return '<p class="muted small">Ainda ninguém tem questões atribuídas. Atribui-as nas Tarefas por tema.</p>';
+        return `<ul class="ov-people">${[...by.entries()].sort((a, b) => (a[0] === '') - (b[0] === '') || b[1].length - a[1].length).map(([k, list]) => { const who = people.find((x) => x.id === k);
+          return `<li class="${k ? '' : 'nobody'}"><div class="ovp-h">${k === '__all' ? `<span class="avatar sm">∀</span>` : av(who)}<strong>${k === '__all' ? 'Toda a equipa' : k ? esc(who?.display_name || 'Alguém') : 'Sem pessoa'}</strong><span class="muted small">${plural(list.length, 'questão', 'questões')}</span></div>
+            <ul class="ovp-t">${list.slice(0, 3).map((t) => `<li><a href="${T[0] ? `${base}/f/${T[0].id}` : `${base}/tarefas`}"><i class="dot" style="--g:${esc(colOf.get(t.entity_id)?.color || '#888')}"></i><span>${esc(t.title)}</span></a></li>`).join('')}</ul></li>`; }).join('')}</ul>`; })()}
+    </section></div>
+  </div>`;
+  const defs = [
+    { id: 'b-kpis', label: 'Números do Brainstorm', w: 12, icon: ICON.list },
+    { id: 'b-topics', label: 'Questões a resolver', w: 12, icon: ICON.task },
+    { id: 'b-boards', label: 'Boards do Brainstorm', w: 7, icon: ICON.board },
+    { id: 'b-ideas', label: 'Últimas ideias', w: 5, x: 7, icon: ICON.note },
+    { id: 'b-who', label: 'Quem está com o quê', w: 7, icon: ICON.team },
+  ];
+  const root = box.querySelector('[data-lay]');
+  if (onBlocks) {
+    const els = new Map([...root.querySelectorAll(':scope > [data-blk]')].map((e) => [e.dataset.blk, e]));
+    onBlocks(defs.filter((d) => els.has(d.id)).map((d) => ({ ...d, el: els.get(d.id) })));
+  } else mountLayout(root, { project: p, key: 'overview-brain', title: 'vista geral do Brainstorm', blocks: defs.map((d) => ({ id: d.id, label: d.label, pos: d.w === 12 ? 'full' : d.x ? 'right' : 'left' })) });
+  return { reload: () => mountBrainstorm(box, p, base, { onBlocks }) };
+}
+
 export async function mountSituation(box, p, base, { onChange, onBlocks } = {}) {
+  if (selPhase(p) === 'brain') return mountBrainstorm(box, p, base, { onBlocks });
   box.innerHTML = '<p class="muted">A preparar o ponto de situação…</p>';
   const isMusic = hasMod(p, 'seguimento'); const withProps = hasMod(p, 'aderecos');
   const pre = p._preSit; p._preSit = null; // os dados pedidos pela visão geral só servem a primeira vez
