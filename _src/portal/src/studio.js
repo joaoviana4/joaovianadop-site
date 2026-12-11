@@ -1044,7 +1044,7 @@ function bindProjectNav(root, p) {
   }));
 }
 
-const TOOL_HINTS = { board: 'moodboard quadro referencias cartoes imagens', table: 'folha lista contactos entregas elenco', timeline: 'calendario datas prazos plano', lightmap: 'luz iluminacao planta', budget: 'custos dinheiro valores', media: 'musica previs video audio', callsheet: 'folha de servico dia de rodagem horarios', transport: 'carros viagens boleias', distribution: 'festivais mostras submissoes premios trailer filme links', topics: 'brainstorm colunas temas questoes a resolver milanote tarefas' };
+const TOOL_HINTS = { board: 'moodboard quadro referencias cartoes imagens', table: 'folha lista contactos entregas elenco', timeline: 'calendario datas prazos plano', lightmap: 'luz iluminacao planta', budget: 'custos dinheiro valores', media: 'musica previs video audio', callsheet: 'folha de servico dia de rodagem horarios', transport: 'carros viagens boleias', distribution: 'festivais mostras submissoes premios trailer filme links', topics: 'brainstorm colunas temas questoes a resolver milanote tarefas', calendar: 'calendario agenda datas eventos prazos deadlines reunioes notas mes' };
 // ferramentas e páginas mais próprias de cada departamento (aparecem primeiro em "Nova ferramenta")
 // cada ferramenta: [tipo, nome sugerido, modelo de tabela]; páginas: chaves de MODULES
 const TPL_NAMES = { blank: 'Tabela', deliverables: 'Entregas', props: 'Adereços por cena', cast: 'Elenco', contacts: 'Contactos' };
@@ -1134,7 +1134,7 @@ function newBoard(p, groupId = '', kind = 'board') {
     if (f.kind === 'lightmap') f.group_id = await ensureDept(p, 'imagem');
     else if (f.group_id === 'imagem' && !deptOf(p, 'imagem')) f.group_id = await ensureDept(p, 'imagem');
     else if (f.group_id === 'arte' && !deptOf(p, 'arte')) f.group_id = await ensureDept(p, 'arte');
-    const data = f.kind === 'table' ? await tableTemplate(p, f.tpl) : f.kind === 'lightmap' ? newLightmapData() : f.kind === 'callsheet' ? { sheets: [(await lazy.callsheet()).newCallsheet(p, 1)] } : f.kind === 'transport' ? (await lazy.transport()).newTransport(p) : f.kind === 'distribution' ? (await import('./distribution.js')).newDistribution() : f.kind === 'topics' ? (await import('./brainstorm.js')).defaultTopics() : {};
+    const data = f.kind === 'table' ? await tableTemplate(p, f.tpl) : f.kind === 'lightmap' ? newLightmapData() : f.kind === 'callsheet' ? { sheets: [(await lazy.callsheet()).newCallsheet(p, 1)] } : f.kind === 'transport' ? (await lazy.transport()).newTransport(p) : f.kind === 'distribution' ? (await import('./distribution.js')).newDistribution() : f.kind === 'topics' ? (await import('./brainstorm.js')).defaultTopics() : f.kind === 'calendar' ? { events: [] } : {};
     const { data: row, error } = await sb.from('boards').insert({ project_id: p.id, title: f.title.trim(), group_id: f.group_id || null, position: p._boards.length, kind: f.kind, data, visible_to: readVis(form) }).select().single();
     if (error) return toast(error.message);
     const sph = p.is_central ? 'all' : selPhase(p);
@@ -1192,6 +1192,7 @@ async function renderToolBody(box, p, tool) {
   if (tool.kind === 'transport') (await lazy.transport()).transportTool(box, p, tool);
   if (tool.kind === 'distribution') (await import('./distribution.js')).distributionTool(box, p, tool);
   if (tool.kind === 'topics') (await import('./topics.js')).topicsTool(box, p, tool);
+  if (tool.kind === 'calendar') (await import('./calendar.js')).calendarTool(box, p, tool);
   if (tool.kind === 'lightmap') {
     const { data: chars } = await sb.from('characters').select('name, actor').eq('project_id', p.id).order('position');
     const lm = (await lazy.lightmap()).lightmapTool(box, p, tool, { characters: (chars || []).map((c) => c.name), base: projBase(p) });
