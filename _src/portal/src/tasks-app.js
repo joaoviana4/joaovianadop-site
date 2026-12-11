@@ -1,5 +1,5 @@
 import './style.css';
-import { DB_SCHEMA, sb, state, esc, $, loadProfile, toast, ICON, LOGO, dueInfo, daysUntil, fmtDate, initials, registerSW, STATUS, BASE, pushState, enablePush, disablePush, isIOS, avImg } from './lib.js';
+import { DB_SCHEMA, sb, state, esc, $, loadProfile, toast, ICON, LOGO, dueInfo, daysUntil, fmtDate, initials, registerSW, STATUS, BASE, pushState, enablePush, disablePush, isIOS, avImg, taskPeople, isMyTask, whoChips } from './lib.js';
 import { renderAuth } from './auth.js';
 import { loadPeople, deptOf, editTask, addTaskModal } from './tasks.js';
 
@@ -107,7 +107,7 @@ async function load() {
 }
 
 const pname = (p) => (p?.is_central ? 'Central de Produção' : p?.name || '');
-const mine = () => st.tasks.filter((t) => t.assignee_id === state.user.id);
+const mine = () => st.tasks.filter((t) => isMyTask(t));
 
 function group(t) {
   if (!t.due) return 'none';
@@ -121,12 +121,12 @@ function card(t, { showProj = true } = {}) {
   const p = st.projects.get(t.project_id);
   const dept = deptOf(p, t.department);
   const due = dueInfo(t.due, t.status);
-  const who = t.assignee_id && t.assignee_id !== state.user.id ? st.people.find((x) => x.id === t.assignee_id) : null;
+  const others = !t.for_all && taskPeople(t).length === 1 && taskPeople(t)[0] === state.user.id ? '' : whoChips(t, st.people);
   return `<li class="m-task s-${t.status}" data-task="${t.id}" ${dept ? `style="--dept:${esc(dept.color)}"` : ''}>
     <button type="button" class="t-status" data-act="cycle" aria-label="Estado: ${STATUS[t.status]}. Mudar">${SICON[t.status]}</button>
     <button type="button" class="m-main" data-act="edit">
       <span class="t-title">${esc(t.title)}</span>
-      <span class="t-meta">${showProj ? `<span class="t-proj">${esc(pname(p))}</span>` : ''}${dept ? `<span class="t-dept"><i></i>${esc(dept.name)}</span>` : ''}${who ? `<span class="t-who"><span class="avatar xs" style="--c:${esc(who.color)}${avImg(who)}">${esc(initials(who.display_name))}</span>${esc(who.display_name.split(' ')[0])}</span>` : !t.assignee_id && !showProj ? '<span class="t-who muted">sem pessoa</span>' : ''}</span>
+      <span class="t-meta">${showProj ? `<span class="t-proj">${esc(pname(p))}</span>` : ''}${dept ? `<span class="t-dept"><i></i>${esc(dept.name)}</span>` : ''}${others ? `<span class="t-who">${others}</span>` : !taskPeople(t).length && !t.for_all && !showProj ? '<span class="t-who muted">sem pessoa</span>' : ''}</span>
     </button>
     <span class="due due-${t.status === 'done' ? 'none' : due.tone}">${esc(t.status === 'done' ? (t.done_at ? fmtDate(t.done_at) : 'Feita') : due.label)}</span>
   </li>`;
@@ -139,7 +139,7 @@ window.addEventListener('hashchange', () => { if (st.loaded) draw(); });
 function stats(list) {
   const open = list.filter((t) => t.status !== 'done');
   return { total: list.length, open: open.length, doing: list.filter((t) => t.status === 'doing').length, done: list.length - open.length,
-    late: open.filter((t) => group(t) === 'late').length, noOne: open.filter((t) => !t.assignee_id).length,
+    late: open.filter((t) => group(t) === 'late').length, noOne: open.filter((t) => !t.for_all && !taskPeople(t).length).length,
     pct: list.length ? Math.round(((list.length - open.length) / list.length) * 100) : 0 };
 }
 
@@ -198,9 +198,9 @@ function projectsHtml() {
 function projectHtml(p) {
   const list = st.tasks.filter((t) => t.project_id === p.id); const s = stats(list);
   const open = list.filter((t) => t.status !== 'done').sort(byDue); const done = list.filter((t) => t.status === 'done');
-  const per = new Map(); list.forEach((t) => { const k = t.assignee_id || ''; const r = per.get(k) || { open: 0, done: 0 }; t.status === 'done' ? r.done++ : r.open++; per.set(k, r); });
+  const per = new Map(); list.forEach((t) => { const ks = t.for_all ? ['__all'] : taskPeople(t).length ? taskPeople(t) : ['']; ks.forEach((k) => { const r = per.get(k) || { open: 0, done: 0 }; t.status === 'done' ? r.done++ : r.open++; per.set(k, r); }); });
   const people = [...per.entries()].sort((a, b) => b[1].open - a[1].open).map(([id, r]) => { const who = st.people.find((x) => x.id === id);
-    return `<li><span class="avatar xs" style="--c:${esc(who?.color || '#999')}${avImg(who)}">${esc(who ? initials(who.display_name) : '–')}</span><span class="m-pp-n">${esc(who?.display_name || 'Sem pessoa')}</span><span class="m-pp-b"><i style="width:${((r.done) / (r.open + r.done)) * 100}%"></i></span><span class="muted small">${r.open} / ${r.open + r.done}</span></li>`; }).join('');
+    return `<li><span class="avatar xs" style="--c:${esc(who?.color || '#999')}${avImg(who)}">${esc(who ? initials(who.display_name) : id === '__all' ? '∀' : '–')}</span><span class="m-pp-n">${esc(who?.display_name || (id === '__all' ? 'Toda a equipa' : 'Sem pessoa'))}</span><span class="m-pp-b"><i style="width:${((r.done) / (r.open + r.done)) * 100}%"></i></span><span class="muted small">${r.open} / ${r.open + r.done}</span></li>`; }).join('');
   const cols = [['doing', 'Em curso'], ['todo', 'Por fazer']];
   return `<div class="m-pd">
     <button type="button" class="link-btn m-back" data-back>${ICON.back} Projetos</button>

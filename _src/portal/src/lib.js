@@ -204,6 +204,31 @@ export function fmtDate(iso) { if (!iso) return ''; const d = new Date(iso.lengt
 export function greeting() { const h = new Date().getHours(); return h < 6 ? 'Boa noite' : h < 13 ? 'Bom dia' : h < 20 ? 'Boa tarde' : 'Boa noite'; }
 // foto de perfil: junta-se ao estilo do círculo (style="--c:…${avImg(x)}"); sem foto ficam as iniciais
 export function avImg(x) { const u = x && (x.avatar_url || (state.profile && x.id === state.profile.id ? state.profile.avatar_url : null)); return u && /^https:\/\//.test(u) ? `;--img:url('${String(u).replace(/['"()\\\s<>]/g, (c) => '%' + c.charCodeAt(0).toString(16).padStart(2, '0'))}')` : ''; }
+// tarefas com várias pessoas (assignee_ids) ou para "toda a equipa" (for_all); assignee_id é a primeira pessoa
+export const taskPeople = (t) => (t?.assignee_ids?.length ? t.assignee_ids : t?.assignee_id ? [t.assignee_id] : []);
+export const isMyTask = (t, me = state.user?.id) => !!t?.for_all || taskPeople(t).includes(me);
+export const MINE_OR = (me) => `assignee_ids.cs.{${me}},for_all.eq.true`;
+export function whoChips(t, people, { names = true, size = 'xs' } = {}) {
+  if (t?.for_all) return `<span class="who-all" title="Toda a equipa do projeto">${ICON.team}<span>Toda a equipa</span></span>`;
+  const ps = taskPeople(t).map((id) => people.find((x) => x.id === id)).filter(Boolean); if (!ps.length) return '';
+  const first = (x) => x.display_name.split(' ')[0];
+  return `<span class="who-wrap" title="${esc(ps.map((x) => x.display_name).join(', '))}"><span class="who-stack">${ps.slice(0, 4).map((x) => `<span class="avatar ${size}" style="--c:${esc(x.color)}${avImg(x)}">${esc(initials(x.display_name))}</span>`).join('')}${ps.length > 4 ? `<span class="avatar ${size} more">+${ps.length - 4}</span>` : ''}</span>${names ? `<span class="who-n">${esc(ps.length <= 2 ? ps.map(first).join(' e ') : `${first(ps[0])} e mais ${ps.length - 1}`)}</span>` : ''}</span>`;
+}
+// campo de formulário para escolher várias pessoas ou "toda a equipa"
+export function peopleField(people, t = {}, { label = 'Pessoas', id = 'pf' } = {}) {
+  const sel = new Set(taskPeople(t));
+  return `<fieldset class="ppick" data-ppick><legend>${esc(label)}</legend>
+    <label class="ppick-all"><input type="checkbox" name="for_all" ${t.for_all ? 'checked' : ''}><span>${ICON.team} Toda a equipa</span></label>
+    <div class="ppick-list" ${t.for_all ? 'aria-disabled="true"' : ''}>${people.map((p) => `<label><input type="checkbox" name="${id}" value="${p.id}" ${sel.has(p.id) ? 'checked' : ''} ${t.for_all ? 'disabled' : ''}><span><span class="avatar xs" style="--c:${esc(p.color)}${avImg(p)}">${esc(initials(p.display_name))}</span>${esc(p.display_name)}</span></label>`).join('') || '<span class="muted small">Ainda não há ninguém na equipa.</span>'}</div></fieldset>`;
+}
+export function bindPeopleField(root) {
+  root.querySelectorAll('[data-ppick]').forEach((f) => { const all = f.querySelector('[name=for_all]'); const upd = () => { f.querySelectorAll('.ppick-list input').forEach((i) => (i.disabled = all.checked)); f.querySelector('.ppick-list').setAttribute('aria-disabled', String(all.checked)); }; all.addEventListener('change', upd); });
+}
+export function readPeopleField(root, id = 'pf') {
+  const f = root.querySelector('[data-ppick]'); if (!f) return {};
+  const for_all = !!f.querySelector('[name=for_all]')?.checked;
+  return { for_all, assignee_ids: for_all ? [] : [...f.querySelectorAll(`input[name=${id}]:checked`)].map((i) => i.value) };
+}
 export function initials(name) { return String(name || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase(); }
 
 export const KINDS = {

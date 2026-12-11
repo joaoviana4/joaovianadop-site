@@ -107,6 +107,7 @@ export default defineConfig(({ mode }) => {
         input: {
           studio: resolve(__dirname, 'index.html'),
           tasks: resolve(__dirname, 'tasks/index.html'),
+          oauth: resolve(__dirname, 'oauth/index.html'),
         },
       },
     },

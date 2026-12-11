@@ -1,4 +1,4 @@
-import { DB_SCHEMA, sb, esc, state, dueInfo, fmtDate, STATUS, ICON, modal, confirmBox, toast, initials, todayISO, avImg } from './lib.js';
+import { DB_SCHEMA, sb, esc, state, dueInfo, fmtDate, STATUS, ICON, modal, confirmBox, toast, initials, todayISO, avImg, taskPeople, isMyTask, MINE_OR, whoChips, peopleField, bindPeopleField, readPeopleField } from './lib.js';
 
 // Lista de tarefas reutilizada no projeto, na Central, na página "Tarefas" e no telemóvel.
 // scope: { projectId } para um projeto, ou { mine: true } para as tarefas da pessoa em todos os projetos.
@@ -56,7 +56,7 @@ function sortTasks(list, by) {
 export function taskRow(t, { project, people, showProject }) {
   const due = dueInfo(t.due, t.status);
   const dept = deptOf(project, t.department);
-  const who = people.find((p) => p.id === t.assignee_id);
+  const whoH = whoChips(t, people, { names: false, size: 'sm' });
   return `<li class="task s-${t.status}" data-task="${t.id}" ${dept ? `style="--dept:${esc(dept.color)}"` : ''}>
     <button type="button" class="t-status" data-act="cycle" aria-label="Estado: ${STATUS[t.status]}. Mudar">${SICON[t.status]}</button>
     <button type="button" class="t-main" data-act="edit">
@@ -67,7 +67,7 @@ export function taskRow(t, { project, people, showProject }) {
         ${t.status === 'done' && t.done_at ? `<span class="muted">Feita a ${fmtDate(t.done_at)}</span>` : ''}
       </span>
     </button>
-    ${who ? `<span class="avatar sm" title="${esc(who.display_name)}" style="--c:${esc(who.color)}${avImg(who)}">${esc(initials(who.display_name))}</span>` : (dept ? '' : '<span class="avatar sm empty" title="Sem responsável"></span>')}
+    ${whoH || (dept ? '' : '<span class="avatar sm empty" title="Sem responsável"></span>')}
     ${t.status !== 'done' ? `<span class="due due-${due.tone}">${esc(due.label)}</span>` : ''}
   </li>`;
 }
@@ -80,7 +80,7 @@ export function mountTasks(root, { projectId = null, mine = false, compact = fal
   async function load() {
     let q = sb.from('tasks').select('*').order('created_at');
     if (projectId) q = q.eq('project_id', projectId);
-    if (mine) q = q.eq('assignee_id', state.user.id);
+    if (mine) q = q.or(MINE_OR(state.user.id));
     if (entity) q = q.eq('entity_id', entity.id);
     const [{ data: tasks, error }, people, { data: projects }] = await Promise.all([
       q, loadPeople(),
@@ -97,9 +97,9 @@ export function mountTasks(root, { projectId = null, mine = false, compact = fal
       if (st.status === 'open' && t.status === 'done') return false;
       if (st.status === 'todo' && t.status !== 'todo') return false;
       if (st.status === 'doing' && t.status !== 'doing') return false;
-      if (st.who === 'me' && t.assignee_id !== state.user.id) return false;
-      if (st.who === 'none' && t.assignee_id) return false;
-      if (!['all', 'me', 'none'].includes(st.who) && t.assignee_id !== st.who) return false;
+      if (st.who === 'me' && !isMyTask(t)) return false;
+      if (st.who === 'none' && (taskPeople(t).length || t.for_all)) return false;
+      if (!['all', 'me', 'none'].includes(st.who) && !t.for_all && !taskPeople(t).includes(st.who)) return false;
       if (st.dept !== 'all' && t.department !== st.dept) return false;
       return true;
     });
@@ -109,7 +109,7 @@ export function mountTasks(root, { projectId = null, mine = false, compact = fal
     const project = projectId ? st.projects.get(projectId) : null;
     const depts = project ? project.departments || [] : [];
     const open = sortTasks(filtered(), st.sort);
-    const done = st.tasks.filter((t) => t.status === 'done' && (st.who !== 'me' || t.assignee_id === state.user.id)).sort((a, b) => (b.done_at || '').localeCompare(a.done_at || ''));
+    const done = st.tasks.filter((t) => t.status === 'done' && (st.who !== 'me' || isMyTask(t))).sort((a, b) => (b.done_at || '').localeCompare(a.done_at || ''));
     const row = (t) => taskRow(t, { project: st.projects.get(t.project_id), people: st.people, showProject: !projectId });
     root.innerHTML = `
       <div class="tasks-bar">
@@ -123,7 +123,7 @@ export function mountTasks(root, { projectId = null, mine = false, compact = fal
       </div>
       ${projectId ? `<form class="task-add" data-add>
         <input name="title" placeholder="${entity ? 'Nova tarefa para esta página…' : 'Nova tarefa…'}" aria-label="Nova tarefa" autocomplete="off">
-        <select name="assignee" aria-label="Responsável"><option value="">Responsável</option>${st.people.map((p) => `<option value="${p.id}">${esc(p.display_name)}</option>`).join('')}</select>
+        <select name="assignee" aria-label="Responsável"><option value="">Responsável</option><option value="__all">Toda a equipa</option>${st.people.map((p) => `<option value="${p.id}">${esc(p.display_name)}</option>`).join('')}</select>
         ${depts.length ? `<select name="department" aria-label="Departamento"><option value="">Departamento</option>${depts.map((d) => `<option value="${esc(d.id)}">${esc(d.name)}</option>`).join('')}</select>` : ''}
         <input name="due" type="date" aria-label="Prazo">
         <button class="btn primary" aria-label="Juntar tarefa">${ICON.plus}<span>Juntar</span></button>
@@ -139,7 +139,7 @@ export function mountTasks(root, { projectId = null, mine = false, compact = fal
       e.preventDefault();
       const f = Object.fromEntries(new FormData(add));
       if (!f.title.trim()) return;
-      const row = { project_id: projectId, title: f.title.trim(), assignee_id: f.assignee || null, department: f.department || null, due: f.due || null, ...(entity ? { entity_type: entity.type, entity_id: entity.id } : {}) };
+      const row = { project_id: projectId, title: f.title.trim(), ...(f.assignee === '__all' ? { for_all: true } : { assignee_ids: f.assignee ? [f.assignee] : [] }), department: f.department || null, due: f.due || null, ...(entity ? { entity_type: entity.type, entity_id: entity.id } : {}) };
       const { data, error } = await sb.from('tasks').insert(row).select().single();
       if (error) return toast(error.message);
       st.tasks.push(data); draw();
@@ -182,9 +182,9 @@ export function editTask(t, st, after) {
       <div class="grid2">
         <div class="field"><label for="ts">Estado</label><select id="ts" name="status">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${t.status === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
         <div class="field"><label for="td">Prazo</label><input id="td" name="due" type="date" value="${esc(t.due || '')}"></div>
-        <div class="field"><label for="ta">Responsável</label><select id="ta" name="assignee_id"><option value="">Ninguém</option>${st.people.map((p) => `<option value="${p.id}" ${t.assignee_id === p.id ? 'selected' : ''}>${esc(p.display_name)}</option>`).join('')}</select></div>
         <div class="field"><label for="tdep">Departamento</label><select id="tdep" name="department"><option value="">Nenhum</option>${depts.map((d) => `<option value="${esc(d.id)}" ${t.department === d.id ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select></div>
       </div>
+      ${peopleField(st.people, t, { label: 'Quem faz' })}
       <div class="field"><label for="tn">Notas</label><textarea id="tn" name="notes" rows="4">${esc(t.notes || '')}</textarea></div>
       ${project ? `<p class="muted small">Projeto: ${esc(project.name)}${t.created_at ? ` · criada a ${fmtDate(t.created_at)}` : ''}</p>` : ''}
       <div class="row between">
@@ -192,10 +192,11 @@ export function editTask(t, st, after) {
         <div class="row"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn primary">Guardar</button></div>
       </div>
     </form>`);
+  bindPeopleField(m.el);
   m.el.querySelector('form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.target));
-    const patch = { title: f.title.trim(), status: f.status, due: f.due || null, assignee_id: f.assignee_id || null, department: f.department || null, notes: f.notes };
+    const patch = { title: f.title.trim(), status: f.status, due: f.due || null, ...readPeopleField(e.target), department: f.department || null, notes: f.notes };
     const { data, error } = await sb.from('tasks').update(patch).eq('id', t.id).select().single();
     if (error) return toast(error.message);
     Object.assign(t, data); m.close(); after();
@@ -220,8 +221,8 @@ export async function addTaskModal({ projectId, departments = [], entity = null,
       <div class="field"><label for="nt-t">Descrição</label><textarea id="nt-t" name="title" rows="2" required placeholder="O que é preciso fazer"></textarea></div>
       <div class="grid2">
         <div class="field"><label for="nt-d">Prazo</label><input id="nt-d" name="due" type="date"></div>
-        <div class="field"><label for="nt-a">Pessoa</label><select id="nt-a" name="assignee"><option value="">— ninguém —</option>${people.map((p) => `<option value="${p.id}">${esc(p.display_name)}</option>`).join('')}</select></div>
       </div>
+      ${peopleField(people, {}, { label: 'Quem faz' })}
       <div data-ntdeps>${departments.length ? `<div class="field"><label>Departamento</label><div class="nt-depts">${departments.map((d) => `<label class="nt-dep" style="--dept:${esc(d.color || '#888')}"><input type="radio" name="department" value="${esc(d.id)}"><span>${esc(d.name)}</span></label>`).join('')}<label class="nt-dep"><input type="radio" name="department" value="" checked><span>Nenhum</span></label></div></div>` : ''}</div>
       <div class="row end"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn primary">Adicionar tarefa</button></div>
     </form>`);
@@ -229,12 +230,13 @@ export async function addTaskModal({ projectId, departments = [], entity = null,
   const depHtml = (ds) => (ds.length ? `<div class="field"><label>Departamento</label><div class="nt-depts">${ds.map((d) => `<label class="nt-dep" style="--dept:${esc(d.color || '#888')}"><input type="radio" name="department" value="${esc(d.id)}"><span>${esc(d.name)}</span></label>`).join('')}<label class="nt-dep"><input type="radio" name="department" value="" checked><span>Nenhum</span></label></div></div>` : '');
   const ps = m.el.querySelector('#nt-p');
   if (ps) { const upd = () => { m.el.querySelector('[data-ntdeps]').innerHTML = depHtml(projects.find((x) => x.id === ps.value)?.departments || []); }; ps.addEventListener('change', upd); upd(); }
+  bindPeopleField(m.el);
   m.el.querySelector('#nt-t').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); m.el.querySelector('form').requestSubmit(); } });
   m.el.querySelector('form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.target));
     if (!f.title.trim()) return;
-    const row = { project_id: projectId || f.project_id, title: f.title.trim(), assignee_id: f.assignee || null, department: f.department || null, due: f.due || null, ...(entity ? { entity_type: entity.type, entity_id: entity.id || null } : {}) };
+    const row = { project_id: projectId || f.project_id, title: f.title.trim(), ...readPeopleField(e.target), department: f.department || null, due: f.due || null, ...(entity ? { entity_type: entity.type, entity_id: entity.id || null } : {}) };
     if (!row.project_id) return toast('Escolhe o projeto.');
     const { data, error } = await sb.from('tasks').insert(row).select().single();
     if (error) return toast(error.message);

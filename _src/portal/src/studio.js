@@ -1,5 +1,5 @@
 import './style.css';
-import { settleSaves, navStart, daysUntil, runLeave, avImg } from './lib.js';
+import { settleSaves, navStart, daysUntil, runLeave, avImg, taskPeople, isMyTask, whoChips } from './lib.js';
 import { loadHidden, hideProject, unhideProject } from './lib.js';
 import { loadComms, commById, setCtx, CID, isPlatformAdmin, PERMS } from './lib.js';
 import { activityButton, bindActivity, activityPage } from './activity.js';
@@ -331,7 +331,7 @@ async function homePage(comm = null) {
   const pq = sb.from('projects').select(PROJECT_COLS).eq('is_central', false).order('updated_at', { ascending: false });
   const [{ data: projects0 }, { data: tasks0 }, { data: myMem }, hidden, { data: pins }] = await Promise.all([
     comm ? pq.eq('community_id', comm.id) : pq.is('community_id', null),
-    sb.from('tasks').select('id, project_id, title, status, due, assignee_id'),
+    sb.from('tasks').select('id, project_id, title, status, due, assignee_id, assignee_ids, for_all'),
     sb.from('project_members').select('project_id').eq('user_id', state.user.id),
     loadHidden(),
     sb.from('project_pins').select('project_id'),
@@ -343,7 +343,7 @@ async function homePage(comm = null) {
   const projIds = new Set(projects.map((x) => x.id));
   const tasks = (tasks0 || []).filter((t) => comm ? projIds.has(t.project_id) : true);
   // "atribuídos a mim": sou membro do projeto ou tenho tarefas lá
-  const mineSet = new Set([...(myMem || []).map((m) => m.project_id), ...(tasks || []).filter((t) => t.assignee_id === state.user.id).map((t) => t.project_id), ...(projects || []).filter((x) => leadsOf(x).includes(state.user.id)).map((x) => x.id)]);
+  const mineSet = new Set([...(myMem || []).map((m) => m.project_id), ...(tasks || []).filter((t) => isMyTask(t)).map((t) => t.project_id), ...(projects || []).filter((x) => leadsOf(x).includes(state.user.id)).map((x) => x.id)]);
   const norm = (x) => (x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const sorters = { recent: (a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''), az: (a, b) => a.name.localeCompare(b.name, 'pt'), due: (a, b) => (a.ends_on || '9999').localeCompare(b.ends_on || '9999') || a.name.localeCompare(b.name, 'pt') };
   // projetos dentro de uma pasta (ex.: videoclipes de um álbum) aparecem dentro dela; numa pesquisa aparecem soltos
@@ -356,7 +356,7 @@ async function homePage(comm = null) {
   let list = pick();
   const open = (pid) => (tasks || []).filter((t) => t.project_id === pid && t.status !== 'done').length;
   const covers = await signedUrls((projects || []).map((p) => p.cover_path));
-  const mineOpen = (tasks || []).filter((t) => t.assignee_id === state.user.id && t.status !== 'done');
+  const mineOpen = (tasks || []).filter((t) => isMyTask(t) && t.status !== 'done');
   const hero = app.querySelector('[data-hero]');
   if (hero) hero.textContent = staff || !comm ? `Tens ${mineOpen.length} ${mineOpen.length === 1 ? 'tarefa aberta' : 'tarefas abertas'} em ${new Set(mineOpen.map((t) => t.project_id)).size} projetos.` : `Tens acesso a ${(projects || []).length} ${projects?.length === 1 ? 'projeto' : 'projetos'}.`;
 
@@ -1428,7 +1428,7 @@ async function projectOverview(main, p, { plain = false } = {}) {
       ${p.is_central ? `<aside class="pm-side">
         <section class="panel">
           <div class="row between"><h2 class="h3">Próximas tarefas</h2><a href="${base}/tarefas" class="small">Ver todas</a></div>
-          <ul class="mini-tasks">${next.length ? next.map((t) => { const du = dueInfo(t.due, t.status); const d = deptMap.get(t.department); const who = people.find((x) => x.id === t.assignee_id); return `<li><a href="${base}/tarefas"><span><strong>${esc(t.title)}</strong><small>${[who?.display_name, d?.name].filter(Boolean).map(esc).join(' · ') || 'Sem responsável'}</small></span><span class="due due-${du.tone}">${esc(du.label)}</span></a></li>`; }).join('') : '<li class="muted">Sem tarefas abertas.</li>'}</ul>
+          <ul class="mini-tasks">${next.length ? next.map((t) => { const du = dueInfo(t.due, t.status); const d = deptMap.get(t.department); const whoN = t.for_all ? 'Toda a equipa' : taskPeople(t).map((id) => people.find((x) => x.id === id)?.display_name).filter(Boolean).join(', '); return `<li><a href="${base}/tarefas"><span><strong>${esc(t.title)}</strong><small>${[whoN, d?.name].filter(Boolean).map(esc).join(' · ') || 'Sem responsável'}</small></span><span class="due due-${du.tone}">${esc(du.label)}</span></a></li>`; }).join('') : '<li class="muted">Sem tarefas abertas.</li>'}</ul>
         </section>
       </aside>` : ''}
     </div>`;
@@ -1457,7 +1457,7 @@ async function projectOverview(main, p, { plain = false } = {}) {
     const list = [...tasks].sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999'));
     const pop = document.createElement('div'); pop.className = 'pm-tpop'; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Tarefas do projeto');
     pop.innerHTML = `<div class="row between"><strong>${list.length ? `${list.length} por fazer` : 'Nada por fazer'}</strong><button type="button" class="icon-btn sm" data-x aria-label="Fechar">${ICON.close}</button></div>
-      ${list.length ? `<ul>${list.slice(0, 10).map((t) => { const du = dueInfo(t.due, t.status); const who = people.find((x) => x.id === t.assignee_id); const dp = deptMap2.get(t.department); return `<li><a href="${base}/tarefas">${dp ? `<i class="dot" style="background:${esc(dp.color)}"></i>` : '<i class="dot"></i>'}<span class="t">${esc(t.title)}</span><span class="muted small">${esc(who?.display_name || '')}</span><span class="due due-${du.tone}">${esc(du.label)}</span></a></li>`; }).join('')}${list.length > 10 ? `<li class="muted small">e mais ${list.length - 10}…</li>` : ''}</ul>` : '<p class="muted small">Não há tarefas por fazer neste projeto.</p>'}
+      ${list.length ? `<ul>${list.slice(0, 10).map((t) => { const du = dueInfo(t.due, t.status); const whoN = t.for_all ? 'Toda a equipa' : taskPeople(t).map((id) => people.find((x) => x.id === id)?.display_name).filter(Boolean).join(', '); const dp = deptMap2.get(t.department); return `<li><a href="${base}/tarefas">${dp ? `<i class="dot" style="background:${esc(dp.color)}"></i>` : '<i class="dot"></i>'}<span class="t">${esc(t.title)}</span><span class="muted small">${esc(whoN)}</span><span class="due due-${du.tone}">${esc(du.label)}</span></a></li>`; }).join('')}${list.length > 10 ? `<li class="muted small">e mais ${list.length - 10}…</li>` : ''}</ul>` : '<p class="muted small">Não há tarefas por fazer neste projeto.</p>'}
       <div class="row between"><a class="small" href="${base}/tarefas">Ver todas as tarefas</a><button type="button" class="btn ghost sm" data-newt>${ICON.plus} Nova tarefa</button></div>`;
     document.body.append(pop);
     const r = btn.getBoundingClientRect();
@@ -1529,14 +1529,14 @@ async function centralOverview(box) {
     sb.from('projects').select(PROJECT_COLS).eq('is_central', false).eq('community_id', CID()).is('deleted_at', null),
     sb.from('project_members').select('project_id, user_id'),
     sb.from('project_budgets').select('project_id, value'),
-    sb.from('tasks').select('project_id, assignee_id, status'),
+    sb.from('tasks').select('project_id, assignee_id, assignee_ids, status'),
     loadPeople(),
   ]);
   const staffIds = new Set(people.filter((x) => x.role !== 'guest').map((x) => x.id));
   const money = hasPerm('budget');
   const vmap = new Map((fins || []).map((x) => [x.project_id, x.value]));
   (projects || []).forEach((x) => { x.value = vmap.get(x.id) ?? null; });
-  const who = (pid) => { const ids = new Set([...(members || []).filter((m) => m.project_id === pid).map((m) => m.user_id), ...(tasks || []).filter((t) => t.project_id === pid && t.assignee_id).map((t) => t.assignee_id)]); return people.filter((x) => ids.has(x.id)).sort((a, b) => staffIds.has(b.id) - staffIds.has(a.id)); };
+  const who = (pid) => { const ids = new Set([...(members || []).filter((m) => m.project_id === pid).map((m) => m.user_id), ...(tasks || []).filter((t) => t.project_id === pid).flatMap((t) => taskPeople(t))]); return people.filter((x) => ids.has(x.id)).sort((a, b) => staffIds.has(b.id) - staffIds.has(a.id)); };
   const avatars = (pid) => { const l = who(pid); return l.length ? `<span class="av-stack">${l.slice(0, 4).map((x) => `<span class="avatar sm" title="${esc(x.display_name)}" style="--c:${esc(x.color)}${avImg(x)}">${esc(initials(x.display_name))}</span>`).join('')}${l.length > 4 ? `<span class="avatar sm more">+${l.length - 4}</span>` : ''}</span>` : '<span class="muted small">—</span>'; };
   const open = (pid) => (tasks || []).filter((t) => t.project_id === pid && t.status !== 'done').length;
   const pname = (id) => people.find((x) => x.id === id)?.display_name;

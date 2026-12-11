@@ -1,4 +1,4 @@
-import { DB_SCHEMA, sb, esc, state, dueInfo, fmtDate, STATUS, ICON, toast, initials, avImg } from './lib.js';
+import { DB_SCHEMA, sb, esc, state, dueInfo, fmtDate, STATUS, ICON, toast, initials, avImg, taskPeople, isMyTask, MINE_OR, whoChips } from './lib.js';
 import { loadPeople, deptOf, editTask, addTaskModal } from './tasks.js';
 
 // Central de tarefas, como no Studio, em três partes:
@@ -31,7 +31,7 @@ export function mountTaskCenter(root, { projectId = null, communityId = null, mi
   async function load() {
     let q = sb.from('tasks').select('*').order('created_at');
     if (projectId) q = q.eq('project_id', projectId);
-    if (mine) q = q.eq('assignee_id', state.user.id);
+    if (mine) q = q.or(MINE_OR(state.user.id));
     const pq = sb.from('projects').select('id, name, departments, is_central, kind, status, community_id').is('deleted_at', null).order('name');
     const [{ data: tasks0, error }, people, { data: projects }] = await Promise.all([
       q, loadPeople(), communityId ? pq.eq('community_id', communityId) : pq,
@@ -62,7 +62,7 @@ export function mountTaskCenter(root, { projectId = null, communityId = null, mi
       <button type="button" class="t-status" data-act="cycle" aria-label="Estado: ${STATUS[t.status]}. Mudar">${SICON[t.status]}</button>
       <button type="button" class="t-main" data-act="edit"><span class="t-title">${esc(t.title)}</span>
         <span class="t-meta">${!projectId ? `<span class="t-proj">${esc(projName(p))}</span>` : ''}${about ? `<span>${esc(about)}</span>` : ''}${dept ? `<span class="t-dept"><i></i>${esc(dept.name)}</span>` : ''}${t.status === 'doing' ? '<span class="t-doing">Em curso</span>' : ''}${t.status === 'done' && t.done_at ? `<span>Feita a ${fmtDate(t.done_at)}</span>` : ''}</span></button>
-      ${showWho ? (who ? `<span class="avatar sm" title="${esc(who.display_name)}" style="--c:${esc(who.color)}${avImg(who)}">${esc(initials(who.display_name))}</span>` : dept ? `<span class="dept-badge" title="${esc(dept.name)}" style="--dept:${esc(dept.color)}">${esc(dept.name.slice(0, 3))}</span>` : '<span class="avatar sm empty" title="Sem responsável"></span>') : ''}
+      ${showWho ? (whoChips(t, st.people, { names: false, size: 'sm' }) || (dept ? `<span class="dept-badge" title="${esc(dept.name)}" style="--dept:${esc(dept.color)}">${esc(dept.name.slice(0, 3))}</span>` : '<span class="avatar sm empty" title="Sem responsável"></span>')) : ''}
       ${t.status !== 'done' ? `<span class="due due-${due.tone}">${esc(due.label)}</span>` : `<button type="button" class="link-btn" data-act="reopen">Reabrir</button>`}
     </li>`;
   }
@@ -72,10 +72,10 @@ export function mountTaskCenter(root, { projectId = null, communityId = null, mi
     return st.tasks.filter((t) => {
       if (t.status === 'done') return false;
       if (f.status !== 'open' && t.status !== f.status) return false;
-      if (f.who === 'me' && t.assignee_id !== state.user.id) return false;
-      if (f.who === 'none' && (t.assignee_id || t.department)) return false;
-      if (f.who.startsWith('p:') && t.assignee_id !== f.who.slice(2)) return false;
-      if (f.who.startsWith('d:') && (t.assignee_id || t.department !== f.who.slice(2))) return false;
+      if (f.who === 'me' && !isMyTask(t)) return false;
+      if (f.who === 'none' && (taskPeople(t).length || t.for_all || t.department)) return false;
+      if (f.who.startsWith('p:') && !t.for_all && !taskPeople(t).includes(f.who.slice(2))) return false;
+      if (f.who.startsWith('d:') && (taskPeople(t).length || t.for_all || t.department !== f.who.slice(2))) return false;
       if (f.about !== 'all' && (t.entity_type || '') !== f.about) return false;
       if (f.dept !== 'all' && t.department !== f.dept) return false;
       return true;
@@ -98,7 +98,7 @@ export function mountTaskCenter(root, { projectId = null, communityId = null, mi
 
   function draw() {
     const me = state.user.id;
-    const mine = sortT(st.tasks.filter((t) => t.status !== 'done' && t.assignee_id === me), 'due');
+    const mine = sortT(st.tasks.filter((t) => t.status !== 'done' && isMyTask(t, me)), 'due');
     const lateMine = mine.filter((t) => dueInfo(t.due, t.status).tone === 'late').length;
     const list = sortT(filtered(), st.f.sort);
     const p = projectId ? st.projects.get(projectId) : null;
