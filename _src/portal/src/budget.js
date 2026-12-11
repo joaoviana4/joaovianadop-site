@@ -172,7 +172,7 @@ export async function budgetPage(main, p) {
       const sug = KIND_TPL[p.kind] || 'simple';
       main.innerHTML = `<div class="budget-empty"><h2 class="h2">Começar o orçamento</h2><p class="muted">Escolhe um modelo. Depois mudas linhas, secções e colunas à vontade, ou importas um Excel.</p>
         <div class="tpl-grid">${TPL_NAMES.map(([k, l]) => `<button type="button" class="tpl-card ${k === sug ? 'sug' : ''}" data-start="${k}"><strong>${l}</strong>${k === sug ? '<span class="tag blue">Sugerido</span>' : ''}<span class="small muted">${TEMPLATES[k] ? TEMPLATES[k].map((x) => x[0]).slice(0, 4).join(' · ') + (TEMPLATES[k].length > 4 ? '…' : '') : 'Descrição, Nome, Notas, Valor'}</span></button>`).join('')}</div>
-        <button type="button" class="btn ghost" data-import>${ICON.open} Importar Excel ou CSV</button></div>`;
+        <button type="button" class="btn ghost" data-import>${ICON.open} Importar Excel, CSV ou PDF</button></div>`;
       main.querySelectorAll('[data-start]').forEach((x) => x.addEventListener('click', () => { b = baseBudget(); b.rows = templateRows(x.dataset.start); save(0); draw(); }));
       main.querySelector('[data-import]').addEventListener('click', pickImport);
       return;
@@ -196,7 +196,7 @@ export async function budgetPage(main, p) {
       </section>`}
       ${p._tableOnly ? '' : `<div class="btools">
         <label class="sel"><span class="vh">Modelo</span><select data-tpl><option value="">Aplicar modelo…</option>${TPL_NAMES.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>
-        <button type="button" class="btn ghost" data-import>${ICON.open} Importar Excel ou CSV</button>
+        <button type="button" class="btn ghost" data-import>${ICON.open} Importar Excel, CSV ou PDF</button>
         <button type="button" class="btn ghost" data-export>${ICON.copy} Exportar para Excel</button>
         <button type="button" class="btn ghost" data-pdf>${ICON.open} Exportar PDF</button>
         ${p._store ? '' : `<button type="button" class="btn ghost" data-hist>${ICON.refresh} Versões anteriores</button>`}
@@ -364,14 +364,14 @@ export async function budgetPage(main, p) {
   }
 
   function pickImport() {
-    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.xlsx,.xlsm,.csv,.tsv,.txt';
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.xlsx,.xlsm,.csv,.tsv,.txt,.pdf,application/pdf';
     inp.onchange = async () => {
       const f = inp.files[0]; if (!f) return;
       try {
         toast('A ler o ficheiro…');
         const sheets = await readFile(f);
         importDialog(f.name, sheets);
-      } catch (e) { toast(e.code === 'old' ? 'Guarda o ficheiro como .xlsx ou .csv e tenta outra vez.' : 'Não consegui ler este ficheiro.'); }
+      } catch (e) { toast(e.code === 'old' ? 'Guarda o ficheiro como .xlsx ou .csv e tenta outra vez.' : e.code === 'scan' ? 'Este PDF não tem texto (parece digitalizado). Exporta-o de novo a partir do Excel ou Word.' : 'Não consegui ler este ficheiro.'); }
     };
     inp.click();
   }
@@ -380,11 +380,13 @@ export async function budgetPage(main, p) {
     const m = modal('<div data-imp></div>', { wide: true });
     const box = m.el.querySelector('[data-imp]');
     const drawImp = () => {
-      const parsed = parseRows(sheets[si].rows);
+      const parsed = sheets[si].parsed || parseRows(sheets[si].rows);
       const items = parsed.rows.filter((r) => r.kind === 'item').length, secs = parsed.rows.filter((r) => r.kind === 'section').length;
       box.innerHTML = `<h2>Importar ${esc(name)}</h2>
         ${sheets.length > 1 ? `<div class="field"><label for="is">Folha</label><select id="is">${sheets.map((s, i) => `<option value="${i}" ${i === si ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>` : ''}
         <p>${items} ${items === 1 ? 'linha' : 'linhas'}${secs ? ` em ${secs} ${secs === 1 ? 'secção' : 'secções'}` : ''} · colunas: ${parsed.cols.map((c) => `${esc(c.name)} <span class="muted small">(${TYPES.find((t) => t[0] === c.type)[1]})</span>`).join(', ')}${parsed.total != null ? ` · orçamento geral encontrado: <strong>${eur.format(parsed.total)}</strong>` : ''}</p>
+        ${parsed.check ? `<p class="small ${parsed.check.ok ? 'ok-txt' : 'warn-txt'}">${parsed.check.ok ? `✓ A soma das linhas (${eur.format(parsed.check.sum)}) bate certo com o total do PDF.` : `A soma das linhas (${eur.format(parsed.check.sum)}) não bate com o total do PDF (${eur.format(parsed.check.total)}). Confirma depois de importar.`}</p>` : ''}
+        ${previewHtml(parsed)}
         ${b ? `<div class="stack"><label class="check"><input type="radio" name="im" value="replace" ${mode === 'replace' ? 'checked' : ''}> Substituir a tabela atual (podes desfazer)</label><label class="check"><input type="radio" name="im" value="append" ${mode === 'append' ? 'checked' : ''}> Juntar ao fim da tabela atual</label></div>` : ''}
         <div class="row end"><button type="button" class="btn ghost" data-x>Cancelar</button><button type="button" class="btn primary" data-go ${items ? '' : 'disabled'}>Importar</button></div>`;
       box.querySelector('#is')?.addEventListener('change', (e) => { si = +e.target.value; drawImp(); });
@@ -408,9 +410,87 @@ export async function budgetPage(main, p) {
   draw();
 }
 
+
+// pré-visualização do que vai entrar (as primeiras linhas)
+function previewHtml(parsed) {
+  const money = parsed.cols.filter((c) => c.type !== 'text');
+  const rows = parsed.rows.slice(0, 80);
+  return `<div class="imp-prev"><table><tbody>${rows.map((r) => r.kind === 'section'
+    ? `<tr class="imp-sec"><th colspan="${parsed.cols.length}">${esc(r.title)}</th></tr>`
+    : `<tr>${parsed.cols.map((c) => { const v = r.cells[c.id]; return `<td class="${c.type !== 'text' ? 'num' : ''}">${v == null ? '' : esc(c.type !== 'text' && typeof v === 'number' ? fmt(c, v) : String(v))}</td>`; }).join('')}</tr>`).join('')}</tbody></table>${parsed.rows.length > rows.length ? `<p class="muted small">… e mais ${parsed.rows.length - rows.length} linhas.</p>` : ''}${money.length ? '' : ''}</div>`;
+}
+
+// ---------- PDF ----------
+// Lê o texto do PDF linha a linha (pela posição de cada palavra na página).
+async function pdfLines(f) {
+  const pdfjs = await import('pdfjs-dist');
+  pdfjs.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise;
+  const lines = [];
+  for (let n = 1; n <= doc.numPages; n++) {
+    const page = await doc.getPage(n); const tc = await page.getTextContent();
+    const items = tc.items.filter((it) => it.str && it.str.trim()).map((it) => ({ s: it.str, x: it.transform[4], y: it.transform[5], w: it.width, h: Math.abs(it.transform[3]) || 10 }));
+    items.sort((a, b) => b.y - a.y || a.x - b.x);
+    const rows = [];
+    items.forEach((it) => { const r = rows.find((x) => Math.abs(x.y - it.y) <= Math.max(2.5, it.h * 0.35)); if (r) r.items.push(it); else rows.push({ y: it.y, items: [it] }); });
+    rows.sort((a, b) => b.y - a.y).forEach((r) => {
+      r.items.sort((a, b) => a.x - b.x);
+      // células: palavras separadas por um espaço grande
+      const cells = []; let cur = null;
+      r.items.forEach((it) => { if (cur && it.x - (cur.x + cur.w) < Math.max(8, it.h * 1.2)) { cur.s += (it.x - (cur.x + cur.w) > 1 ? ' ' : '') + it.s; cur.w = it.x + it.w - cur.x; } else { cur = { ...it }; cells.push(cur); } });
+      lines.push(cells.map((c) => c.s.replace(/\s+/g, ' ').trim()).filter(Boolean));
+    });
+  }
+  return lines;
+}
+const MONEY_RE = /^-?\(?\s*(?:€\s*)?-?\d{1,3}(?:[.,\s ]\d{3})*(?:[.,]\d{1,2})?\s*(?:€|eur)?\)?$|^-?(?:€\s*)?\d+(?:[.,]\d{1,2})?\s*(?:€|eur)?$/i;
+const isMoney = (v) => MONEY_RE.test(String(v).trim()) && /\d/.test(v);
+const ACR = /^(RTP|ICA|VFX|DCP|IVA|ATL|BTL|TV|DOP|DP|PT|UE|EU)$/;
+const nice = (t) => { const s = String(t).trim(); if (!/[A-ZÀ-Ý]{3}/.test(s) || s.replace(/\([^)]*\)/g, '') !== s.replace(/\([^)]*\)/g, '').toUpperCase()) return s; const o = s.replace(/(?<!\p{L})[A-ZÀ-Ý]+(?!\p{L})/gu, (w) => (ACR.test(w) ? w : w.toLowerCase())); return o.charAt(0).toUpperCase() + o.slice(1); };
+
+// Orçamentos com códigos (3, 5.2, 5.2.1 …): os códigos com sub-rubricas viram secções, as rubricas finais viram linhas,
+// assim nada conta a dobrar. Sem códigos, cai na leitura genérica (como uma folha de Excel).
+function parsePdfLines(lines) {
+  const coded = []; let block = null, total = null;
+  lines.forEach((cells) => {
+    const flat = cells.join(' ');
+    const last = cells[cells.length - 1]; const head = cells.slice(0, -1).join(' ').trim();
+    if (cells.length >= 2 && isMoney(last)) {
+      const m = head.match(/^(\d{1,3}(?:\.\d{1,3})*)\.?\s+(.+)$/);
+      if (m) { coded.push({ code: m[1], title: m[2].trim(), v: num(last), block }); return; }
+      if (/\btotal\b/i.test(head) && !/sub-?total/i.test(head)) { total = num(last); return; }
+    }
+    if (cells.length === 1 && !/\d/.test(flat) && flat.length < 60 && !/^(c[óo]digo|descri)/i.test(flat)) block = flat.trim();
+  });
+  if (coded.length < 3) return null;
+  const codes = coded.map((c) => c.code);
+  const isParent = (c) => codes.some((x) => x.startsWith(c.code + '.'));
+  const byCode = new Map(coded.map((c) => [c.code, c]));
+  const cols = [{ id: 'cc' + uid().slice(0, 4), name: 'Código', type: 'text' }, { id: 'cd' + uid().slice(0, 4), name: 'Rubrica', type: 'text' }, { id: 'cv' + uid().slice(0, 4), name: 'Valor', type: 'money' }];
+  const rows = []; let lastSec = null, sum = 0;
+  coded.forEach((c) => {
+    if (isParent(c)) return;
+    const chain = []; const parts = c.code.split('.');
+    for (let i = 1; i < parts.length; i++) { const a = byCode.get(parts.slice(0, i).join('.')); if (a) chain.push(nice(a.title)); }
+    const sec = chain.length ? chain.join(' · ') : c.block ? nice(c.block) : 'Geral';
+    if (sec !== lastSec) { rows.push({ id: uid(), kind: 'section', title: sec }); lastSec = sec; }
+    rows.push({ id: uid(), kind: 'item', cells: { [cols[0].id]: c.code, [cols[1].id]: nice(c.title), ...(c.v != null ? { [cols[2].id]: c.v } : {}) } });
+    sum += c.v || 0;
+  });
+  sum = Math.round(sum * 100) / 100;
+  return { cols, rows, total, check: total != null ? { sum, total, ok: Math.abs(sum - total) < 0.05 } : null };
+}
+async function readPdf(f) {
+  const lines = await pdfLines(f);
+  if (!lines.length) { const e = new Error('scan'); e.code = 'scan'; throw e; }
+  const parsed = parsePdfLines(lines);
+  return [{ name: f.name, rows: lines, ...(parsed ? { parsed } : {}) }];
+}
+
 // ---------- ler ficheiros ----------
 async function loadExcel() { const mod = await import('exceljs/dist/exceljs.min.js'); return mod.default || window.ExcelJS || mod; }
 async function readFile(f) {
+  if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') return readPdf(f);
   if (/\.(csv|tsv|txt)$/i.test(f.name)) return [{ name: f.name, rows: parseCsv(await f.text()) }];
   if (/\.(xlsx|xlsm)$/i.test(f.name)) {
     const ExcelJS = await loadExcel(); const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await f.arrayBuffer());

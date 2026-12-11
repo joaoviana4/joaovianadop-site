@@ -364,3 +364,22 @@ input[type=date], input[type=time], input[type=datetime-local], input[type=month
 .m-pp-b { height: 5px; border-radius: 5px; background: var(--line); overflow: hidden; }
 .m-pp-b i { display: block; height: 100%; background: var(--ok, #34c759); }
 .m-open-studio { text-align: center; margin-top: 18px; }
+
+/* importar orçamento: pré-visualização */
+.imp-prev { max-height: 46vh; overflow: auto; border: 1px solid var(--line); border-radius: 12px; margin: 4px 0 14px; }
+.imp-prev table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.imp-prev td { padding: 6px 10px; border-top: 1px solid var(--line); }
+.imp-prev td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.imp-prev td:first-child { color: var(--muted); white-space: nowrap; width: 1%; }
+.imp-sec th { text-align: left; padding: 9px 10px 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); background: var(--panel2); position: sticky; top: 0; }
+.ok-txt { color: var(--ok, #34c759); }
+.warn-txt { color: var(--warn, #f5a524); }
+
+/* barra das etapas: tudo numa linha — ✦ Brainstorm antes, as etapas, + próxima etapa depois */
+.ps-steps { display: flex !important; flex-wrap: nowrap; align-items: center; gap: 8px; overflow-x: auto; scrollbar-width: none; max-width: none; }
+.ps-steps::-webkit-scrollbar { display: none; }
+.ps-steps .ps-step { flex: 0 1 220px; min-width: 150px; }
+.ps-steps .ps-add { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px; border-radius: 999px; border: 1px dashed color-mix(in srgb, var(--muted) 45%, transparent); background: color-mix(in srgb, var(--panel2) 50%, transparent); color: var(--muted); font-size: 12.5px; font-weight: 600; letter-spacing: .01em; transition: color .12s, border-color .12s, background .12s; }
+.ps-steps .ps-add:hover { color: var(--text); border-style: solid; border-color: var(--blue); background: color-mix(in srgb, var(--blue) 10%, transparent); }
+.ps-steps .ps-add b { font-weight: 500; font-size: 15px; line-height: 1; opacity: .8; }
+.ps-steps .ps-brain b { font-size: 12px; }

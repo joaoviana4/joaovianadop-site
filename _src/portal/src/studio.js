@@ -261,7 +261,7 @@ async function homePage(comm = null) {
       ${comm ? (isAdmin() && IS_STUDIO ? `<button type="button" class="hero-edit" data-comm-look title="Mudar a capa e a cor da comunidade">${ICON.image} Capa e cor</button>` : '') : `<button type="button" class="hero-edit" data-hero-edit title="Personalizar o banner (só para ti)">${ICON.palette} Personalizar</button>`}
       <div class="wrap hero-in">
         <div>${comm ? `<div class="hero-comm">${isLogo(comm.logo_path) ? commMark(comm, 'hero-logo') : ''}<div><p class="hero-kicker">${isLogo(comm.logo_path) ? '' : `<i style="background:${esc(comm.color)}"></i>`}Comunidade · ${esc(ROLES[comm.my_role])}</p><h1 class="hero-h">${esc(comm.name)}</h1></div></div>` : `<p class="hero-kicker hero-kick-w" data-hero-kicker hidden></p><h1 class="hero-h" data-hero-title>${esc(heroTitle())}</h1>`}<p class="hero-p" data-hero>&nbsp;</p></div>
-        ${staff ? `<button type="button" class="btn cream" data-new>${ICON.plus} Novo projeto</button>` : ''}
+        ${staff && canCreate() ? `<button type="button" class="btn cream" data-new>${ICON.plus} Novo projeto</button>` : ''}
       </div>
     </section>
     ${hubOn ? `<div class="wrap comm-tabs-w"><div class="comm-tabs" role="tablist" aria-label="Vista da comunidade">${[['produtora', comm.business ? 'Produtora' : 'Comunidade', ICON.home], ['projetos', 'Projetos', ICON.board]].map(([k, v, ic]) => `<button type="button" role="tab" aria-selected="${view === k}" data-cview="${k}">${ic}<span>${v}</span></button>`).join('')}</div></div>` : ''}`;
@@ -422,7 +422,7 @@ async function homePage(comm = null) {
         <div class="bar"><i style="width:${Math.round(ph.pct * 100)}%"></i></div></div>
       </div>
     </article>`;
-  }).join('') : `<p class="empty-note">${homeState.q ? `Nenhum projeto com "${esc(homeState.q)}".` : homeState.mine ? 'Não estás atribuído a nenhum projeto aqui.' : homeState.tab === 'active' ? (staff ? 'Ainda não há projetos em curso. Cria o primeiro em "Novo projeto".' : 'Ainda não foste convidado para nenhum projeto em curso.') : 'Nada aqui.'}</p>`;
+  }).join('') : `<p class="empty-note">${homeState.q ? `Nenhum projeto com "${esc(homeState.q)}".` : homeState.mine ? 'Não estás atribuído a nenhum projeto aqui.' : homeState.tab === 'active' ? (staff && canCreate() ? 'Ainda não há projetos em curso. Cria o primeiro em "Novo projeto".' : 'Ainda não foste convidado para nenhum projeto em curso.') : 'Nada aqui.'}</p>`;
   grid.querySelectorAll('[data-trashp]').forEach((b) => b.addEventListener('click', async (e) => {
     e.preventDefault(); e.stopPropagation(); const p = list.find((x) => x.id === b.dataset.trashp);
     if (!(await confirmBox(`Apagar "${p.name}"? Vai para a reciclagem e só é apagado de vez daqui a 10 dias. Até lá, qualquer pessoa da equipa o pode recuperar.`, 'Mandar para a reciclagem'))) return;
@@ -535,7 +535,10 @@ function coverColor(id) {
 // orçamento) junta-se depois, dentro do projeto (Detalhes).
 const BASE_DEPTS = [{ id: 'criativo', name: 'Criativo', color: '#7C5CFF' }, { id: 'producao', name: 'Produção', color: '#F08A24' }, { id: 'imagem', name: 'Imagem', color: '#2FB67C' }, { id: 'pos', name: 'Pós-produção', color: '#E3B341' }, { id: 'digital', name: 'Digital', color: '#2AA8C9' }, { id: 'cliente', name: 'Cliente', color: '#E5579B' }];
 const DEPT_COLORS = ['#7C5CFF', '#F08A24', '#2FB67C', '#E3B341', '#2AA8C9', '#E5579B', '#1F8A8A', '#E5484D', '#8A8A99'];
+// por agora só a conta de administrador da plataforma cria projetos (também garantido na base de dados)
+const canCreate = () => isPlatformAdmin();
 async function newProject(opts = {}) {
+  if (!canCreate()) return toast('Por agora só o João cria projetos. Pede-lhe para te convidar.');
   const parent = opts.parent && opts.parent.id ? opts.parent : null;
   // o projeto fica na comunidade onde estou (ou na da pasta); fora de comunidades é pessoal
   const commId = parent ? parent.community_id || null : opts.comm?.id || CID();
@@ -1425,7 +1428,7 @@ async function projectOverview(main, p, { plain = false } = {}) {
   const asCanvas = !plain && !p.is_central;
   if (!p.is_central && !asCanvas) { mountSituation(main.querySelector('[data-situation]'), p, base); autoModules(p); }
   const mkup = main.querySelector('[data-mkup]'); if (mkup) lazy.marketing().then((m) => m.upcomingBox(mkup, p, base));
-  if (kids) childrenSection(main.querySelector('[data-kids]'), p, kids, { base, canBudget: p.canBudget, onNew: isStaff() ? () => newProject({ parent: p }) : null, canEdit: isStaff(), after: () => projectPage(p.id, 'geral') });
+  if (kids) childrenSection(main.querySelector('[data-kids]'), p, kids, { base, canBudget: p.canBudget, onNew: isStaff() && canCreate() ? () => newProject({ parent: p }) : null, canEdit: isStaff(), after: () => projectPage(p.id, 'geral') });
   // tarefas do projeto: um botão no banner; ao carregar mostra as que estão por fazer
   main.querySelector('[data-pmlook]')?.addEventListener('click', () => projectLookModal(p, () => { projCache.delete(p.id); projectOverview(main, p, { plain }); }, { live: true }));
   main.querySelector('[data-pmexport]')?.addEventListener('click', () => exportProject(p));
