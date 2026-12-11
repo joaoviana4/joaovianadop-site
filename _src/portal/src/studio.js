@@ -12,6 +12,7 @@ import { aheadNotice, bindAhead, aheadOf, stageOptions, projectStrip, bindStrip,
 import { projectSearch } from './psearch.js';
 import { projectLookModal, commLookModal, coverLayer } from './projlook.js';
 import { mountCommHub } from './commhub.js';
+import { exportProject } from './export.js';
 import { setProjectAccent, setCommAccent } from './appearance.js';
 import { mountTasks, loadPeople, clearPeopleCache, addTaskModal } from './tasks.js';
 import { TOOL_KINDS, tableTool, timelineTool, tableTemplate } from './tools.js';
@@ -465,6 +466,7 @@ async function homePage(comm = null) {
       p.community_id && { label: pinned.has(p.id) ? 'Tirar do meu início' : 'Fixar no meu início', icon: ICON.pin, run: () => togglePin(p.id) },
       { label: 'Tirar da minha lista', icon: ICON.hide, run: () => hideMine(p) },
       staff && { label: 'Todos os detalhes…', icon: ICON.dots, run: () => projectDetailsModal(p, () => homePage(comm)) },
+      IS_STUDIO && { label: 'Exportar cópia (ZIP)…', icon: ICON.download, run: () => exportProject(p) },
       isAdmin() && '-',
       isAdmin() && { label: 'Apagar', icon: ICON.trash, danger: true, run: () => trashOne(p) },
     ]);
@@ -1368,7 +1370,7 @@ async function projectOverview(main, p, { plain = false } = {}) {
   main.innerHTML = `
     <section class="pm-head" data-covfor="${p.id}" style="${cover ? 'background-image:none' : ''}">${coverLayer(cover, p.cover_frame, true)}
       <div class="grain-layer moving" aria-hidden="true"></div>
-      ${!p.is_central && p.canEdit !== false && isStaff() ? `<button type="button" class="pm-look" data-pmlook title="Mudar a capa e a cor do projeto">${ICON.image}<span>Capa e cor</span></button>` : ''}
+      <div class="pm-acts">${!p.is_central && IS_STUDIO ? `<button type="button" class="pm-look" data-pmexport title="Descarregar uma cópia de segurança do projeto (dados e ficheiros)">${ICON.download}<span>Exportar</span></button>` : ''}${!p.is_central && p.canEdit !== false && isStaff() ? `<button type="button" class="pm-look" data-pmlook title="Mudar a capa e a cor do projeto">${ICON.image}<span>Capa e cor</span></button>` : ''}</div>
       <div class="pm-head-in">
         <span class="tag dark">${esc(KINDS[p.kind] || p.kind)}</span>
         <h1 class="pm-name">${esc(p.name)}</h1>
@@ -1422,6 +1424,7 @@ async function projectOverview(main, p, { plain = false } = {}) {
   if (kids) childrenSection(main.querySelector('[data-kids]'), p, kids, { base, canBudget: p.canBudget, onNew: isStaff() ? () => newProject({ parent: p }) : null, canEdit: isStaff(), after: () => projectPage(p.id, 'geral') });
   // tarefas do projeto: um botão no banner; ao carregar mostra as que estão por fazer
   main.querySelector('[data-pmlook]')?.addEventListener('click', () => projectLookModal(p, () => { projCache.delete(p.id); projectOverview(main, p, { plain }); }, { live: true }));
+  main.querySelector('[data-pmexport]')?.addEventListener('click', () => exportProject(p));
   main.querySelector('[data-pmtasks]')?.addEventListener('click', (e) => {
     const btn = e.currentTarget; const open = document.querySelector('.pm-tpop'); if (open) { open.remove(); btn.setAttribute('aria-expanded', 'false'); return; }
     const deptMap2 = new Map((p.departments || []).map((d) => [d.id, d]));
