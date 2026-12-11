@@ -70,7 +70,7 @@
   @keyframes reel-l { from { transform: translateX(0); } to { transform: translateX(-50%); } }
   @keyframes reel-r { from { transform: translateX(-50%); } to { transform: translateX(0); } }
   .th { position: relative; flex: none; height: 100%; aspect-ratio: 4 / 3; padding: 0; border: 0; background: #111; cursor: pointer; overflow: hidden; outline: 1px solid transparent; outline-offset: -1px; }
-  .th img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; filter: brightness(.8); transition: filter .3s, transform .5s; }
+  .th img { position: absolute; inset: -8%; width: 116%; height: 116%; object-fit: cover; /* corta as margens claras dos negativos */ display: block; filter: brightness(.8); transition: filter .3s, transform .5s; }
   .th:hover img { filter: brightness(1); transform: scale(1.05); }
   .th span { position: absolute; left: 6px; bottom: 5px; font: 500 9px/1 "IBM Plex Mono", monospace; letter-spacing: .08em; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.9); }
   .th.on { outline-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
