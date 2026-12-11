@@ -764,7 +764,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     if (blocked(it.id)) return;
     const txt = e.target.closest('.txt') || (it.kind === 'note' || it.kind === 'title' ? card.querySelector('.txt') : null);
     if (it.kind === 'board') { if (!e.target.closest('[data-ui]')) onOpenBoard(it.data.board_id); return; }
-    if (it.kind === 'image') return editCaption(it);
+    if (it.kind === 'image') return it.data?.path ? openViewer(it) : editCaption(it);
     if (txt) startEdit(it.id, txt);
   });
   stage.addEventListener('click', (e) => {
@@ -774,6 +774,39 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     if (ui.dataset.ui !== 'link') e.preventDefault();
     onUi(ui, it);
   });
+
+  // ver uma imagem em grande (duplo clique): setas/← → passam às outras imagens do board, Esc fecha,
+  // clique na imagem alterna entre caber no ecrã e tamanho real
+  async function openViewer(start) {
+    const list = [...items.values()].filter((x) => x.kind === 'image' && x.data?.path).sort((a, b) => (Math.abs(a.y - b.y) > 40 ? a.y - b.y : a.x - b.x));
+    let i = Math.max(0, list.findIndex((x) => x.id === start.id));
+    const ov = document.createElement('div'); ov.className = 'bv'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', 'Imagem');
+    ov.innerHTML = `<div class="bv-top"><span class="bv-n"></span><span class="bv-cap"></span><span class="bv-act"><button type="button" class="bv-b" data-cap>Legenda</button><a class="bv-b" data-dl target="_blank" rel="noopener">Abrir original</a><button type="button" class="bv-b bv-x" data-x aria-label="Fechar">✕</button></span></div>
+      <button type="button" class="bv-nav prev" data-prev aria-label="Anterior">‹</button><div class="bv-stage"><img alt="" draggable="false"></div><button type="button" class="bv-nav next" data-next aria-label="Seguinte">›</button>`;
+    document.body.append(ov);
+    const img = ov.querySelector('img'), stageEl = ov.querySelector('.bv-stage');
+    const show = async () => {
+      const it = list[i]; ov.classList.remove('real');
+      ov.querySelector('.bv-n').textContent = list.length > 1 ? `${i + 1} / ${list.length}` : '';
+      ov.querySelector('.bv-cap').textContent = it.data.caption || '';
+      let u = urls[it.data.path]; if (!u) { urls = { ...urls, ...(await signedUrls([it.data.path])) }; u = urls[it.data.path]; }
+      img.src = u || ''; ov.querySelector('[data-dl]').href = u || '#';
+      ov.querySelector('[data-prev]').hidden = ov.querySelector('[data-next]').hidden = list.length < 2;
+    };
+    const go = (d) => { if (list.length < 2) return; i = (i + d + list.length) % list.length; show(); };
+    const close = () => { ov.remove(); document.removeEventListener('keydown', key, true); };
+    const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } else if (e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); go(1); } else if (e.key === 'ArrowLeft') { e.preventDefault(); e.stopPropagation(); go(-1); } };
+    document.addEventListener('keydown', key, true);
+    ov.querySelector('[data-x]').onclick = close;
+    ov.querySelector('[data-prev]').onclick = () => go(-1);
+    ov.querySelector('[data-next]').onclick = () => go(1);
+    ov.querySelector('[data-cap]').onclick = () => { const it = list[i]; close(); editCaption(it); };
+    stageEl.addEventListener('click', (e) => { if (e.target === img) ov.classList.toggle('real'); else close(); });
+    // telemóvel: deslizar para o lado
+    let sx = null; stageEl.addEventListener('touchstart', (e) => { sx = e.touches[0].clientX; }, { passive: true });
+    stageEl.addEventListener('touchend', (e) => { if (sx == null) return; const dx = e.changedTouches[0].clientX - sx; sx = null; if (Math.abs(dx) > 50) go(dx < 0 ? 1 : -1); });
+    show();
+  }
 
   function editCaption(it) {
     const m = modal(`<h2>Legenda da imagem</h2><form class="stack"><div class="field"><label for="cap">Legenda</label><input id="cap" value="${esc(it.data?.caption || '')}"></div><div class="row end"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn primary">Guardar</button></div></form>`);
