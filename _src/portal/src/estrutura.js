@@ -23,10 +23,13 @@ const plain = (d) => {
   return d.text || '';
 };
 
-export async function estruturaTool(box, p, tool) {
+export async function estruturaTool(home, p, tool) {
+  // em ecrã inteiro a ferramenta passa para uma camada por cima da página (fora do canvas da página)
+  let box = home; let fsHost = null;
   const canEdit = p.canEdit !== false;
   const base = location.hash.split('/f/')[0];
-  const st = { bid: tool.data?.board_id || null, items: [], chars: [], real: [], realShots: [], kids: [], tasks: [], urls: {}, dead: false, hover: null, openQ: {} };
+  const ZKEY = `es-zoom:${tool.id}`;
+  const st = { bid: tool.data?.board_id || null, items: [], chars: [], real: [], realShots: [], kids: [], tasks: [], urls: {}, dead: false, hover: null, openQ: {}, showRole: {}, fs: false, zoom: (() => { try { return Math.min(1.5, Math.max(0.3, parseFloat(localStorage.getItem(ZKEY)) || 1)); } catch { return 1; } })() };
   const depts = p.departments || [];
 
   // ---------- dados ----------
@@ -160,9 +163,9 @@ export async function estruturaTool(box, p, tool) {
         <input class="es-title" data-stitle value="${esc(col.data.title || '')}" placeholder="Cena sem título" aria-label="Título da cena ${n}" ${canEdit ? '' : 'readonly'}>
         ${canEdit ? `<button type="button" class="es-more" data-smenu aria-label="Opções da cena ${n}">${ICON.dots}</button>` : ''}</header>
       ${sc.orig && sc.orig !== n ? `<p class="es-was">No guião era a cena ${esc(sc.orig)}</p>` : !sc.ref && st.real.length ? '<p class="es-was new">Cena nova, ainda não está no guião</p>' : ''}
-      ${ROLES.map(([r, label]) => { const nt = roleOf(col, r); const v = plain(nt?.data); if (!canEdit && !v) return ''; return `<label class="es-role es-r-${r}"><span>${esc(label)}</span><textarea data-role="${r}" rows="${r === 'desc' ? 3 : 2}" placeholder="${r === 'desc' ? 'O que acontece nesta cena' : r === 'goal' ? 'O que esta cena tem de conseguir' : 'O que não pode falhar: hora, luz, autorizações…'}" ${canEdit ? '' : 'readonly'}>${esc(v)}</textarea></label>`; }).join('')}
-      <div class="es-chars">${(sc.chars || []).map((id) => charName(id) ? `<span class="es-chip-c">${esc(charName(id))}${canEdit ? `<button type="button" data-crm="${id}" aria-label="Tirar ${esc(charName(id))} desta cena">${ICON.close}</button>` : ''}</span>` : '').join('')}
-        ${canEdit && free.length ? `<select data-cadd aria-label="Juntar uma personagem a esta cena"><option value="">+ Quem está</option>${free.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select>` : ''}</div>
+      ${ROLES.map(([r, label]) => { const nt = roleOf(col, r); const v = plain(nt?.data); if (!v && !st.showRole[col.id + r]) return ''; return `<label class="es-role es-r-${r}"><span>${esc(label)}</span><textarea data-role="${r}" rows="${r === 'desc' ? 3 : 2}" placeholder="${r === 'desc' ? 'O que acontece nesta cena' : r === 'goal' ? 'O que esta cena tem de conseguir' : 'O que não pode falhar: hora, luz, autorizações…'}" ${canEdit ? '' : 'readonly'}>${esc(v)}</textarea></label>`; }).join('')}
+      <div class="es-chars">${canEdit ? ROLES.filter(([r]) => !plain(roleOf(col, r)?.data) && !st.showRole[col.id + r]).map(([r, label]) => `<button type="button" class="es-pill" data-showrole="${r}">+ ${esc(r === 'desc' ? 'Descrição' : label)}</button>`).join('') : ''}${(sc.chars || []).map((id) => charName(id) ? `<span class="es-chip-c">${esc(charName(id))}${canEdit ? `<button type="button" data-crm="${id}" aria-label="Tirar ${esc(charName(id))} desta cena">${ICON.close}</button>` : ''}</span>` : '').join('')}
+        ${canEdit && free.length ? `<select data-cadd aria-label="Juntar uma personagem a esta cena"><option value="">+ Personagens</option>${free.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select>` : ''}</div>
       <div class="es-cards" data-cards>${cards.map((m) => cardH(col, m)).join('')}</div>
       ${canEdit ? `<div class="es-add"><button type="button" data-add="shot">${ICON.plus} Plano</button><button type="button" data-add="note">${ICON.plus} Nota</button></div>` : ''}
       <div class="es-qs"><div class="es-qh"><b>Questões</b>${open.length ? `<span class="tp-count">${open.length}</span>` : ''}</div>
@@ -176,8 +179,8 @@ export async function estruturaTool(box, p, tool) {
   function draw() {
     if (st.dead) return;
     const sc = scenes(), mv = moved(), miss = missingReal();
-    const scroll = box.querySelector('.es-cols')?.scrollLeft || 0;
-    box.innerHTML = `<div class="es">
+    const scroll = box.querySelector('.es-cols')?.scrollLeft || 0; st.scrollTop = box.querySelector('.es-cols')?.scrollTop || 0;
+    box.innerHTML = `<div class="es ${st.fs ? 'fs' : ''}" style="--esz:${st.zoom}">
       <nav class="es-tabs" aria-label="Boards deste brainstorm">
         <span class="es-tab on" aria-current="page">${ICON.columns}Cenas</span>
         ${st.kids.map((k) => `<a class="es-tab" href="${base}/b/${k.id}">${ICON.board}${esc(k.title)}</a>`).join('')}
@@ -187,6 +190,8 @@ export async function estruturaTool(box, p, tool) {
         <div class="es-map" role="list" aria-label="Ordem das cenas">${sc.map((c) => { const n = num(c), o = c.data.scene.orig; return `<button type="button" role="listitem" class="es-sq ${o && o !== n ? 'moved' : ''}" data-sq="${c.id}" style="--sc:${esc(c.data.bg || '#8e8e93')}" ${canEdit ? 'draggable="true"' : ''} title="${esc(`${n}. ${c.data.title || 'Cena sem título'}${o && o !== n ? ` (era a ${o})` : ''}`)}"><b>${n}</b><span>${esc(c.data.title || '—')}</span></button>`; }).join('')}
           ${canEdit ? `<button type="button" class="es-sq add" data-addscene aria-label="Nova cena">${ICON.plus}</button>` : ''}</div>
         <div class="es-acts">
+          <div class="es-zoom" role="group" aria-label="Zoom"><button type="button" data-zoom="-1" aria-label="Afastar">${ICON.minus}</button><button type="button" data-zoom="0" class="es-zpct" title="Voltar a 100%">${Math.round(st.zoom * 100)}%</button><button type="button" data-zoom="1" aria-label="Aproximar">${ICON.plus}</button></div>
+          <button type="button" class="btn ghost sm es-fsbtn" data-fs aria-pressed="${st.fs}" title="${st.fs ? 'Sair do ecrã inteiro (Esc)' : 'Ver em ecrã inteiro'}">${ICON.fit}${st.fs ? 'Sair do ecrã inteiro' : 'Ecrã inteiro'}</button>
           <div class="es-seg" role="group" aria-label="Ver as cenas"><button type="button" aria-pressed="true">${ICON.columns}Colunas</button><a href="${base}/b/${st.bid}" aria-pressed="false">${ICON.board}Board</a></div>
           ${mv.length ? `<span class="es-mv">${mv.length} ${mv.length === 1 ? 'cena mudou' : 'cenas mudaram'} de lugar</span>` : ''}
           ${canEdit && mv.length ? '<button type="button" class="btn ghost sm" data-reset>Repor a ordem do guião</button>' : ''}
@@ -198,12 +203,27 @@ export async function estruturaTool(box, p, tool) {
       ${sc.length ? `<div class="es-cols">${sc.map(column).join('')}${canEdit ? `<button type="button" class="es-newcol" data-addscene>${ICON.plus}<span>Nova cena</span></button>` : ''}</div>`
         : `<div class="empty-box"><p>Ainda não há cenas.</p><p class="muted small">Cada cena é uma coluna: o que acontece, o objetivo, quem está, os planos com imagens de referência e as questões por resolver. No board vês as mesmas cenas e podes juntar tudo o que quiseres à volta.</p>${canEdit ? `<button type="button" class="btn primary" data-addscene>${ICON.plus} Primeira cena</button>` : ''}</div>`}
     </div>`;
-    const cols = box.querySelector('.es-cols'); if (cols) cols.scrollLeft = scroll;
+    const cols = box.querySelector('.es-cols'); if (cols) { cols.scrollLeft = scroll; cols.scrollTop = st.scrollTop || 0; }
+    document.body.classList.toggle('es-fs-on', st.fs);
     bind();
   }
 
   const colOf = (el) => byId(el.closest('[data-sc]')?.dataset.sc);
   const cardOf = (el) => byId(el.closest('[data-card]')?.dataset.card);
+
+  function setZoom(z) {
+    st.zoom = Math.round(Math.min(1.5, Math.max(0.3, z)) * 100) / 100; try { localStorage.setItem(ZKEY, String(st.zoom)); } catch { /* nada */ }
+    const es = box.querySelector('.es'); if (es) es.style.setProperty('--esz', st.zoom);
+    const pc = box.querySelector('.es-zpct'); if (pc) pc.textContent = Math.round(st.zoom * 100) + '%';
+  }
+  function setFs(on) {
+    st.fs = on;
+    if (on) { fsHost = document.createElement('div'); fsHost.className = 'es-fshost'; document.body.appendChild(fsHost); home.innerHTML = '<p class="muted">Em ecrã inteiro.</p>'; box = fsHost; }
+    else { fsHost?.remove(); fsHost = null; box = home; }
+    draw();
+  }
+  const onKey = (e) => { if (e.key === 'Escape' && st.fs && !document.querySelector('#modal.open')) setFs(false); };
+  document.addEventListener('keydown', onKey);
 
   async function addScene() {
     const sc = scenes();
@@ -222,6 +242,10 @@ export async function estruturaTool(box, p, tool) {
 
   function bind() {
     box.querySelectorAll('[data-addscene]').forEach((b) => b.addEventListener('click', addScene));
+    box.querySelector('[data-fs]')?.addEventListener('click', () => setFs(!st.fs));
+    box.querySelectorAll('[data-zoom]').forEach((b) => b.addEventListener('click', () => setZoom(+b.dataset.zoom ? st.zoom + 0.1 * +b.dataset.zoom : 1)));
+    box.querySelector('.es-cols')?.addEventListener('wheel', (e) => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); setZoom(st.zoom * (e.deltaY < 0 ? 1.08 : 1 / 1.08)); }, { passive: false });
+    box.querySelectorAll('[data-showrole]').forEach((b) => b.addEventListener('click', () => { const c = colOf(b); st.showRole[c.id + b.dataset.showrole] = true; draw(); box.querySelector(`[data-sc="${c.id}"] [data-role="${b.dataset.showrole}"]`)?.focus(); }));
     box.querySelector('[data-esnewb]')?.addEventListener('click', newBoard);
     box.querySelector('[data-reset]')?.addEventListener('click', () => {
       const key = (c) => { const n = parseFloat(c.data.scene.orig); return Number.isFinite(n) ? n : 1e9; };
@@ -360,7 +384,7 @@ export async function estruturaTool(box, p, tool) {
     } catch (e) { toast(e.message || String(e)); }
   }
   const onPaste = (e) => {
-    if (!document.body.contains(box)) return document.removeEventListener('paste', onPaste);
+    if (!document.body.contains(home)) return document.removeEventListener('paste', onPaste);
     if (!canEdit || !st.hover || e.target.closest?.('input, textarea')) return;
     const f = [...(e.clipboardData?.files || [])].find((x) => x.type.startsWith('image/')); if (!f) return;
     e.preventDefault(); setImage(cardOf(st.hover), f);
@@ -463,7 +487,7 @@ export async function estruturaTool(box, p, tool) {
   }
 
   box.innerHTML = '<p class="muted">A carregar…</p>';
-  const obs = new MutationObserver(() => { if (!document.body.contains(box)) { st.dead = true; document.removeEventListener('paste', onPaste); obs.disconnect(); } });
+  const obs = new MutationObserver(() => { if (!document.body.contains(home)) { st.dead = true; fsHost?.remove(); document.removeEventListener('paste', onPaste); document.removeEventListener('keydown', onKey); document.body.classList.remove('es-fs-on'); obs.disconnect(); } });
   obs.observe(document.body, { childList: true, subtree: true });
   await load();
 }

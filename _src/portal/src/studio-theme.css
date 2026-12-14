@@ -753,3 +753,17 @@ input[type=date], input[type=time], input[type=datetime-local], input[type=month
 .pv-seg { margin-left: 10px; }
 .col-scn { flex: none; min-width: 26px; height: 26px; padding: 0 6px; border-radius: 8px; display: grid; place-items: center; background: var(--cream); color: var(--ink); font-weight: 800; font-size: 13px; }
 .k-note .note-role { padding: 10px 14px 0; font-size: 10.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; opacity: .6; }
+/* Brainstorm: campos escondidos até serem precisos, zoom e ecrã inteiro */
+.es-pill { height: 26px; border-radius: 999px; border: 1px dashed var(--line2); background: none; color: var(--muted); font: inherit; font-size: 12.5px; padding: 0 10px; cursor: pointer; }
+.es-pill:hover { color: var(--text); border-style: solid; }
+.es-zoom { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); padding: 2px; }
+.es-zoom button { height: 28px; min-width: 28px; border: 0; border-radius: 999px; background: none; color: var(--text); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; display: grid; place-items: center; padding: 0 6px; }
+.es-zoom button:hover { background: var(--panel2); }
+.es-zoom svg, .es-fsbtn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.es-fsbtn { display: inline-flex; align-items: center; gap: 6px; }
+.es-cols > * { zoom: var(--esz, 1); }
+.es-fshost { position: fixed; inset: 0; z-index: 99; background: var(--bg); display: flex; }
+.es-fshost > .es { flex: 1; min-width: 0; }
+.es.fs { position: relative; inset: auto; z-index: auto; background: var(--bg); padding: 14px 20px 0; gap: 12px; }
+.es.fs .es-cols { flex: 1; min-height: 0; overflow: auto; padding-bottom: 30px; }
+body.es-fs-on { overflow: hidden; }
