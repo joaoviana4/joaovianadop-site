@@ -289,6 +289,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     if (it.kind === 'palette') it.w = Math.max(it.w, 28 + (it.data?.colors || []).length * 70 + 40);
     el.style.cssText = `left:${it.x}px;top:${it.y}px;width:${it.w}px;height:${it.h}px;z-index:${it.z}`;
     el.innerHTML = `${inner(it)}<div class="rs" data-rs aria-hidden="true"></div>`;
+    if (it.kind === 'note') fitNotesSoon();
     if (it.kind === 'image') imageCrop(it, el);
     const bg = it.data?.bg;
     el.classList.toggle('dark-bg', !!bg && isDark(bg) && it.kind !== 'title');
@@ -671,8 +672,20 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   }
 
   // ---------- editar texto ----------
+  // notas: o cartão cresce com o texto (nunca corta nem precisa de barra de deslocamento)
+  function fitNote(it) {
+    if (!it || it.kind !== 'note') return;
+    const el = world.querySelector(`[data-id="${it.id}"]`); const txt = el?.querySelector('.note-txt'); if (!txt) return;
+    const need = Math.ceil(el.offsetHeight - txt.clientHeight + txt.scrollHeight);
+    if (need <= it.h + 1) return;
+    it.h = need; el.style.height = need + 'px'; save(it, ['h'], 500);
+    if (it.data?.col) layoutCol(items.get(it.data.col));
+  }
+  let fitQ = null;
+  function fitNotesSoon() { if (fitQ) return; fitQ = requestAnimationFrame(() => { fitQ = null; [...items.values()].forEach((x) => x.kind === 'note' && !(st.editing && st.editing.id === x.id) && fitNote(x)); }); }
   function startEdit(id, el) {
     if (!el) return;
+    el.oninput = () => fitNote(items.get(id));
     st.editing = { id, el, before: items.get(id) ? snap(items.get(id)) : null }; bar.hidden = true;
     const rich = el.dataset.field === 'text' && ['note', 'title'].includes(items.get(id)?.kind);
     if (rich) el.contentEditable = 'true';
