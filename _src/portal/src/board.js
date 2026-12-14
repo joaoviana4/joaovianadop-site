@@ -259,7 +259,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   function inner(it) {
     const d = it.data || {};
     switch (it.kind) {
-      case 'column': { const n = members(it.id).length; return `<div class="col-h">${d.scene ? `<span class="col-scn" title="Cena ${sceneNum(it)}">${sceneNum(it)}</span>` : ''}<span class="txt col-title" data-field="title">${esc(d.title || 'Coluna')}</span><span class="col-n">${n}</span></div>${n ? '' : '<div class="col-empty">Arrasta cartões para aqui</div>'}`; }
+      case 'column': { const n = members(it.id).length; return `<div class="col-h">${d.scene ? `<span class="col-scn" title="${d.scene.standby ? 'Cena em standby' : `Cena ${sceneNum(it)}`}">${sceneNum(it)}</span>` : ''}<span class="txt col-title" data-field="title">${esc(d.title || 'Coluna')}</span><span class="col-n">${n}</span></div>${n ? '' : '<div class="col-empty">Arrasta cartões para aqui</div>'}`; }
       case 'note': return `${d.role || d.shot ? `<div class="note-role">${esc(d.shot ? 'Plano' : NOTE_ROLES[d.role] || '')}</div>` : ''}<div class="txt note-txt" data-field="text" style="${fmtStyle('note', d.fmt)}">${d.html ? cleanHtml(d.html) : esc(d.text || '')}</div>`;
       case 'title': return `<div class="txt title-txt" data-field="text" style="${fmtStyle('title', d.fmt)}">${d.html ? cleanHtml(d.html) : esc(d.text || 'Título')}</div>`;
       // recorte: pegas a meio de cada lado da imagem (cropSliders, em cardEl)
@@ -335,7 +335,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   // cada cartão guarda a coluna em data.col e a ordem em data.ci
   const COL_HEAD = 50, COL_PAD = 10, COL_GAP = 10;
   // cenas do Brainstorm: colunas com data.scene, numeradas pela ordem (data.scene.order)
-  function sceneNum(col) { const l = [...items.values()].filter((c) => c.kind === 'column' && c.data?.scene).sort((a, b) => (a.data.scene.order ?? 0) - (b.data.scene.order ?? 0)); return l.indexOf(col) + 1; }
+  function sceneNum(col) { if (col.data?.scene?.standby) return '–'; const l = [...items.values()].filter((c) => c.kind === 'column' && c.data?.scene && !c.data.scene.standby).sort((a, b) => (a.data.scene.order ?? 0) - (b.data.scene.order ?? 0)); return l.indexOf(col) + 1; }
   function members(colId) { return [...items.values()].filter((i) => i.kind !== 'column' && i.data?.col === colId).sort((a, b) => (a.data.ci ?? 0) - (b.data.ci ?? 0)); }
   function layoutCol(col, persist = true) {
     if (!col || col.kind !== 'column') return;

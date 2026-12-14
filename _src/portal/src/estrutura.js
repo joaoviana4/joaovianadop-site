@@ -36,12 +36,18 @@ export async function estruturaTool(home, p, tool) {
   const scenes = () => st.items.filter((c) => c.kind === 'column' && c.data?.scene).sort((a, b) => (a.data.scene.order ?? 0) - (b.data.scene.order ?? 0));
   const members = (col) => st.items.filter((i) => i.kind !== 'column' && i.data?.col === col.id).sort((a, b) => (a.data.ci ?? 0) - (b.data.ci ?? 0));
   const roleOf = (col, r) => members(col).find((m) => m.kind === 'note' && m.data?.role === r);
-  const isShot = (m) => m.kind === 'image' || (m.kind === 'note' && m.data?.shot);
+  // plano = nota ou imagem marcada com data.shot (ou ligada a um plano do filme); as outras imagens são fotos soltas da cena
+  const isShot = (m) => (m.kind === 'image' || m.kind === 'note') && !!(m.data?.shot || m.data?.shot_ref);
   const cardsOf = (col) => members(col).filter((m) => !(m.kind === 'note' && m.data?.role));
-  const num = (col) => String(scenes().indexOf(col) + 1);
+  // cenas em standby: ficam no fim, sem número, e não entram no filme
+  const isSb = (c) => !!c.data.scene.standby;
+  const active = () => scenes().filter((c) => !isSb(c));
+  const standby = () => scenes().filter(isSb);
+  const ordered = () => [...active(), ...standby()];
+  const num = (col) => (isSb(col) ? '' : String(active().indexOf(col) + 1));
   const shotLabel = (col, m) => `${num(col)}.${cardsOf(col).filter(isShot).indexOf(m) + 1}`;
   const charName = (id) => st.chars.find((c) => c.id === id)?.name;
-  const moved = () => scenes().filter((c) => c.data.scene.orig && c.data.scene.orig !== num(c));
+  const moved = () => active().filter((c) => c.data.scene.orig && c.data.scene.orig !== num(c));
   const missingReal = () => st.real.filter((r) => !scenes().some((c) => c.data.scene.ref === r.id));
   const byId = (id) => st.items.find((i) => i.id === id);
 
@@ -82,7 +88,7 @@ export async function estruturaTool(home, p, tool) {
       const rows = [];
       if (s.desc) rows.push(inCol(col, -3, { kind: 'note', h: 110, data: { role: 'desc', text: s.desc } }));
       (s.cards || []).forEach((c, k) => rows.push(c.t === 'note' ? inCol(col, k, { kind: 'note', data: { text: c.text || '' } })
-        : c.img ? inCol(col, k, { kind: 'image', h: 160, data: { path: c.img, caption: c.text || '', ...(c.ref ? { shot_ref: c.ref } : {}) } })
+        : c.img ? inCol(col, k, { kind: 'image', h: 160, data: { path: c.img, shot: true, caption: c.text || '', ...(c.ref ? { shot_ref: c.ref } : {}) } })
           : inCol(col, k, { kind: 'note', data: { shot: true, text: c.text || '', ...(c.ref ? { shot_ref: c.ref } : {}) } })));
       if (rows.length) await insert(rows);
     }
@@ -129,7 +135,7 @@ export async function estruturaTool(home, p, tool) {
       const rows = [];
       if (r.note) rows.push(inCol(col, -3, { kind: 'note', h: 110, data: { role: 'desc', text: r.note } }));
       st.realShots.filter((s) => s.scene_id === r.id).forEach((s, k) => rows.push(s.image_path
-        ? inCol(col, k, { kind: 'image', h: 160, data: { path: s.image_path, shared: true, caption: s.description || s.framing || '', shot_ref: s.id } })
+        ? inCol(col, k, { kind: 'image', h: 160, data: { path: s.image_path, shared: true, shot: true, caption: s.description || s.framing || '', shot_ref: s.id } })
         : inCol(col, k, { kind: 'note', data: { shot: true, text: s.description || s.framing || '', shot_ref: s.id } })));
       if (rows.length) await insert(rows);
     }
@@ -145,6 +151,12 @@ export async function estruturaTool(home, p, tool) {
         <button type="button" class="es-img ${u ? 'has' : ''}" data-cimg aria-label="${u ? 'Ver a imagem' : 'Pôr uma imagem de referência'}">${u ? `<img src="${esc(u)}" alt="" loading="lazy" draggable="false">` : `<span>${ICON.image}<small>${canEdit ? 'Imagem de referência' : 'Sem imagem'}</small></span>`}</button>
         <div class="es-ct"><b class="es-lbl" ${grip}>Plano ${shotLabel(col, m)}</b><textarea data-ctext rows="2" placeholder="O que se vê neste plano" aria-label="Descrição do plano ${shotLabel(col, m)}" ${canEdit ? '' : 'readonly'}>${esc(txt)}</textarea></div>${del}</article>`;
     }
+    if (m.kind === 'image') {
+      const u = imgUrl(m);
+      return `<article class="es-card es-photo" data-card="${m.id}">${canEdit ? `<span class="es-grip" ${grip} aria-hidden="true"></span>` : ''}
+        <button type="button" class="es-pimg" data-cimg aria-label="Ver a foto">${u ? `<img src="${esc(u)}" alt="${esc(m.data.caption || '')}" loading="lazy" draggable="false">` : '<span class="muted small">A carregar…</span>'}</button>
+        <div class="es-ct"><textarea data-ctext rows="1" placeholder="Legenda" aria-label="Legenda da foto" ${canEdit ? '' : 'readonly'}>${esc(m.data.caption || '')}</textarea>${canEdit ? '<button type="button" class="link-btn small" data-toshot title="Esta foto passa a ser um plano desta cena">Passar a plano</button>' : ''}</div>${del}</article>`;
+    }
     if (m.kind === 'note') return `<article class="es-card es-note" data-card="${m.id}">${canEdit ? `<span class="es-grip" ${grip} aria-hidden="true"></span>` : ''}<textarea data-ctext rows="2" placeholder="Nota" aria-label="Nota" ${canEdit ? '' : 'readonly'}>${esc(plain(m.data))}</textarea>${del}</article>`;
     return `<article class="es-card es-other" data-card="${m.id}">${canEdit ? `<span class="es-grip" ${grip} aria-hidden="true"></span>` : ''}<span>${esc(KIND_NAME[m.kind] || 'Cartão')}${m.data?.title ? ` · ${esc(m.data.title)}` : ''}</span><a class="link-btn small" href="${base}/b/${st.bid}">Ver no board</a></article>`;
   };
@@ -158,16 +170,16 @@ export async function estruturaTool(home, p, tool) {
     const free = st.chars.filter((c) => !(sc.chars || []).includes(c.id));
     const cards = cardsOf(col); const nShots = cards.filter(isShot).length;
     const qs = st.tasks.filter((t) => t.entity_id === col.id); const open = qs.filter((t) => t.status !== 'done'), done = qs.filter((t) => t.status === 'done');
-    return `<section class="es-col" data-sc="${col.id}" style="--sc:${esc(color)}">
-      <header class="es-h"><span class="es-num" ${canEdit ? 'draggable="true" title="Arrasta para mudar a cena de lugar"' : ''}>${n}</span>
+    return `<section class="es-col ${isSb(col) ? 'is-sb' : ''}" data-sc="${col.id}" style="--sc:${esc(color)}">
+      <header class="es-h">${canEdit ? '<span class="es-hgrip" draggable="true" title="Arrasta para mudar a cena de lugar" aria-hidden="true"></span>' : ''}<span class="es-num ${n ? '' : 'sb'}" ${canEdit ? 'draggable="true" title="Arrasta para mudar a cena de lugar"' : ''}>${n || '—'}</span>
         <input class="es-title" data-stitle value="${esc(col.data.title || '')}" placeholder="Cena sem título" aria-label="Título da cena ${n}" ${canEdit ? '' : 'readonly'}>
         ${canEdit ? `<button type="button" class="es-more" data-smenu aria-label="Opções da cena ${n}">${ICON.dots}</button>` : ''}</header>
-      ${sc.orig && sc.orig !== n ? `<p class="es-was">No guião era a cena ${esc(sc.orig)}</p>` : !sc.ref && st.real.length ? '<p class="es-was new">Cena nova, ainda não está no guião</p>' : ''}
+      ${isSb(col) ? '<p class="es-was new">Em standby · sem número</p>' : sc.orig && sc.orig !== n ? `<p class="es-was">No guião era a cena ${esc(sc.orig)}</p>` : !sc.ref && st.real.length ? '<p class="es-was new">Cena nova, ainda não está no guião</p>' : ''}
       ${ROLES.map(([r, label]) => { const nt = roleOf(col, r); const v = plain(nt?.data); if (!v && !st.showRole[col.id + r]) return ''; return `<label class="es-role es-r-${r}"><span>${esc(label)}</span><textarea data-role="${r}" rows="${r === 'desc' ? 3 : 2}" placeholder="${r === 'desc' ? 'O que acontece nesta cena' : r === 'goal' ? 'O que esta cena tem de conseguir' : 'O que não pode falhar: hora, luz, autorizações…'}" ${canEdit ? '' : 'readonly'}>${esc(v)}</textarea></label>`; }).join('')}
       <div class="es-chars">${canEdit ? ROLES.filter(([r]) => !plain(roleOf(col, r)?.data) && !st.showRole[col.id + r]).map(([r, label]) => `<button type="button" class="es-pill" data-showrole="${r}">+ ${esc(r === 'desc' ? 'Descrição' : label)}</button>`).join('') : ''}${(sc.chars || []).map((id) => charName(id) ? `<span class="es-chip-c">${esc(charName(id))}${canEdit ? `<button type="button" data-crm="${id}" aria-label="Tirar ${esc(charName(id))} desta cena">${ICON.close}</button>` : ''}</span>` : '').join('')}
         ${canEdit && free.length ? `<select data-cadd aria-label="Juntar uma personagem a esta cena"><option value="">+ Personagens</option>${free.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select>` : ''}</div>
       <div class="es-cards" data-cards>${cards.map((m) => cardH(col, m)).join('')}</div>
-      ${canEdit ? `<div class="es-add"><button type="button" data-add="shot">${ICON.plus} Plano</button><button type="button" data-add="note">${ICON.plus} Nota</button></div>` : ''}
+      ${canEdit ? `<div class="es-add"><button type="button" data-add="shot">${ICON.plus} Plano</button><button type="button" data-add="note">${ICON.plus} Nota</button><button type="button" data-addphoto>${ICON.plus} Foto</button></div>` : ''}
       <div class="es-qs"><div class="es-qh"><b>Questões</b>${open.length ? `<span class="tp-count">${open.length}</span>` : ''}</div>
         <ul class="es-ql">${open.map(taskRow).join('')}</ul>
         ${canEdit ? `<form class="es-qadd" data-qadd><input name="t" placeholder="Nova questão" aria-label="Nova questão da cena ${n}" autocomplete="off">${depts.length ? `<select name="d" aria-label="Departamento"><option value="">Departamento</option>${depts.map((d) => `<option value="${esc(d.id)}">${esc(d.name)}</option>`).join('')}</select>` : ''}<button class="btn ghost sm" aria-label="Juntar a questão">${ICON.plus}</button></form>` : ''}
@@ -176,6 +188,7 @@ export async function estruturaTool(home, p, tool) {
     </section>`;
   };
 
+  const sq = (c) => { const n = num(c), o = c.data.scene.orig; return `<button type="button" role="listitem" class="es-sq ${isSb(c) ? 'sb' : o && o !== n ? 'moved' : ''}" data-sq="${c.id}" style="--sc:${esc(c.data.bg || '#8e8e93')}" ${canEdit ? 'draggable="true"' : ''} title="${esc(isSb(c) ? `Em standby: ${c.data.title || 'Cena sem título'}` : `${n}. ${c.data.title || 'Cena sem título'}${o && o !== n ? ` (era a ${o})` : ''}`)}"><b>${n || '—'}</b><span>${esc(c.data.title || '—')}</span></button>`; };
   function draw() {
     if (st.dead) return;
     const sc = scenes(), mv = moved(), miss = missingReal();
@@ -187,8 +200,9 @@ export async function estruturaTool(home, p, tool) {
         ${canEdit ? `<button type="button" class="es-tab add" data-esnewb>${ICON.plus}Board livre</button>` : ''}
       </nav>
       <div class="es-line">
-        <div class="es-map" role="list" aria-label="Ordem das cenas">${sc.map((c) => { const n = num(c), o = c.data.scene.orig; return `<button type="button" role="listitem" class="es-sq ${o && o !== n ? 'moved' : ''}" data-sq="${c.id}" style="--sc:${esc(c.data.bg || '#8e8e93')}" ${canEdit ? 'draggable="true"' : ''} title="${esc(`${n}. ${c.data.title || 'Cena sem título'}${o && o !== n ? ` (era a ${o})` : ''}`)}"><b>${n}</b><span>${esc(c.data.title || '—')}</span></button>`; }).join('')}
-          ${canEdit ? `<button type="button" class="es-sq add" data-addscene aria-label="Nova cena">${ICON.plus}</button>` : ''}</div>
+        <div class="es-map" role="list" aria-label="Ordem das cenas">${active().map(sq).join('')}
+          ${canEdit ? `<button type="button" class="es-sq add" data-addscene aria-label="Nova cena">${ICON.plus}</button>` : ''}
+          ${canEdit || standby().length ? `<div class="es-sb" data-sbzone title="Cenas em standby: sem número, ficam de fora do filme"><span class="es-sbl">Standby</span>${standby().map(sq).join('') || '<span class="es-sbe">Arrasta para aqui</span>'}</div>` : ''}</div>
         <div class="es-acts">
           <div class="es-zoom" role="group" aria-label="Zoom"><button type="button" data-zoom="-1" aria-label="Afastar">${ICON.minus}</button><button type="button" data-zoom="0" class="es-zpct" title="Voltar a 100%">${Math.round(st.zoom * 100)}%</button><button type="button" data-zoom="1" aria-label="Aproximar">${ICON.plus}</button></div>
           <button type="button" class="btn ghost sm es-fsbtn" data-fs aria-pressed="${st.fs}" title="${st.fs ? 'Sair do ecrã inteiro (Esc)' : 'Ver em ecrã inteiro'}">${ICON.fit}${st.fs ? 'Sair do ecrã inteiro' : 'Ecrã inteiro'}</button>
@@ -200,7 +214,7 @@ export async function estruturaTool(home, p, tool) {
           ${canEdit && sc.length ? '<button type="button" class="btn primary sm" data-apply>Aplicar ao filme</button>' : ''}
         </div>
       </div>
-      ${sc.length ? `<div class="es-cols">${sc.map(column).join('')}${canEdit ? `<button type="button" class="es-newcol" data-addscene>${ICON.plus}<span>Nova cena</span></button>` : ''}</div>`
+      ${sc.length ? `<div class="es-cols">${active().map(column).join('')}${canEdit ? `<button type="button" class="es-newcol" data-addscene>${ICON.plus}<span>Nova cena</span></button>` : ''}${canEdit || standby().length ? `<div class="es-sbcol" data-sbzone><b>Standby</b><span>Cenas sem número, fora do filme por agora.${canEdit ? ' Arrasta uma cena para aqui.' : ''}</span></div>${standby().map(column).join('')}` : ''}</div>`
         : `<div class="empty-box"><p>Ainda não há cenas.</p><p class="muted small">Cada cena é uma coluna: o que acontece, o objetivo, quem está, os planos com imagens de referência e as questões por resolver. No board vês as mesmas cenas e podes juntar tudo o que quiseres à volta.</p>${canEdit ? `<button type="button" class="btn primary" data-addscene>${ICON.plus} Primeira cena</button>` : ''}</div>`}
     </div>`;
     const cols = box.querySelector('.es-cols'); if (cols) { cols.scrollLeft = scroll; cols.scrollTop = st.scrollTop || 0; }
@@ -238,10 +252,20 @@ export async function estruturaTool(home, p, tool) {
     const cols = box.querySelector('.es-cols'); if (cols) cols.scrollLeft = cols.scrollWidth;
     box.querySelector(`[data-sc="${col.id}"] [data-stitle]`)?.focus();
   }
-  async function setOrder(list) { // nova ordem das cenas: grava só as que mudaram
-    const ch = [];
-    list.forEach((c, i) => { if (c.data.scene.order !== i) { c.data = { ...c.data, scene: { ...c.data.scene, order: i } }; ch.push(c); } });
-    draw(); await Promise.all(ch.map((c) => upd(c, ['data'])));
+  async function setOrder(list, sbChanged = null) { // nova ordem das cenas: grava só as que mudaram
+    const ch = new Set(sbChanged ? [sbChanged] : []);
+    list.forEach((c, i) => { if (c.data.scene.order !== i) { c.data = { ...c.data, scene: { ...c.data.scene, order: i } }; ch.add(c); } });
+    draw(); await Promise.all([...ch].map((c) => upd(c, ['data'])));
+  }
+  // pôr uma cena antes/depois de outra, ou no fim do standby (target = null)
+  function placeScene(dragId, targetId, after, toSb) {
+    const d = byId(dragId); if (!d) return;
+    const a = active().filter((c) => c !== d), s = standby().filter((c) => c !== d);
+    const list = toSb ? s : a;
+    const k = targetId ? list.findIndex((c) => c.id === targetId) : -1;
+    list.splice(k < 0 ? list.length : k + (after ? 1 : 0), 0, d);
+    const was = isSb(d); const scn = { ...d.data.scene }; if (toSb) scn.standby = true; else delete scn.standby; d.data = { ...d.data, scene: scn };
+    return setOrder([...a, ...s], was !== !!toSb ? d : null);
   }
 
   function bind() {
@@ -257,7 +281,7 @@ export async function estruturaTool(home, p, tool) {
     });
     box.querySelector('[data-import]')?.addEventListener('click', async (e) => { e.target.disabled = true; await importReal(missingReal()); await loadUrls(); draw(); });
     box.querySelector('[data-arrange]')?.addEventListener('click', async () => {
-      const sc = scenes(); const y = Math.min(...sc.map((c) => c.y)); const x0 = Math.min(...sc.map((c) => c.x));
+      const sc = ordered(); const y = Math.min(...sc.map((c) => c.y)); const x0 = Math.min(...sc.map((c) => c.x));
       const ch = [];
       sc.forEach((c, i) => { const nx = x0 + i * (COL_W + 40); if (c.x !== nx || c.y !== y) { const dx = nx - c.x, dy = y - c.y; c.x = nx; c.y = y; ch.push(c); members(c).forEach((m) => { m.x += dx; m.y += dy; ch.push(m); }); } });
       await Promise.all(ch.map((it) => upd(it, ['x', 'y'])));
@@ -310,10 +334,15 @@ export async function estruturaTool(home, p, tool) {
       const [m] = await insert([inCol(c, nextCi(c), { kind: 'note', h: shot ? 120 : 140, data: shot ? { shot: true, text: '' } : { text: '' } })]);
       if (!m) return; draw(); box.querySelector(`[data-card="${m.id}"] [data-ctext]`)?.focus();
     }));
+    box.querySelectorAll('[data-addphoto]').forEach((b) => b.addEventListener('click', () => {
+      const c = colOf(b); const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.multiple = true;
+      inp.addEventListener('change', async () => { for (const f of inp.files) await addPhoto(c, f); }); inp.click();
+    }));
+    box.querySelectorAll('[data-toshot]').forEach((b) => b.addEventListener('click', () => { const m = cardOf(b); if (!m) return; m.data = { ...m.data, shot: true }; upd(m, ['data']); draw(); }));
     box.querySelectorAll('[data-cdel]').forEach((b) => b.addEventListener('click', async () => {
       const c = colOf(b), m = cardOf(b); if (!m) return;
       const has = m.kind === 'image' || plain(m.data) || m.data?.caption;
-      if (has && !(await confirmBox(isShot(m) ? `Tirar o plano ${shotLabel(c, m)}? Sai também do board.` : 'Tirar esta nota? Sai também do board.', 'Tirar'))) return;
+      if (has && !(await confirmBox(isShot(m) ? `Tirar o plano ${shotLabel(c, m)}? Sai também do board.` : m.kind === 'image' ? 'Tirar esta foto? Sai também do board.' : 'Tirar esta nota? Sai também do board.', 'Tirar'))) return;
       const { error } = await sb.from('board_items').delete().eq('id', m.id); if (error) return toast(error.message);
       st.items = st.items.filter((x) => x !== m); draw();
     }));
@@ -325,6 +354,7 @@ export async function estruturaTool(home, p, tool) {
       b.addEventListener('mouseenter', () => (st.hover = b)); b.addEventListener('mouseleave', () => (st.hover = null));
     });
     bindDrag();
+    bindPhotoDrop();
   }
 
   // ---------- arrastar: cenas e cartões entre cenas ----------
@@ -333,7 +363,12 @@ export async function estruturaTool(home, p, tool) {
     const clear = () => box.querySelectorAll('.drop-before, .drop-after, .drop-on').forEach((x) => x.classList.remove('drop-before', 'drop-after', 'drop-on'));
     const startScene = (el, id) => el.addEventListener('dragstart', (e) => { drag = { kind: 'scene', id }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', 'cena'); const col = el.closest('.es-col'); if (col) try { e.dataTransfer.setDragImage(col, 30, 20); } catch { /* nada */ } (col || el).classList.add('dragging'); });
     box.querySelectorAll('[data-sq]').forEach((el) => startScene(el, el.dataset.sq));
-    box.querySelectorAll('.es-num[draggable]').forEach((el) => startScene(el, el.closest('[data-sc]').dataset.sc));
+    box.querySelectorAll('.es-num[draggable], .es-hgrip').forEach((el) => startScene(el, el.closest('[data-sc]').dataset.sc));
+    box.querySelectorAll('[data-sbzone]').forEach((z) => {
+      z.addEventListener('dragover', (e) => { if (drag?.kind !== 'scene' || e.target.closest('[data-sq], .es-col')) return; e.preventDefault(); clear(); z.classList.add('drop-on'); });
+      z.addEventListener('dragleave', (e) => { if (!z.contains(e.relatedTarget)) z.classList.remove('drop-on'); });
+      z.addEventListener('drop', (e) => { if (drag?.kind !== 'scene' || e.target.closest('[data-sq], .es-col')) return; e.preventDefault(); const id = drag.id; drag = null; placeScene(id, null, false, true); });
+    });
     box.querySelectorAll('[data-grip]').forEach((g) => g.addEventListener('dragstart', (e) => {
       const el = g.closest('[data-card]'); e.stopPropagation();
       drag = { kind: 'card', id: el.dataset.card }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', 'plano');
@@ -353,8 +388,7 @@ export async function estruturaTool(home, p, tool) {
         if (!drag) return; e.preventDefault(); const dg = drag; drag = null;
         if (dg.kind === 'scene' && dg.id !== id) {
           const r = el.getBoundingClientRect(); const after = e.clientX > r.left + r.width / 2;
-          const list = scenes(); const [s] = list.splice(list.findIndex((c) => c.id === dg.id), 1);
-          list.splice(list.findIndex((c) => c.id === id) + (after ? 1 : 0), 0, s); return setOrder(list);
+          return placeScene(dg.id, id, after, isSb(byId(id)));
         }
         if (dg.kind === 'card' && el.classList.contains('es-col')) {
           const m = byId(dg.id); const dest = byId(id); if (!m || !dest) return;
@@ -371,6 +405,28 @@ export async function estruturaTool(home, p, tool) {
     });
   }
 
+  // ---------- fotos da cena (não são planos) ----------
+  async function addPhoto(col, file) {
+    try {
+      toast('A enviar a foto…');
+      const up = await uploadImage(p.id, 'brainstorm', file);
+      Object.assign(st.urls, await signedUrls([up.path]));
+      await insert([inCol(col, nextCi(col), { kind: 'image', h: Math.round((COL_W - 20) * (up.h / up.w)) || 160, data: { path: up.path, w: up.w, h: up.h } })]);
+      draw();
+    } catch (e) { toast(e.message || String(e)); }
+  }
+  // fotos largadas numa coluna (fora de um plano) ficam como fotos da cena
+  function bindPhotoDrop() {
+    box.querySelectorAll('.es-col').forEach((colEl) => {
+      colEl.addEventListener('dragover', (e) => { if (!drag && [...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); colEl.classList.add('drop-on'); } });
+      colEl.addEventListener('dragleave', (e) => { if (!colEl.contains(e.relatedTarget)) colEl.classList.remove('drop-on'); });
+      colEl.addEventListener('drop', async (e) => {
+        if (drag) return; const files = [...(e.dataTransfer?.files || [])].filter((x) => x.type.startsWith('image/')); if (!files.length) return;
+        e.preventDefault(); colEl.classList.remove('drop-on'); const c = byId(colEl.dataset.sc); for (const f of files) await addPhoto(c, f);
+      });
+    });
+  }
+
   // ---------- imagens dos planos ----------
   function pickImage(m) {
     const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
@@ -382,7 +438,7 @@ export async function estruturaTool(home, p, tool) {
       toast('A enviar a imagem…');
       const up = await uploadImage(p.id, 'brainstorm', file);
       const text = m.kind === 'image' ? m.data.caption || '' : plain(m.data);
-      const d = { ...m.data, path: up.path, w: up.w, h: up.h, caption: text }; delete d.shot; delete d.text; delete d.html; delete d.thumb; delete d.shared;
+      const d = { ...m.data, path: up.path, w: up.w, h: up.h, caption: text, ...(isShot(m) ? { shot: true } : {}) }; delete d.text; delete d.html; delete d.thumb; delete d.shared;
       m.kind = 'image'; m.data = d; m.h = Math.round((COL_W - 20) * (up.h / up.w)) || 160;
       Object.assign(st.urls, await signedUrls([up.path])); draw(); await upd(m, ['kind', 'data', 'h']);
     } catch (e) { toast(e.message || String(e)); }
@@ -395,8 +451,9 @@ export async function estruturaTool(home, p, tool) {
   };
   document.addEventListener('paste', onPaste);
   function viewImage(col, m) {
-    const mm = modal(`<div class="es-view"><img src="${esc(st.urls[m.data.path] || imgUrl(m) || '')}" alt="Imagem de referência do plano ${shotLabel(col, m)}"></div>
-      <div class="row between wrap-gap"><span class="muted small">Plano ${shotLabel(col, m)}${m.data.caption ? ` · ${esc(m.data.caption.slice(0, 80))}` : ''}</span>
+    const what = isShot(m) ? `Plano ${shotLabel(col, m)}` : 'Foto';
+    const mm = modal(`<div class="es-view"><img src="${esc(st.urls[m.data.path] || imgUrl(m) || '')}" alt="${esc(what)}"></div>
+      <div class="row between wrap-gap"><span class="muted small">${esc(what)}${m.data.caption ? ` · ${esc(m.data.caption.slice(0, 80))}` : ''}</span>
       <div class="row">${canEdit ? '<button type="button" class="btn ghost" data-swap>Trocar</button>' : ''}<button type="button" class="btn primary" data-close>Fechar</button></div></div>`, { wide: true });
     if (!st.urls[m.data.path]) signedUrls([m.data.path]).then((u) => { Object.assign(st.urls, u); const i = mm.el.querySelector('.es-view img'); if (i && u[m.data.path]) i.src = u[m.data.path]; });
     mm.el.querySelector('[data-swap]')?.addEventListener('click', () => { mm.close(); pickImage(m); });
@@ -405,18 +462,19 @@ export async function estruturaTool(home, p, tool) {
   // ---------- opções da cena ----------
   const COLORS = ['', '#4f6ef7', '#f97316', '#34d399', '#ec4899', '#a78bfa', '#facc15', '#38bdf8', '#f43f5e'];
   function sceneMenu(col) {
-    const list = scenes(); const i = list.indexOf(col); const n = num(col);
-    const m = modal(`<h2>Cena ${n}${col.data.title ? ` · ${esc(col.data.title)}` : ''}</h2>
+    const list = isSb(col) ? standby() : active(); const i = list.indexOf(col); const n = num(col);
+    const m = modal(`<h2>${n ? `Cena ${n}` : 'Cena em standby'}${col.data.title ? ` · ${esc(col.data.title)}` : ''}</h2>
       <div class="field"><label>Cor</label><div class="es-colors">${COLORS.map((c) => `<button type="button" class="es-color ${(col.data.bg || '') === c ? 'on' : ''}" data-col="${c}" style="--sc:${c || '#8e8e93'}" aria-label="${c ? `Cor ${c}` : 'Sem cor'}"></button>`).join('')}</div></div>
-      <div class="row wrap-gap">${i > 0 ? '<button type="button" class="btn ghost" data-left>← Passar para antes</button>' : ''}${i < list.length - 1 ? '<button type="button" class="btn ghost" data-right>Passar para depois →</button>' : ''}<a class="btn ghost" href="${base}/b/${st.bid}">${ICON.board} Ver no board</a></div>
+      <div class="row wrap-gap">${i > 0 ? '<button type="button" class="btn ghost" data-left>← Passar para antes</button>' : ''}${i < list.length - 1 ? '<button type="button" class="btn ghost" data-right>Passar para depois →</button>' : ''}<button type="button" class="btn ghost" data-sbt>${isSb(col) ? 'Voltar a pôr no filme' : 'Pôr em standby'}</button><a class="btn ghost" href="${base}/b/${st.bid}">${ICON.board} Ver no board</a></div>
       <p class="muted small">${col.data.scene.ref ? 'Tirar a cena daqui não a apaga do guião: só sai deste brainstorm.' : 'Esta cena só existe neste brainstorm.'}</p>
       <div class="row between"><button type="button" class="btn ghost danger-text" data-del>${ICON.trash} Tirar a cena</button><button type="button" class="btn primary" data-close>Feito</button></div>`);
     m.el.querySelectorAll('[data-col]').forEach((b) => b.addEventListener('click', () => { const d = { ...col.data }; if (b.dataset.col) d.bg = b.dataset.col; else delete d.bg; col.data = d; upd(col, ['data']); m.close(); draw(); }));
-    m.el.querySelector('[data-left]')?.addEventListener('click', () => { list.splice(i, 1); list.splice(i - 1, 0, col); m.close(); setOrder(list); });
-    m.el.querySelector('[data-right]')?.addEventListener('click', () => { list.splice(i, 1); list.splice(i + 1, 0, col); m.close(); setOrder(list); });
+    m.el.querySelector('[data-left]')?.addEventListener('click', () => { m.close(); placeScene(col.id, list[i - 1].id, false, isSb(col)); });
+    m.el.querySelector('[data-right]')?.addEventListener('click', () => { m.close(); placeScene(col.id, list[i + 1].id, true, isSb(col)); });
+    m.el.querySelector('[data-sbt]').addEventListener('click', () => { m.close(); placeScene(col.id, null, false, !isSb(col)); });
     m.el.querySelector('[data-del]').addEventListener('click', async () => {
       m.close(); const mem = members(col);
-      if (!(await confirmBox(`Tirar a cena ${n}${mem.length ? ` e os ${mem.length} cartões que tem dentro` : ''}? Sai também do board.`, 'Tirar'))) return;
+      if (!(await confirmBox(`Tirar a cena${n ? ` ${n}` : ''}${mem.length ? ` e os ${mem.length} cartões que tem dentro` : ''}? Sai também do board.`, 'Tirar'))) return;
       const ids = [col.id, ...mem.map((x) => x.id)];
       const { error } = await sb.from('board_items').delete().in('id', ids); if (error) return toast(error.message);
       st.items = st.items.filter((x) => !ids.includes(x.id)); draw();
@@ -442,7 +500,7 @@ export async function estruturaTool(home, p, tool) {
 
   // ---------- aplicar ao filme ----------
   function applyModal() {
-    const sc = scenes(); const mv = moved().length, news = sc.filter((c) => !c.data.scene.ref).length;
+    const sc = active(); const mv = moved().length, news = sc.filter((c) => !c.data.scene.ref).length; const nsb = standby().length;
     const newShots = sc.reduce((n, c) => n + cardsOf(c).filter((m) => isShot(m) && !m.data.shot_ref).length, 0);
     const gone = missingReal().length;
     const m = modal(`<h2>Aplicar ao filme?</h2>
@@ -454,6 +512,7 @@ export async function estruturaTool(home, p, tool) {
         <li>Os títulos, as descrições e as personagens de cada cena também passam para lá</li>
       </ul>
       ${gone ? `<p class="muted small">${gone} ${gone === 1 ? 'cena do guião não está' : 'cenas do guião não estão'} neste brainstorm: ${gone === 1 ? 'fica' : 'ficam'} como ${gone === 1 ? 'está' : 'estão'}, no fim.</p>` : ''}
+      ${nsb ? `<p class="muted small">${nsb} ${nsb === 1 ? 'cena em standby fica' : 'cenas em standby ficam'} de fora.</p>` : ''}
       <label class="check"><input type="checkbox" data-renum checked> Renumerar as cenas pela ordem nova (1, 2, 3…)</label>
       <div class="row end"><button type="button" class="btn ghost" data-close>Cancelar</button><button type="button" class="btn primary" data-go>Aplicar</button></div>`);
     m.el.querySelector('[data-go]').addEventListener('click', async (e) => {
@@ -464,7 +523,7 @@ export async function estruturaTool(home, p, tool) {
   }
   async function apply(renum) {
     try {
-      const list = scenes();
+      const list = active();
       for (let i = 0; i < list.length; i++) {
         const col = list[i]; const sc = col.data.scene; const r = sc.ref && st.real.find((x) => x.id === sc.ref);
         const number = renum || !r ? String(i + 1) : r.number;
@@ -484,7 +543,7 @@ export async function estruturaTool(home, p, tool) {
           }
         }
       }
-      const rest = missingReal();
+      const rest = st.real.filter((x) => !list.some((c) => c.data.scene.ref === x.id)); // as do guião que não estão no filme deste brainstorm vão para o fim
       for (let j = 0; j < rest.length; j++) { const { error } = await sb.from('scenes').update({ position: list.length + j }).eq('id', rest[j].id); if (error) throw error; }
       return true;
     } catch (e) { toast('Não foi possível aplicar tudo: ' + (e.message || e)); return false; }
