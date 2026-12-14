@@ -205,12 +205,15 @@ export async function estruturaTool(home, p, tool) {
     </div>`;
     const cols = box.querySelector('.es-cols'); if (cols) { cols.scrollLeft = scroll; cols.scrollTop = st.scrollTop || 0; }
     document.body.classList.toggle('es-fs-on', st.fs);
+    box.querySelectorAll('.es textarea').forEach((t) => { grow(t); t.addEventListener('input', () => grow(t)); });
     bind();
   }
 
   const colOf = (el) => byId(el.closest('[data-sc]')?.dataset.sc);
   const cardOf = (el) => byId(el.closest('[data-card]')?.dataset.card);
 
+  // as caixas de texto crescem com o texto (sem barra de deslocamento)
+  function grow(t) { if (!t.isConnected) return; t.style.height = 'auto'; t.style.height = `${t.scrollHeight + 2}px`; }
   function setZoom(z) {
     st.zoom = Math.round(Math.min(1.5, Math.max(0.3, z)) * 100) / 100; try { localStorage.setItem(ZKEY, String(st.zoom)); } catch { /* nada */ }
     const es = box.querySelector('.es'); if (es) es.style.setProperty('--esz', st.zoom);

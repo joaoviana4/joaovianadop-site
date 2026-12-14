@@ -767,3 +767,6 @@ input[type=date], input[type=time], input[type=datetime-local], input[type=month
 .es.fs { position: relative; inset: auto; z-index: auto; background: var(--bg); padding: 14px 20px 0; gap: 12px; }
 .es.fs .es-cols { flex: 1; min-height: 0; overflow: auto; padding-bottom: 30px; }
 body.es-fs-on { overflow: hidden; }
+/* Brainstorm: caixas de texto que crescem com o texto */
+.es textarea { overflow: hidden; resize: none; field-sizing: content; }
+.es-chars select { height: 26px !important; min-height: 0; padding-top: 0; padding-bottom: 0; line-height: 24px; width: auto; }
