@@ -45,6 +45,9 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   const st = { view: { x: 0, y: 0, k: 1 }, sel: null, editing: null, drag: null, pointers: new Map(), pinch: null, dead: false };
   let fmtReady = false;
   const viewKey = `bygrain-view-${boardId}`;
+  // a posição e o zoom de cada board ficam guardados neste aparelho: ao voltar, o board está como o deixaste
+  const savedView = (() => { try { const v = JSON.parse(localStorage.getItem(viewKey) || 'null'); return v && [v.x, v.y, v.k].every(Number.isFinite) ? v : null; } catch { return null; } })();
+  if (savedView) st.view = { ...savedView };
 
   root.innerHTML = `<div class="stage" tabindex="0" aria-label="Board"><div class="world"></div><div class="drop-hint" hidden>Larga as imagens para as juntar ao board</div><div class="color-bar" hidden role="toolbar" aria-label="Cor do cartão"></div></div>`;
   const stage = root.querySelector('.stage');
@@ -162,6 +165,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     placeBar && placeBar();
     clearTimeout(applyView.s); applyView.s = setTimeout(sharpen, 180);
     clearTimeout(applyView.t);
+    if (!st.viewReady) return; // antes de o board carregar não se grava nada (não apaga a posição guardada)
     applyView.t = setTimeout(() => { try { localStorage.setItem(viewKey, JSON.stringify(st.view)); } catch { /* sem armazenamento */ } }, 300);
   }
   const toWorld = (cx, cy) => { const r = stage.getBoundingClientRect(); return { x: (cx - r.left - st.view.x) / st.view.k, y: (cy - r.top - st.view.y) / st.view.k }; };
@@ -1203,8 +1207,8 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     relayoutAllCols();
     pdfPending();
     setTimeout(() => backfillThumbs(), 2500);
-    let saved = null; try { saved = JSON.parse(localStorage.getItem(viewKey) || 'null'); } catch { /* nada */ }
-    if (saved && Number.isFinite(saved.k)) { st.view = saved; applyView(); } else fit();
+    st.viewReady = true;
+    if (savedView) { st.view = { ...savedView }; applyView(); } else fit();
   })();
   applyView();
   if (!embedded) stage.focus({ preventScroll: true });
