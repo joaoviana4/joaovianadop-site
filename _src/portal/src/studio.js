@@ -1196,7 +1196,7 @@ async function renderToolBody(box, p, tool) {
   if (tool.kind === 'estrutura') {
     // Brainstorm deixado em ecrã inteiro: a camada aparece já, antes de o código e os dados chegarem
     try { if (localStorage.getItem(`es-fs:${tool.id}`) === '1' && !document.querySelector('.es-fshost')) document.body.insertAdjacentHTML('beforeend', '<div class="es-fshost"><div class="es fs"><p class="muted">A carregar…</p></div></div>'); } catch { /* nada */ }
-    (await import('./estrutura.js')).estruturaTool(box, p, tool);
+    (await import('./estrutura.js')).estruturaTool(box, p, tool, { nav: { html: () => `${projectNav(p, tool.id)}<hr><a class="side-a" href="#/">${ICON.back}<span>Voltar ao início</span></a>`, bind: (el) => bindProjectNav(el, p) } });
   }
   if (tool.kind === 'lightmap') {
     const { data: chars } = await sb.from('characters').select('name, actor').eq('project_id', p.id).order('position');

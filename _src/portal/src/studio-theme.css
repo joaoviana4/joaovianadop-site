@@ -800,3 +800,6 @@ button.es-num:hover { filter: brightness(1.12); }
 .es-pop button { width: 100%; text-align: left; border: 0; background: none; color: var(--text); font: inherit; font-size: 14px; font-weight: 600; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
 .es-pop button:hover, .es-pop button:focus-visible { background: var(--panel2); outline: none; }
 .es-pop p { margin: 0 10px 6px; font-size: 12px; color: var(--muted); }
+.es-fshost .es-edge { position: fixed; top: 0; left: 0; bottom: 0; width: 14px; z-index: 120; }
+.es-fshost .es-side { position: fixed; top: 12px; bottom: 12px; z-index: 121; }
+.es-pages { padding: 0 10px; }

@@ -23,7 +23,7 @@ const plain = (d) => {
   return d.text || '';
 };
 
-export async function estruturaTool(home, p, tool) {
+export async function estruturaTool(home, p, tool, opts = {}) {
   // em ecrã inteiro a ferramenta passa para uma camada por cima da página (fora do canvas da página)
   let box = home; let fsHost = null;
   const canEdit = p.canEdit !== false;
@@ -196,7 +196,7 @@ export async function estruturaTool(home, p, tool) {
     const scroll = box.querySelector('.es-cols')?.scrollLeft || 0; st.scrollTop = box.querySelector('.es-cols')?.scrollTop || 0;
     box.innerHTML = `<div class="es ${st.fs ? 'fs' : ''}" style="--esz:${st.zoom}">
       <nav class="es-tabs" aria-label="Boards deste brainstorm">
-        <span class="es-tab on" aria-current="page">${ICON.columns}Cenas</span>
+        ${st.fs && opts.nav ? `<button type="button" class="es-tab es-pages" data-sideopen title="Páginas do projeto (ou encosta o rato à esquerda)" aria-label="Abrir as páginas do projeto">${ICON.list}</button>` : ''}<span class="es-tab on" aria-current="page">${ICON.columns}Cenas</span>
         ${st.kids.map((k) => `<a class="es-tab" href="${base}/b/${k.id}">${ICON.board}${esc(k.title)}</a>`).join('')}
         ${canEdit ? `<button type="button" class="es-tab add" data-esnewb>${ICON.plus}Board livre</button>` : ''}
       </nav>
@@ -218,6 +218,7 @@ export async function estruturaTool(home, p, tool) {
       ${sc.length ? `<div class="es-cols">${active().map(column).join('')}${canEdit ? `<button type="button" class="es-newcol" data-addscene>${ICON.plus}<span>Nova cena</span></button>` : ''}${standby().map(column).join('')}</div>`
         : `<div class="empty-box"><p>Ainda não há cenas.</p><p class="muted small">Cada cena é uma coluna: o que acontece, o objetivo, quem está, os planos com imagens de referência e as questões por resolver. No board vês as mesmas cenas e podes juntar tudo o que quiseres à volta.</p>${canEdit ? `<button type="button" class="btn primary" data-addscene>${ICON.plus} Primeira cena</button>` : ''}</div>`}
     </div>`;
+    if (st.fs && opts.nav) sideNav();
     const cols = box.querySelector('.es-cols'); if (cols) { cols.scrollLeft = scroll; cols.scrollTop = st.scrollTop || 0; }
     document.body.classList.toggle('es-fs-on', st.fs);
     box.querySelectorAll('.es textarea').forEach((t) => { grow(t); t.addEventListener('input', () => grow(t)); });
@@ -460,6 +461,22 @@ export async function estruturaTool(home, p, tool) {
     if (!st.urls[m.data.path]) signedUrls([m.data.path]).then((u) => { Object.assign(st.urls, u); const i = mm.el.querySelector('.es-view img'); if (i && u[m.data.path]) i.src = u[m.data.path]; });
     mm.el.querySelector('[data-swap]')?.addEventListener('click', () => { mm.close(); pickImage(m); });
   }
+
+  // ---------- ecrã inteiro: as páginas do projeto aparecem ao encostar o rato à esquerda, como no board ----------
+  function sideNav() {
+    box.insertAdjacentHTML('beforeend', `<div class="pv-edge es-edge" data-edge aria-hidden="true"></div><nav class="pv-side es-side" data-sidebar aria-label="Páginas do projeto">${opts.nav.html()}</nav>`);
+    const side = box.querySelector('[data-sidebar]'); opts.nav.bind?.(side);
+    let hideT;
+    const show = () => { clearTimeout(hideT); side.classList.add('open'); };
+    const hide = () => { hideT = setTimeout(() => side.classList.remove('open'), 250); };
+    box.querySelector('[data-edge]').addEventListener('mouseenter', show);
+    side.addEventListener('mouseenter', show); side.addEventListener('mouseleave', hide);
+    box.querySelector('[data-sideopen]')?.addEventListener('click', show);
+    side.addEventListener('click', (e) => { if (e.target.closest('a[href]')) setTimeout(() => setFsOffOnLeave(), 0); });
+  }
+  // sair da página pelo menu: a camada de ecrã inteiro sai com ela (a escolha fica guardada para a volta)
+  function setFsOffOnLeave() { if (!document.body.contains(home)) { fsHost?.remove(); document.body.classList.remove('es-fs-on'); } }
+  document.addEventListener('pointerdown', (e) => { const side = box.querySelector?.('[data-sidebar]'); if (side?.classList.contains('open') && !e.target.closest('[data-sidebar], [data-sideopen], [data-edge], #modal')) side.classList.remove('open'); }, true);
 
   // ---------- clicar no número: pôr em standby ou voltar ao filme ----------
   function numPop(btn, col) {
