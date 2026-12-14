@@ -44,6 +44,13 @@ export async function estruturaTool(home, p, tool, opts = {}) {
   const active = () => scenes().filter((c) => !isSb(c));
   const standby = () => scenes().filter(isSb);
   const ordered = () => [...active(), ...standby()];
+  // secções (Introdução, Ato I…): guardadas na ferramenta, por ordem; cada cena diz a sua em data.scene.section.
+  // A ordem das cenas segue sempre as secções, por isso a numeração (e o board) bate certo sem saber das secções.
+  const secs = () => (Array.isArray(tool.data?.sections) ? tool.data.sections : []);
+  const secOf = (c) => { const id = c.data.scene.section; return id && secs().some((x) => x.id === id) ? id : null; };
+  const group = (arr) => [...arr.filter((c) => !secOf(c)), ...secs().flatMap((x) => arr.filter((c) => secOf(c) === x.id))];
+  const saveTool = saveLater(() => sb.from('boards').update({ data: tool.data }).eq('id', tool.id).then(({ error }) => error && toast('Não foi possível guardar: ' + error.message)), 500);
+  const setSecs = (list) => { tool.data = { ...(tool.data || {}), sections: list }; saveTool(); };
   const num = (col) => (isSb(col) ? '' : String(active().indexOf(col) + 1));
   const shotLabel = (col, m) => `${num(col)}.${cardsOf(col).filter(isShot).indexOf(m) + 1}`;
   const charName = (id) => st.chars.find((c) => c.id === id)?.name;
@@ -201,7 +208,7 @@ export async function estruturaTool(home, p, tool, opts = {}) {
         ${canEdit ? `<button type="button" class="es-tab add" data-esnewb>${ICON.plus}Board livre</button>` : ''}
       </nav>
       <div class="es-line">
-        <div class="es-map" role="list" aria-label="Ordem das cenas">${active().map(sq).join('')}
+        <div class="es-map" role="list" aria-label="Ordem das cenas">${active().filter((c) => !secOf(c)).map(sq).join('')}${secs().map((x) => `<div class="es-sgrp" data-secdrop="${x.id}"><span class="es-sgl" data-seclbl="${x.id}">${esc(x.title || 'Secção')}</span>${active().filter((c) => secOf(c) === x.id).map(sq).join('') || '<span class="es-sbe">vazia</span>'}</div>`).join('')}
           ${canEdit ? `<button type="button" class="es-sq add" data-addscene aria-label="Nova cena">${ICON.plus}</button>` : ''}
           ${standby().length ? `<div class="es-sb" data-sbzone title="Cenas em standby: sem número, ficam de fora do filme"><span class="es-sbl">Standby</span>${standby().map(sq).join('')}</div>` : ''}</div>
         <div class="es-acts">
@@ -211,11 +218,12 @@ export async function estruturaTool(home, p, tool, opts = {}) {
           ${mv.length ? `<span class="es-mv">${mv.length} ${mv.length === 1 ? 'cena mudou' : 'cenas mudaram'} de lugar</span>` : ''}
           ${canEdit && mv.length ? '<button type="button" class="btn ghost sm" data-reset>Repor a ordem do guião</button>' : ''}
           ${canEdit && miss.length ? `<button type="button" class="btn ghost sm" data-import>Trazer ${miss.length} ${miss.length === 1 ? 'cena' : 'cenas'} do guião</button>` : ''}
+          ${canEdit ? `<button type="button" class="btn ghost sm" data-addsec title="Uma secção junta cenas: Introdução, Ato I, Ato II…">${ICON.plus} Secção</button>` : ''}
           ${canEdit && sc.length ? '<button type="button" class="btn ghost sm" data-arrange title="Põe as colunas das cenas lado a lado, pela ordem, no board">Arrumar o board pela ordem</button>' : ''}
           ${canEdit && sc.length ? '<button type="button" class="btn primary sm" data-apply>Aplicar ao filme</button>' : ''}
         </div>
       </div>
-      ${sc.length ? `<div class="es-cols">${active().map(column).join('')}${canEdit ? `<button type="button" class="es-newcol" data-addscene>${ICON.plus}<span>Nova cena</span></button>` : ''}${standby().map(column).join('')}</div>`
+      ${sc.length || secs().length ? `<div class="es-cols">${active().filter((c) => !secOf(c)).map(column).join('')}${secs().map((x) => `<div class="es-sec" data-secdrop="${x.id}"><input class="es-secname" data-secname="${x.id}" value="${esc(x.title || '')}" placeholder="Secção" aria-label="Nome da secção" ${canEdit ? '' : 'readonly'}>${canEdit ? `<button type="button" class="es-more" data-secmenu="${x.id}" aria-label="Opções da secção ${esc(x.title)}">${ICON.dots}</button>` : ''}<span class="es-secn">${active().filter((c) => secOf(c) === x.id).length} cenas</span>${canEdit ? `<button type="button" class="es-secadd" data-secaddscene="${x.id}">${ICON.plus} Cena</button>` : ''}</div>${active().filter((c) => secOf(c) === x.id).map(column).join('')}`).join('')}${canEdit ? `<button type="button" class="es-newcol" data-addscene>${ICON.plus}<span>Nova cena</span></button>` : ''}${standby().map(column).join('')}</div>`
         : `<div class="empty-box"><p>Ainda não há cenas.</p><p class="muted small">Cada cena é uma coluna: o que acontece, o objetivo, quem está, os planos com imagens de referência e as questões por resolver. No board vês as mesmas cenas e podes juntar tudo o que quiseres à volta.</p>${canEdit ? `<button type="button" class="btn primary" data-addscene>${ICON.plus} Primeira cena</button>` : ''}</div>`}
     </div>`;
     if (st.fs && opts.nav) sideNav();
@@ -265,14 +273,15 @@ export async function estruturaTool(home, p, tool, opts = {}) {
   const onKey = (e) => { if (e.key === 'Escape' && st.fs && !document.querySelector('#modal.open')) setFs(false); };
   document.addEventListener('keydown', onKey);
 
-  async function addScene() {
-    const sc = scenes();
+  // cena nova: no fim da secção indicada (ou da última secção, se houver)
+  async function addScene(e, secId) {
+    const sc = scenes(); const sec = secId !== undefined ? secId : secs().at(-1)?.id || null;
     const x = sc.length ? Math.max(...sc.map((c) => c.x + c.w)) + 40 : 40, y = sc.length ? Math.min(...sc.map((c) => c.y)) : 40;
-    const [col] = await insert([{ kind: 'column', x, y, w: COL_W, h: 150, z: 1, data: { title: '', scene: { order: sc.length ? (sc.at(-1).data.scene.order ?? 0) + 1 : 0, chars: [] } } }]);
+    const [col] = await insert([{ kind: 'column', x, y, w: COL_W, h: 150, z: 1, data: { title: '', scene: { order: sc.length ? Math.max(...sc.map((c) => c.data.scene.order ?? 0)) + 1 : 0, chars: [], ...(sec ? { section: sec } : {}) } } }]);
     if (!col) return;
-    draw();
-    const cols = box.querySelector('.es-cols'); if (cols) cols.scrollLeft = cols.scrollWidth;
-    box.querySelector(`[data-sc="${col.id}"] [data-stitle]`)?.focus();
+    await regroup();
+    const el = box.querySelector(`[data-sc="${col.id}"]`); el?.scrollIntoView({ block: 'nearest', inline: 'center' });
+    el?.querySelector('[data-stitle]')?.focus();
   }
   async function setOrder(list, sbChanged = null) { // nova ordem das cenas: grava só as que mudaram
     const ch = new Set(sbChanged ? [sbChanged] : []);
@@ -280,18 +289,52 @@ export async function estruturaTool(home, p, tool, opts = {}) {
     draw(); await Promise.all([...ch].map((c) => upd(c, ['data'])));
   }
   // pôr uma cena antes/depois de outra, ou no fim do standby (target = null)
-  function placeScene(dragId, targetId, after, toSb) {
+  // toSec: secção de destino (null = sem secção; undefined = a da cena de destino, ou a que já tinha)
+  function placeScene(dragId, targetId, after, toSb, toSec) {
     const d = byId(dragId); if (!d) return;
     const a = active().filter((c) => c !== d), s = standby().filter((c) => c !== d);
+    const scn = { ...d.data.scene }; if (toSb) scn.standby = true; else delete scn.standby;
+    if (!toSb) { const sec = toSec !== undefined ? toSec : targetId ? secOf(byId(targetId)) : secOf(d); if (sec) scn.section = sec; else delete scn.section; }
+    d.data = { ...d.data, scene: scn };
     const list = toSb ? s : a;
     const k = targetId ? list.findIndex((c) => c.id === targetId) : -1;
     list.splice(k < 0 ? list.length : k + (after ? 1 : 0), 0, d);
-    const was = isSb(d); const scn = { ...d.data.scene }; if (toSb) scn.standby = true; else delete scn.standby; d.data = { ...d.data, scene: scn };
-    return setOrder([...a, ...s], was !== !!toSb ? d : null);
+    return setOrder([...group(a), ...s], d);
+  }
+  const regroup = () => setOrder([...group(active()), ...standby()]);
+  function addSection() {
+    const n = secs().length + 1;
+    const sec = { id: crypto.randomUUID ? crypto.randomUUID() : 's' + Date.now(), title: n === 1 ? 'Introdução' : `Ato ${['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'][n - 2] || n - 1}` };
+    setSecs([...secs(), sec]); draw();
+    const inp = box.querySelector(`[data-secname="${sec.id}"]`); if (inp) { inp.scrollIntoView({ block: 'nearest', inline: 'center' }); inp.focus(); inp.select(); }
+  }
+  function secMenu(btn, id) {
+    document.querySelector('.es-pop')?.remove();
+    const list = secs(); const i = list.findIndex((x) => x.id === id); const sec = list[i]; if (!sec) return;
+    const n = active().filter((c) => secOf(c) === id).length;
+    const pop = document.createElement('div'); pop.className = 'es-pop'; pop.setAttribute('role', 'menu');
+    pop.innerHTML = `<label class="es-popf"><span>Nome da secção</span><input data-pn value="${esc(sec.title)}"></label>
+      ${i > 0 ? '<button type="button" role="menuitem" data-mv="-1">← Passar para antes</button>' : ''}${i < list.length - 1 ? '<button type="button" role="menuitem" data-mv="1">Passar para depois →</button>' : ''}
+      <button type="button" role="menuitem" class="danger-text" data-rm>Tirar a secção</button><p>${n ? `As ${n === 1 ? 'cena fica' : `${n} cenas ficam`} sem secção, no mesmo sítio.` : 'Está vazia.'}</p>`;
+    document.body.appendChild(pop);
+    const r = btn.getBoundingClientRect(); pop.style.left = `${Math.min(r.left, innerWidth - pop.offsetWidth - 10)}px`; pop.style.top = `${Math.min(r.bottom + 6, innerHeight - pop.offsetHeight - 10)}px`;
+    const close = () => { pop.remove(); document.removeEventListener('pointerdown', out, true); document.removeEventListener('keydown', esc_); };
+    const out = (e) => { if (!pop.contains(e.target)) close(); };
+    const esc_ = (e) => { if (e.key === 'Escape' || (e.key === 'Enter' && e.target.matches?.('[data-pn]'))) { e.stopPropagation(); close(); } };
+    document.addEventListener('pointerdown', out, true); document.addEventListener('keydown', esc_);
+    const inp = pop.querySelector('[data-pn]'); inp.focus(); inp.select();
+    inp.addEventListener('input', () => { sec.title = inp.value; setSecs([...list]); box.querySelectorAll(`[data-secname="${id}"]`).forEach((x) => { if (x !== inp) x.value = inp.value; }); box.querySelectorAll(`[data-seclbl="${id}"]`).forEach((x) => (x.textContent = inp.value || 'Secção')); });
+    pop.querySelectorAll('[data-mv]').forEach((b) => b.addEventListener('click', () => { const l = [...list]; const [x] = l.splice(i, 1); l.splice(i + +b.dataset.mv, 0, x); setSecs(l); close(); regroup(); }));
+    pop.querySelector('[data-rm]').addEventListener('click', async () => {
+      close(); const mem = active().filter((c) => secOf(c) === id);
+      setSecs(list.filter((x) => x.id !== id));
+      mem.forEach((c) => { const scn = { ...c.data.scene }; delete scn.section; c.data = { ...c.data, scene: scn }; });
+      draw(); await Promise.all(mem.map((c) => upd(c, ['data'])));
+    });
   }
 
   function bind() {
-    box.querySelectorAll('[data-addscene]').forEach((b) => b.addEventListener('click', addScene));
+    box.querySelectorAll('[data-addscene]').forEach((b) => b.addEventListener('click', () => addScene()));
     box.querySelector('[data-fs]')?.addEventListener('click', () => setFs(!st.fs));
     box.querySelectorAll('[data-zoom]').forEach((b) => b.addEventListener('click', () => setZoom(+b.dataset.zoom ? st.zoom + 0.1 * +b.dataset.zoom : 1)));
     box.querySelector('.es-cols')?.addEventListener('wheel', (e) => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); setZoom(st.zoom * (e.deltaY < 0 ? 1.08 : 1 / 1.08)); }, { passive: false });
@@ -369,6 +412,10 @@ export async function estruturaTool(home, p, tool, opts = {}) {
       st.items = st.items.filter((x) => x !== m); draw();
     }));
     box.querySelectorAll('[data-smenu]').forEach((b) => b.addEventListener('click', () => sceneMenu(colOf(b))));
+    box.querySelector('[data-addsec]')?.addEventListener('click', addSection);
+    box.querySelectorAll('[data-secaddscene]').forEach((b) => b.addEventListener('click', () => addScene(null, b.dataset.secaddscene)));
+    box.querySelectorAll('[data-secmenu]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); secMenu(b, b.dataset.secmenu); }));
+    box.querySelectorAll('[data-secname]').forEach((inp) => inp.addEventListener('input', () => { const x = secs().find((y) => y.id === inp.dataset.secname); if (!x) return; x.title = inp.value; setSecs([...secs()]); box.querySelectorAll(`[data-seclbl="${x.id}"]`).forEach((l) => (l.textContent = inp.value || 'Secção')); }));
     box.querySelectorAll('[data-numpop]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); numPop(b, colOf(b)); }));
     box.querySelectorAll('[data-cimg]').forEach((b) => {
       b.addEventListener('dragover', (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); e.stopPropagation(); b.classList.add('drop-on'); } });
@@ -387,6 +434,11 @@ export async function estruturaTool(home, p, tool, opts = {}) {
     const startScene = (el, id) => el.addEventListener('dragstart', (e) => { drag = { kind: 'scene', id }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', 'cena'); const col = el.closest('.es-col'); if (col) try { e.dataTransfer.setDragImage(col, 30, 20); } catch { /* nada */ } (col || el).classList.add('dragging'); });
     box.querySelectorAll('[data-sq]').forEach((el) => startScene(el, el.dataset.sq));
     box.querySelectorAll('.es-num[draggable], .es-hgrip').forEach((el) => startScene(el, el.closest('[data-sc]').dataset.sc));
+    box.querySelectorAll('[data-secdrop]').forEach((z) => {
+      z.addEventListener('dragover', (e) => { if (drag?.kind !== 'scene' || e.target.closest('[data-sq]')) return; e.preventDefault(); clear(); z.classList.add('drop-on'); });
+      z.addEventListener('dragleave', (e) => { if (!z.contains(e.relatedTarget)) z.classList.remove('drop-on'); });
+      z.addEventListener('drop', (e) => { if (drag?.kind !== 'scene' || e.target.closest('[data-sq]')) return; e.preventDefault(); const id = drag.id; drag = null; placeScene(id, null, false, false, z.dataset.secdrop); });
+    });
     box.querySelectorAll('[data-sbzone]').forEach((z) => {
       z.addEventListener('dragover', (e) => { if (drag?.kind !== 'scene' || e.target.closest('[data-sq], .es-col')) return; e.preventDefault(); clear(); z.classList.add('drop-on'); });
       z.addEventListener('dragleave', (e) => { if (!z.contains(e.relatedTarget)) z.classList.remove('drop-on'); });
@@ -503,9 +555,10 @@ export async function estruturaTool(home, p, tool, opts = {}) {
   function numPop(btn, col) {
     document.querySelector('.es-pop')?.remove();
     const pop = document.createElement('div'); pop.className = 'es-pop'; pop.setAttribute('role', 'menu');
-    pop.innerHTML = isSb(col)
+    pop.innerHTML = (isSb(col)
       ? `<button type="button" role="menuitem" data-go>Voltar a pôr no filme</button><p>Ganha número e fica no fim das cenas.</p>`
-      : `<button type="button" role="menuitem" data-go>Pôr em standby</button><p>Fica sem número e de fora do filme por agora.</p>`;
+      : `<button type="button" role="menuitem" data-go>Pôr em standby</button><p>Fica sem número e de fora do filme por agora.</p>`)
+      + (!isSb(col) && secs().length ? `<label class="es-popf"><span>Secção</span><select data-psec><option value="">Sem secção</option>${secs().map((x) => `<option value="${x.id}" ${secOf(col) === x.id ? 'selected' : ''}>${esc(x.title || 'Secção')}</option>`).join('')}</select></label>` : '');
     document.body.appendChild(pop);
     const r = btn.getBoundingClientRect(); pop.style.left = `${Math.min(r.left, innerWidth - pop.offsetWidth - 10)}px`; pop.style.top = `${r.bottom + 6}px`;
     const close = () => { pop.remove(); document.removeEventListener('pointerdown', out, true); document.removeEventListener('keydown', esc_); };
@@ -513,6 +566,7 @@ export async function estruturaTool(home, p, tool, opts = {}) {
     const esc_ = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
     document.addEventListener('pointerdown', out, true); document.addEventListener('keydown', esc_);
     pop.querySelector('[data-go]').addEventListener('click', () => { close(); placeScene(col.id, null, false, !isSb(col)); });
+    pop.querySelector('[data-psec]')?.addEventListener('change', (e) => { close(); placeScene(col.id, null, false, false, e.target.value || null); });
     pop.querySelector('[data-go]').focus();
   }
 

@@ -807,3 +807,17 @@ button.es-num:hover { filter: brightness(1.12); }
 .es-img.has { aspect-ratio: auto; height: auto; }
 .es-img.has img { height: auto; object-fit: contain; }
 .es-thumbs img { aspect-ratio: auto; object-fit: contain; }
+/* Brainstorm: secções (Introdução, Ato I…) */
+.es-sec { flex: 0 0 64px; align-self: stretch; min-height: 220px; position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 10px 4px; border-left: 3px solid var(--blue); border-radius: 4px; background: linear-gradient(90deg, color-mix(in srgb, var(--blue) 10%, transparent), transparent); }
+.es-sec.drop-on { background: color-mix(in srgb, var(--blue) 18%, transparent); }
+.es-secname { writing-mode: vertical-rl; transform: rotate(180deg); border: 0; background: none; color: var(--text); font: inherit; font-size: 15px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; max-height: 220px; min-height: 90px; field-sizing: content; width: 28px; padding: 4px 0; border-radius: 6px; text-align: right; }
+.es-secname:hover, .es-secname:focus { background: var(--panel2); outline: none; }
+.es-secn { font-size: 11px; color: var(--muted); writing-mode: vertical-rl; transform: rotate(180deg); }
+.es-secadd { border: 1px dashed var(--line2); background: none; color: var(--muted); border-radius: 8px; font: inherit; font-size: 11px; font-weight: 600; padding: 6px 4px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.es-secadd:hover { color: var(--text); border-style: solid; }
+.es-secadd svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.es-sgrp { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 8px 4px 6px; border-left: 3px solid var(--blue); border-radius: 4px 12px 12px 4px; background: color-mix(in srgb, var(--blue) 7%, transparent); min-height: 58px; }
+.es-sgrp.drop-on { background: color-mix(in srgb, var(--blue) 16%, transparent); }
+.es-sgl { font-size: 10.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--text); writing-mode: vertical-rl; transform: rotate(180deg); max-height: 56px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.es-popf { display: flex; flex-direction: column; gap: 4px; padding: 6px 10px 8px; font-size: 12px; color: var(--muted); }
+.es-popf input, .es-popf select { height: 32px; border: 1px solid var(--line2); border-radius: 8px; background: var(--panel2); color: var(--text); font: inherit; font-size: 14px; padding: 0 8px; }
