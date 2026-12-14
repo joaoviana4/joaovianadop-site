@@ -6,8 +6,8 @@ import { loadPeople, deptOf, editTask, addTaskModal } from './tasks.js';
 
 const NEXT = { todo: 'doing', doing: 'done', done: 'todo' };
 const SICON = { todo: ICON.circle, doing: ICON.half, done: ICON.done };
-const ABOUT = { '': 'Geral', topic: 'Temas (brainstorm)', board: 'Ferramentas', scene: 'Cenas', character: 'Personagens', location: 'Décors', shot: 'Planos', prop: 'Adereços' };
-const ABOUT_ONE = { topic: 'Tema', scene: 'Cena', character: 'Personagem', location: 'Décor', shot: 'Plano', prop: 'Adereço' };
+const ABOUT = { '': 'Geral', topic: 'Temas (brainstorm)', bscene: 'Cenas (brainstorm)', board: 'Ferramentas', scene: 'Cenas', character: 'Personagens', location: 'Décors', shot: 'Planos', prop: 'Adereços' };
+const ABOUT_ONE = { topic: 'Tema', bscene: 'Cena', scene: 'Cena', character: 'Personagem', location: 'Décor', shot: 'Plano', prop: 'Adereço' };
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 
 async function entityNames(tasks) {
@@ -15,6 +15,7 @@ async function entityNames(tasks) {
   const conf = { scene: ['scenes', 'number'], character: ['characters', 'name'], location: ['locations', 'name'], shot: ['shots', 'code'], prop: ['props', 'name'] };
   const out = {};
   await Promise.all(Object.entries(by).map(async ([type, ids]) => {
+    if (type === 'bscene') { const { data } = await sb.from('board_items').select('id, board_id, data').in('id', [...ids]); const nums = {}; const bids = [...new Set((data || []).map((r) => r.board_id))]; if (bids.length) { const { data: all } = await sb.from('board_items').select('id, board_id, data').in('board_id', bids).eq('kind', 'column'); const by = {}; (all || []).filter((c) => c.data?.scene).forEach((c) => (by[c.board_id] ||= []).push(c)); Object.values(by).forEach((l) => l.sort((a, b) => (a.data.scene.order ?? 0) - (b.data.scene.order ?? 0)).forEach((c, i) => (nums[c.id] = i + 1))); } (data || []).forEach((r) => (out[r.id] = `Cena ${nums[r.id] || ''}${r.data?.title ? ` · ${r.data.title}` : ''} (brainstorm)`)); return; }
     if (type === 'topic') { const { data } = await sb.from('boards').select('data').eq('kind', 'topics'); (data || []).forEach((b) => (b.data?.cols || []).forEach((c) => ids.has(c.id) && (out[c.id] = `Tema ${c.title}`))); return; }
     const [table, col] = conf[type] || []; if (!table) return;
     const { data } = await sb.from(table).select(`id, ${col}`).in('id', [...ids]);

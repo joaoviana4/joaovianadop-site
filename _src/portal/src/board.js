@@ -7,6 +7,7 @@ const DECOMP_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="
 // por isso duas pessoas podem trabalhar no mesmo board sem se apagarem uma à outra.
 
 const MIN = { column: [220, 120], note: [140, 80], title: [160, 50], image: [80, 60], palette: [180, 110], list: [180, 120], board: [56, 56], link: [180, 80], video: [240, 170], audio: [220, 110] };
+export const NOTE_ROLES = { desc: 'Descrição', goal: 'Objetivo da cena', info: 'Informações importantes' };
 const SIZE = { column: [300, 150], note: [280, 180], title: [520, 72], palette: [320, 150], list: [280, 220], board: [96, 96], link: [300, 110], video: [480, 316], audio: [340, 128] };
 
 // ---------- formatação de texto (notas, títulos, listas) ----------
@@ -258,8 +259,8 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   function inner(it) {
     const d = it.data || {};
     switch (it.kind) {
-      case 'column': { const n = members(it.id).length; return `<div class="col-h"><span class="txt col-title" data-field="title">${esc(d.title || 'Coluna')}</span><span class="col-n">${n}</span></div>${n ? '' : '<div class="col-empty">Arrasta cartões para aqui</div>'}`; }
-      case 'note': return `<div class="txt note-txt" data-field="text" style="${fmtStyle('note', d.fmt)}">${d.html ? cleanHtml(d.html) : esc(d.text || '')}</div>`;
+      case 'column': { const n = members(it.id).length; return `<div class="col-h">${d.scene ? `<span class="col-scn" title="Cena ${sceneNum(it)}">${sceneNum(it)}</span>` : ''}<span class="txt col-title" data-field="title">${esc(d.title || 'Coluna')}</span><span class="col-n">${n}</span></div>${n ? '' : '<div class="col-empty">Arrasta cartões para aqui</div>'}`; }
+      case 'note': return `${d.role || d.shot ? `<div class="note-role">${esc(d.shot ? 'Plano' : NOTE_ROLES[d.role] || '')}</div>` : ''}<div class="txt note-txt" data-field="text" style="${fmtStyle('note', d.fmt)}">${d.html ? cleanHtml(d.html) : esc(d.text || '')}</div>`;
       case 'title': return `<div class="txt title-txt" data-field="text" style="${fmtStyle('title', d.fmt)}">${d.html ? cleanHtml(d.html) : esc(d.text || 'Título')}</div>`;
       // recorte: pegas a meio de cada lado da imagem (cropSliders, em cardEl)
       case 'image': return `${urls[d.path] || urls[d.thumb] ? `<div class="img-crop"><img src="${esc(imgSrc(it))}" alt="${esc(d.caption || '')}" draggable="false" loading="lazy" decoding="async" style="${d.crop ? cropImgStyle(d.crop) : 'width:100%;height:100%;object-fit:cover'}"></div>` : '<div class="img-wait">A carregar…</div>'}${d.caption ? `<div class="caption">${esc(d.caption)}</div>` : ''}`;
@@ -332,6 +333,8 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   // ---------- colunas (como no Milanote): os cartões lá dentro empilham-se e a coluna cresce com eles ----------
   // cada cartão guarda a coluna em data.col e a ordem em data.ci
   const COL_HEAD = 50, COL_PAD = 10, COL_GAP = 10;
+  // cenas do Brainstorm: colunas com data.scene, numeradas pela ordem (data.scene.order)
+  function sceneNum(col) { const l = [...items.values()].filter((c) => c.kind === 'column' && c.data?.scene).sort((a, b) => (a.data.scene.order ?? 0) - (b.data.scene.order ?? 0)); return l.indexOf(col) + 1; }
   function members(colId) { return [...items.values()].filter((i) => i.kind !== 'column' && i.data?.col === colId).sort((a, b) => (a.data.ci ?? 0) - (b.data.ci ?? 0)); }
   function layoutCol(col, persist = true) {
     if (!col || col.kind !== 'column') return;
@@ -523,6 +526,10 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   }
   async function add(kind, opts = {}) {
     dropAt = opts.at || null;
+    if (kind === 'scene') { // Brainstorm: uma cena é uma coluna com data.scene (o número vem da ordem)
+      const order = Math.max(-1, ...[...items.values()].filter((c) => c.kind === 'column' && c.data?.scene).map((c) => c.data.scene.order ?? 0)) + 1;
+      const it = await create('column', null, { title: 'Cena nova', scene: { order, chars: [] } }); if (it) { layoutCol(it); startEdit(it.id, world.querySelector(`[data-id="${it.id}"] .txt`)); } return it;
+    }
     if (kind === 'image') return imageMenu();
     if (kind === 'board') return boardMenu();
     if ((kind === 'video' || kind === 'audio') && !opts.fresh) return pickMedia(kind);

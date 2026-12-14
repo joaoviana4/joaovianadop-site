@@ -1,109 +1,182 @@
-import { saveLater, sb, esc, toast, modal, confirmBox, ICON, signedUrls, uploadImage } from './lib.js';
+import { saveLater, sb, esc, toast, modal, confirmBox, ICON, signedUrls, uploadImage, dueInfo } from './lib.js';
+import { editTask, loadPeople } from './tasks.js';
 
 // Brainstorm (ferramenta "estrutura", feita para a etapa Brainstorm).
-// Cada cena é uma coluna, como no Milanote: título, descrição, quem está, e por baixo os planos (com imagem de
-// referência) e as notas. Em cima há a "linha do filme": as cenas em quadradinhos, por ordem, que se arrastam
-// para experimentar outra ordem. Tudo isto é um rascunho guardado em boards.data; o guião, a shotlist e o
-// storyboard só mudam quando alguém carrega em "Aplicar ao filme".
-// Os boards livres (ex.: "Personagem principal") são boards normais com parent_id = esta ferramenta e aparecem
-// como separadores no topo.
-//
-// boards.data = { seeded, scenes: [{ id, ref, orig, title, desc, color, chars: [characterId], cards: [
-//   { id, t: 'shot' | 'note', text, img, ref } ] }] }
-//   ref = id da cena (ou do plano) real que lhe deu origem; orig = número que a cena tinha no guião.
+// As cenas vivem num board normal do Studio (o "board das cenas", filho desta ferramenta, data.scenes_board = true):
+// cada cena é uma coluna com data.scene = { order, ref, orig, chars }. No board pode juntar-se o que se quiser,
+// dentro ou fora das cenas. A vista em colunas (aqui) filtra o board e mostra só as colunas das cenas, pela ordem.
+//  - descrição, objetivo e informações importantes: notas dentro da coluna com data.role = 'desc' | 'goal' | 'info'
+//  - planos: imagens dentro da coluna (legenda = descrição do plano) ou notas com data.shot = true (ainda sem imagem)
+//  - notas: as outras notas da coluna; o resto (listas, ligações…) aparece como etiqueta
+//  - questões: tarefas do projeto com entity_type 'bscene' e entity_id = id da coluna, com departamento
+// O guião, a shotlist e o storyboard só mudam quando alguém carrega em "Aplicar ao filme".
+// Os outros boards filhos (ex.: "Personagem principal") aparecem como separadores.
 
-const rid = () => (crypto.randomUUID ? crypto.randomUUID() : 'c' + Math.random().toString(36).slice(2, 12));
-export const SCENE_COLORS = ['#8e8e93', '#4f6ef7', '#f97316', '#34d399', '#ec4899', '#a78bfa', '#facc15', '#38bdf8', '#f43f5e'];
 const PH_BOARD = ['Personagem principal', 'Intenções', 'Mundo do filme', 'Referências'];
+const ROLES = [['desc', 'Descrição geral da cena'], ['goal', 'Objetivo da cena'], ['info', 'Informações importantes']];
+const KIND_NAME = { palette: 'Paleta', list: 'Lista', board: 'Board', video: 'Vídeo', audio: 'Música', link: 'Ligação', title: 'Título', column: 'Coluna' };
+const COL_W = 300;
+
+const plain = (d) => {
+  if (!d) return '';
+  if (d.html) { const t = document.createElement('div'); t.innerHTML = d.html.replace(/<br\s*\/?>/gi, '\n').replace(/<\/(div|p|li)>/gi, '\n'); return (t.textContent || '').replace(/\n{3,}/g, '\n\n').trim(); }
+  return d.text || '';
+};
 
 export async function estruturaTool(box, p, tool) {
   const canEdit = p.canEdit !== false;
   const base = location.hash.split('/f/')[0];
-  const VKEY = `es-view:${tool.id}`;
-  const getView = () => { try { return localStorage.getItem(VKEY) === 'board' ? 'board' : 'cols'; } catch { return 'cols'; } };
-  const st = { data: { scenes: [], ...(tool.data || {}) }, chars: [], real: [], realShots: [], kids: [], urls: {}, dead: false, hover: null };
-  if (!Array.isArray(st.data.scenes)) st.data.scenes = [];
-  if (!Array.isArray(st.data.free)) st.data.free = [];
-  const S = () => st.data.scenes;
+  const st = { bid: tool.data?.board_id || null, items: [], chars: [], real: [], realShots: [], kids: [], tasks: [], urls: {}, dead: false, hover: null, openQ: {} };
+  const depts = p.departments || [];
 
-  const saveNow = async () => {
-    tool.data = st.data;
-    const { error } = await sb.from('boards').update({ data: st.data }).eq('id', tool.id);
-    if (error) toast('Não foi possível guardar: ' + error.message);
-  };
-  const save = saveLater(saveNow, 700);
+  // ---------- dados ----------
+  const scenes = () => st.items.filter((c) => c.kind === 'column' && c.data?.scene).sort((a, b) => (a.data.scene.order ?? 0) - (b.data.scene.order ?? 0));
+  const members = (col) => st.items.filter((i) => i.kind !== 'column' && i.data?.col === col.id).sort((a, b) => (a.data.ci ?? 0) - (b.data.ci ?? 0));
+  const roleOf = (col, r) => members(col).find((m) => m.kind === 'note' && m.data?.role === r);
+  const isShot = (m) => m.kind === 'image' || (m.kind === 'note' && m.data?.shot);
+  const cardsOf = (col) => members(col).filter((m) => !(m.kind === 'note' && m.data?.role));
+  const num = (col) => String(scenes().indexOf(col) + 1);
+  const shotLabel = (col, m) => `${num(col)}.${cardsOf(col).filter(isShot).indexOf(m) + 1}`;
+  const charName = (id) => st.chars.find((c) => c.id === id)?.name;
+  const moved = () => scenes().filter((c) => c.data.scene.orig && c.data.scene.orig !== num(c));
+  const missingReal = () => st.real.filter((r) => !scenes().some((c) => c.data.scene.ref === r.id));
+  const byId = (id) => st.items.find((i) => i.id === id);
+
+  const upd = async (it, fields) => { const patch = {}; fields.forEach((f) => (patch[f] = it[f])); const { error } = await sb.from('board_items').update(patch).eq('id', it.id); if (error) toast('Não foi possível guardar: ' + error.message); };
+  const savers = new Map();
+  const saveData = (it) => { if (!savers.has(it.id)) savers.set(it.id, saveLater(() => upd(it, ['data']), 600)); savers.get(it.id)(); };
+  const maxZ = () => Math.max(0, ...st.items.map((i) => i.z || 0));
+  async function insert(rows) {
+    const { data, error } = await sb.from('board_items').insert(rows.map((r) => ({ board_id: st.bid, project_id: p.id, x: 0, y: 0, w: 280, h: 120, z: maxZ() + 1, ...r }))).select();
+    if (error) { toast('Não foi possível criar: ' + error.message); return []; }
+    st.items.push(...data); return data;
+  }
+  // posição aproximada dentro da coluna; o board volta a arrumar a coluna quando abre
+  const inCol = (col, ci, extra = {}) => ({ x: col.x + 10, y: col.y + 50 + members(col).length * 130, w: COL_W - 20, z: (col.z || 0) + 1 + members(col).length, ...extra, data: { col: col.id, ci, ...(extra.data || {}) } });
+  const nextCi = (col) => Math.max(-1, ...members(col).map((m) => m.data.ci ?? 0)) + 1;
+
+  async function ensureBoard() {
+    if (st.bid) {
+      const { data } = await sb.from('boards').select('id').eq('id', st.bid).maybeSingle();
+      if (data) return true;
+    }
+    if (!canEdit) return false;
+    const { data: row, error } = await sb.from('boards').insert({ project_id: p.id, parent_id: tool.id, title: 'Cenas', kind: 'board', position: 0, data: { scenes_board: true } }).select().single();
+    if (error) { toast(error.message); return false; }
+    if (Array.isArray(p._boards)) p._boards.push(row);
+    st.bid = row.id;
+    const old = Array.isArray(tool.data?.scenes) ? tool.data : null; // versão anterior: cenas guardadas na própria ferramenta
+    tool.data = { ...(tool.data || {}), board_id: row.id }; delete tool.data.scenes; delete tool.data.free;
+    await sb.from('boards').update({ data: tool.data }).eq('id', tool.id);
+    if (old && (old.scenes.length || old.free?.length)) await migrate(old);
+    return true;
+  }
+  async function migrate(old) {
+    let x = 40;
+    for (const [i, s] of old.scenes.entries()) {
+      const [col] = await insert([{ kind: 'column', x: s.bx ?? x, y: s.by ?? 40, w: COL_W, h: 150, z: 1, data: { title: s.title || '', scene: { order: i, ref: s.ref || null, orig: s.orig || '', chars: s.chars || [] } } }]);
+      x += COL_W + 40; if (!col) continue;
+      const rows = [];
+      if (s.desc) rows.push(inCol(col, -3, { kind: 'note', h: 110, data: { role: 'desc', text: s.desc } }));
+      (s.cards || []).forEach((c, k) => rows.push(c.t === 'note' ? inCol(col, k, { kind: 'note', data: { text: c.text || '' } })
+        : c.img ? inCol(col, k, { kind: 'image', h: 160, data: { path: c.img, caption: c.text || '', ...(c.ref ? { shot_ref: c.ref } : {}) } })
+          : inCol(col, k, { kind: 'note', data: { shot: true, text: c.text || '', ...(c.ref ? { shot_ref: c.ref } : {}) } })));
+      if (rows.length) await insert(rows);
+    }
+    const free = (old.free || []).map((f) => (f.t === 'img' ? { kind: 'image', x: f.x, y: f.y + 600, w: f.w || 240, h: Math.round((f.w || 240) * 0.66), data: { path: f.img } } : { kind: 'note', x: f.x, y: f.y + 600, w: f.w || 220, h: 140, data: { text: f.text || '' } }));
+    if (free.length) await insert(free);
+  }
 
   async function load() {
-    const [{ data: chars }, { data: real }, { data: shots }, { data: kids }] = await Promise.all([
+    if (!(await ensureBoard())) { box.innerHTML = '<p class="muted">Este brainstorm ainda não tem cenas.</p>'; return; }
+    const [{ data: items }, { data: chars }, { data: real }, { data: shots }, { data: kids }] = await Promise.all([
+      sb.from('board_items').select('*').eq('board_id', st.bid),
       sb.from('characters').select('id, name').eq('project_id', p.id).order('position'),
-      sb.from('scenes').select('id, number, heading, note, notes, character_ids, position').eq('project_id', p.id).order('position'),
+      sb.from('scenes').select('id, number, heading, note, character_ids, position').eq('project_id', p.id).order('position'),
       sb.from('shots').select('id, scene_id, code, description, framing, image_path, position').eq('project_id', p.id).order('position'),
-      sb.from('boards').select('id, title, kind, position, created_at').eq('parent_id', tool.id).order('position').order('created_at'),
+      sb.from('boards').select('id, title, kind, position, created_at, data').eq('parent_id', tool.id).order('position').order('created_at'),
     ]);
     if (st.dead) return;
-    st.chars = chars || []; st.real = real || []; st.realShots = shots || []; st.kids = kids || [];
-    if (!st.data.seeded && canEdit) { // a primeira vez que se abre, começa com as cenas que já existem no guião
-      st.data.seeded = true;
-      if (!S().length && st.real.length) importReal(st.real);
-      await saveNow();
+    st.items = items || []; st.chars = chars || []; st.real = real || []; st.realShots = shots || []; st.kids = (kids || []).filter((k) => k.id !== st.bid);
+    if (!tool.data?.seeded && canEdit) { // a primeira vez, começa com as cenas que já existem no guião
+      tool.data = { ...(tool.data || {}), seeded: true }; sb.from('boards').update({ data: tool.data }).eq('id', tool.id).then(() => {});
+      if (!scenes().length && st.real.length) await importReal(st.real);
     }
+    await loadTasks();
     await loadUrls();
     draw();
   }
+  async function loadTasks() {
+    const ids = scenes().map((c) => c.id);
+    const { data } = ids.length ? await sb.from('tasks').select('*').eq('project_id', p.id).eq('entity_type', 'bscene').in('entity_id', ids) : { data: [] };
+    st.tasks = data || [];
+  }
   async function loadUrls() {
-    const paths = [...S().flatMap((s) => s.cards.map((c) => c.img)), ...st.data.free.map((x) => x.img)].filter(Boolean);
+    const paths = st.items.filter((i) => i.kind === 'image').map((i) => i.data?.thumb || i.data?.path).filter(Boolean);
     if (paths.length) Object.assign(st.urls, await signedUrls(paths));
   }
-  function importReal(list) {
-    list.forEach((r) => S().push({
-      id: rid(), ref: r.id, orig: r.number || '', title: r.heading || '', desc: r.note || '', color: SCENE_COLORS[0],
-      chars: Array.isArray(r.character_ids) ? r.character_ids.filter((x) => typeof x === 'string') : [],
-      cards: st.realShots.filter((x) => x.scene_id === r.id).map((x) => ({ id: rid(), t: 'shot', ref: x.id, text: x.description || x.framing || '', img: x.image_path || null })),
-    }));
+  const imgUrl = (m) => st.urls[m.data?.thumb] || st.urls[m.data?.path];
+
+  async function importReal(list) {
+    const sc = scenes(); let order = sc.length ? (sc.at(-1).data.scene.order ?? 0) + 1 : 0;
+    let x = Math.max(40, ...sc.map((c) => c.x + c.w + 40)); const y = sc.length ? Math.min(...sc.map((c) => c.y)) : 40;
+    for (const r of list) {
+      const [col] = await insert([{ kind: 'column', x, y, w: COL_W, h: 150, z: 1, data: { title: r.heading || '', scene: { order: order++, ref: r.id, orig: r.number || '', chars: Array.isArray(r.character_ids) ? r.character_ids.filter((v) => typeof v === 'string') : [] } } }]);
+      x += COL_W + 40; if (!col) continue;
+      const rows = [];
+      if (r.note) rows.push(inCol(col, -3, { kind: 'note', h: 110, data: { role: 'desc', text: r.note } }));
+      st.realShots.filter((s) => s.scene_id === r.id).forEach((s, k) => rows.push(s.image_path
+        ? inCol(col, k, { kind: 'image', h: 160, data: { path: s.image_path, shared: true, caption: s.description || s.framing || '', shot_ref: s.id } })
+        : inCol(col, k, { kind: 'note', data: { shot: true, text: s.description || s.framing || '', shot_ref: s.id } })));
+      if (rows.length) await insert(rows);
+    }
   }
 
-  // números: a cena é numerada pela ordem em que está agora; os planos são cena.1, cena.2…
-  const num = (i) => String(i + 1);
-  const moved = () => S().filter((s, i) => s.orig && s.orig !== num(i));
-  const shotLabel = (s, c) => `${num(S().indexOf(s))}.${s.cards.filter((x) => x.t === 'shot').indexOf(c) + 1}`;
-  const charName = (id) => st.chars.find((c) => c.id === id)?.name;
-  const missingReal = () => st.real.filter((r) => !S().some((s) => s.ref === r.id));
-
-  const card = (s, c) => c.t === 'note'
-    ? `<article class="es-card es-note" data-card="${c.id}">${canEdit ? '<span class="es-grip" data-grip draggable="true" title="Arrasta para mudar de lugar ou de cena" aria-hidden="true"></span>' : ''}
-        <textarea data-ctext rows="2" placeholder="Nota" aria-label="Nota da cena" ${canEdit ? '' : 'readonly'}>${esc(c.text || '')}</textarea>
-        ${canEdit ? `<button type="button" class="es-x" data-cdel aria-label="Tirar esta nota">${ICON.close}</button>` : ''}</article>`
-    : `<article class="es-card es-shot" data-card="${c.id}">
-        <button type="button" class="es-img ${c.img ? 'has' : ''}" data-cimg aria-label="${c.img ? 'Ver a imagem de referência' : 'Pôr uma imagem de referência'}">${c.img && st.urls[c.img] ? `<img src="${esc(st.urls[c.img])}" alt="" loading="lazy" draggable="false">` : `<span>${ICON.image}<small>${canEdit ? 'Imagem de referência' : 'Sem imagem'}</small></span>`}</button>
-        <div class="es-ct"><b class="es-lbl" ${canEdit ? 'data-grip draggable="true" title="Arrasta para mudar de lugar ou de cena"' : ''}>Plano ${shotLabel(s, c)}</b><textarea data-ctext rows="2" placeholder="O que se vê neste plano" aria-label="Descrição do plano ${shotLabel(s, c)}" ${canEdit ? '' : 'readonly'}>${esc(c.text || '')}</textarea></div>
-        ${canEdit ? `<button type="button" class="es-x" data-cdel aria-label="Tirar este plano">${ICON.close}</button>` : ''}</article>`;
-
-  const column = (s, i) => {
-    const free = st.chars.filter((c) => !s.chars.includes(c.id));
-    const nShots = s.cards.filter((c) => c.t === 'shot').length;
-    return `<section class="es-col" data-sc="${s.id}" style="--sc:${esc(s.color || SCENE_COLORS[0])}">
-      <header class="es-h">
-        <span class="es-num" ${canEdit ? 'draggable="true" title="Arrasta para mudar a cena de lugar"' : ''}>${num(i)}</span>
-        <input class="es-title" data-stitle value="${esc(s.title || '')}" placeholder="Cena sem título" aria-label="Título da cena ${num(i)}" ${canEdit ? '' : 'readonly'}>
-        ${canEdit ? `<button type="button" class="es-more" data-smenu aria-label="Opções da cena ${num(i)}">${ICON.dots}</button>` : ''}
-      </header>
-      ${s.orig && s.orig !== num(i) ? `<p class="es-was">No guião era a cena ${esc(s.orig)}</p>` : !s.ref && st.real.length ? '<p class="es-was new">Cena nova, ainda não está no guião</p>' : ''}
-      <textarea class="es-desc" data-sdesc rows="3" placeholder="Descrição geral da cena" aria-label="Descrição da cena ${num(i)}" ${canEdit ? '' : 'readonly'}>${esc(s.desc || '')}</textarea>
-      <div class="es-chars">${s.chars.map((id) => charName(id) ? `<span class="es-chip-c">${esc(charName(id))}${canEdit ? `<button type="button" data-crm="${id}" aria-label="Tirar ${esc(charName(id))} desta cena">${ICON.close}</button>` : ''}</span>` : '').join('')}
-        ${canEdit && free.length ? `<select data-cadd aria-label="Juntar uma personagem a esta cena"><option value="">+ Quem está</option>${free.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select>` : ''}
-        ${!st.chars.length && !s.chars.length ? '<span class="muted small">Sem personagens no projeto</span>' : ''}</div>
-      <div class="es-cards" data-cards>${s.cards.map((c) => card(s, c)).join('')}</div>
+  // ---------- desenhar ----------
+  const cardH = (col, m) => {
+    const del = canEdit ? `<button type="button" class="es-x" data-cdel aria-label="Tirar">${ICON.close}</button>` : '';
+    const grip = canEdit ? 'data-grip draggable="true" title="Arrasta para mudar de lugar ou de cena"' : '';
+    if (isShot(m)) {
+      const u = m.kind === 'image' ? imgUrl(m) : null; const txt = m.kind === 'image' ? m.data.caption || '' : plain(m.data);
+      return `<article class="es-card es-shot" data-card="${m.id}">
+        <button type="button" class="es-img ${u ? 'has' : ''}" data-cimg aria-label="${u ? 'Ver a imagem' : 'Pôr uma imagem de referência'}">${u ? `<img src="${esc(u)}" alt="" loading="lazy" draggable="false">` : `<span>${ICON.image}<small>${canEdit ? 'Imagem de referência' : 'Sem imagem'}</small></span>`}</button>
+        <div class="es-ct"><b class="es-lbl" ${grip}>Plano ${shotLabel(col, m)}</b><textarea data-ctext rows="2" placeholder="O que se vê neste plano" aria-label="Descrição do plano ${shotLabel(col, m)}" ${canEdit ? '' : 'readonly'}>${esc(txt)}</textarea></div>${del}</article>`;
+    }
+    if (m.kind === 'note') return `<article class="es-card es-note" data-card="${m.id}">${canEdit ? `<span class="es-grip" ${grip} aria-hidden="true"></span>` : ''}<textarea data-ctext rows="2" placeholder="Nota" aria-label="Nota" ${canEdit ? '' : 'readonly'}>${esc(plain(m.data))}</textarea>${del}</article>`;
+    return `<article class="es-card es-other" data-card="${m.id}">${canEdit ? `<span class="es-grip" ${grip} aria-hidden="true"></span>` : ''}<span>${esc(KIND_NAME[m.kind] || 'Cartão')}${m.data?.title ? ` · ${esc(m.data.title)}` : ''}</span><a class="link-btn small" href="${base}/b/${st.bid}">Ver no board</a></article>`;
+  };
+  const taskRow = (t) => {
+    const dep = depts.find((x) => x.id === t.department); const d = t.due ? dueInfo(t.due, t.status) : null;
+    return `<li class="es-q ${t.status === 'done' ? 'done' : ''}" data-task="${t.id}"><button type="button" class="tp-cb" data-qtoggle aria-label="${t.status === 'done' ? 'Voltar a pôr por resolver' : 'Marcar como resolvida'}">${t.status === 'done' ? ICON.check : ''}</button>
+      <button type="button" class="es-qtx" data-qedit>${esc(t.title)}${dep || d ? `<span class="tp-meta">${dep ? `<span class="dchip" style="--dc:${esc(dep.color || '#888')}">${esc(dep.name)}</span>` : ''}${d ? `<span class="due due-${d.tone}">${esc(d.label)}</span>` : ''}</span>` : ''}</button></li>`;
+  };
+  const column = (col) => {
+    const sc = col.data.scene; const n = num(col); const color = col.data.bg || '#8e8e93';
+    const free = st.chars.filter((c) => !(sc.chars || []).includes(c.id));
+    const cards = cardsOf(col); const nShots = cards.filter(isShot).length;
+    const qs = st.tasks.filter((t) => t.entity_id === col.id); const open = qs.filter((t) => t.status !== 'done'), done = qs.filter((t) => t.status === 'done');
+    return `<section class="es-col" data-sc="${col.id}" style="--sc:${esc(color)}">
+      <header class="es-h"><span class="es-num" ${canEdit ? 'draggable="true" title="Arrasta para mudar a cena de lugar"' : ''}>${n}</span>
+        <input class="es-title" data-stitle value="${esc(col.data.title || '')}" placeholder="Cena sem título" aria-label="Título da cena ${n}" ${canEdit ? '' : 'readonly'}>
+        ${canEdit ? `<button type="button" class="es-more" data-smenu aria-label="Opções da cena ${n}">${ICON.dots}</button>` : ''}</header>
+      ${sc.orig && sc.orig !== n ? `<p class="es-was">No guião era a cena ${esc(sc.orig)}</p>` : !sc.ref && st.real.length ? '<p class="es-was new">Cena nova, ainda não está no guião</p>' : ''}
+      ${ROLES.map(([r, label]) => { const nt = roleOf(col, r); const v = plain(nt?.data); if (!canEdit && !v) return ''; return `<label class="es-role es-r-${r}"><span>${esc(label)}</span><textarea data-role="${r}" rows="${r === 'desc' ? 3 : 2}" placeholder="${r === 'desc' ? 'O que acontece nesta cena' : r === 'goal' ? 'O que esta cena tem de conseguir' : 'O que não pode falhar: hora, luz, autorizações…'}" ${canEdit ? '' : 'readonly'}>${esc(v)}</textarea></label>`; }).join('')}
+      <div class="es-chars">${(sc.chars || []).map((id) => charName(id) ? `<span class="es-chip-c">${esc(charName(id))}${canEdit ? `<button type="button" data-crm="${id}" aria-label="Tirar ${esc(charName(id))} desta cena">${ICON.close}</button>` : ''}</span>` : '').join('')}
+        ${canEdit && free.length ? `<select data-cadd aria-label="Juntar uma personagem a esta cena"><option value="">+ Quem está</option>${free.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select>` : ''}</div>
+      <div class="es-cards" data-cards>${cards.map((m) => cardH(col, m)).join('')}</div>
       ${canEdit ? `<div class="es-add"><button type="button" data-add="shot">${ICON.plus} Plano</button><button type="button" data-add="note">${ICON.plus} Nota</button></div>` : ''}
+      <div class="es-qs"><div class="es-qh"><b>Questões</b>${open.length ? `<span class="tp-count">${open.length}</span>` : ''}</div>
+        <ul class="es-ql">${open.map(taskRow).join('')}</ul>
+        ${canEdit ? `<form class="es-qadd" data-qadd><input name="t" placeholder="Nova questão" aria-label="Nova questão da cena ${n}" autocomplete="off">${depts.length ? `<select name="d" aria-label="Departamento"><option value="">Departamento</option>${depts.map((d) => `<option value="${esc(d.id)}">${esc(d.name)}</option>`).join('')}</select>` : ''}<button class="btn ghost sm" aria-label="Juntar a questão">${ICON.plus}</button></form>` : ''}
+        ${done.length ? `<button type="button" class="tp-donebtn" data-qdone aria-expanded="${!!st.openQ[col.id]}">${st.openQ[col.id] ? 'Esconder' : 'Ver'} as resolvidas (${done.length})</button>${st.openQ[col.id] ? `<ul class="es-ql">${done.map(taskRow).join('')}</ul>` : ''}` : ''}</div>
       <footer class="es-foot muted small">${nShots} ${nShots === 1 ? 'plano' : 'planos'}</footer>
     </section>`;
   };
 
   function draw() {
     if (st.dead) return;
-    const mv = moved(), miss = missingReal();
+    const sc = scenes(), mv = moved(), miss = missingReal();
     const scroll = box.querySelector('.es-cols')?.scrollLeft || 0;
-    const bsc = box.querySelector('.es-board'); const bpos = bsc ? [bsc.scrollLeft, bsc.scrollTop] : null;
-    const view = getView(); if (view === 'board' && st.data.boardAuto !== false) arrange();
     box.innerHTML = `<div class="es">
       <nav class="es-tabs" aria-label="Boards deste brainstorm">
         <span class="es-tab on" aria-current="page">${ICON.columns}Cenas</span>
@@ -111,283 +184,214 @@ export async function estruturaTool(box, p, tool) {
         ${canEdit ? `<button type="button" class="es-tab add" data-esnewb>${ICON.plus}Board livre</button>` : ''}
       </nav>
       <div class="es-line">
-        <div class="es-map" role="list" aria-label="Ordem das cenas">${S().map((s, i) => `<button type="button" role="listitem" class="es-sq ${s.orig && s.orig !== num(i) ? 'moved' : ''}" data-sq="${s.id}" style="--sc:${esc(s.color || SCENE_COLORS[0])}" ${canEdit ? 'draggable="true"' : ''} title="${esc(`${num(i)}. ${s.title || 'Cena sem título'}${s.orig && s.orig !== num(i) ? ` (era a ${s.orig})` : ''}`)}"><b>${num(i)}</b><span>${esc(s.title || '—')}</span></button>`).join('')}
+        <div class="es-map" role="list" aria-label="Ordem das cenas">${sc.map((c) => { const n = num(c), o = c.data.scene.orig; return `<button type="button" role="listitem" class="es-sq ${o && o !== n ? 'moved' : ''}" data-sq="${c.id}" style="--sc:${esc(c.data.bg || '#8e8e93')}" ${canEdit ? 'draggable="true"' : ''} title="${esc(`${n}. ${c.data.title || 'Cena sem título'}${o && o !== n ? ` (era a ${o})` : ''}`)}"><b>${n}</b><span>${esc(c.data.title || '—')}</span></button>`; }).join('')}
           ${canEdit ? `<button type="button" class="es-sq add" data-addscene aria-label="Nova cena">${ICON.plus}</button>` : ''}</div>
         <div class="es-acts">
-          <div class="es-seg" role="group" aria-label="Ver as cenas"><button type="button" data-view="cols" aria-pressed="${view === 'cols'}">${ICON.columns}Colunas</button><button type="button" data-view="board" aria-pressed="${view === 'board'}">${ICON.board}Board</button></div>
+          <div class="es-seg" role="group" aria-label="Ver as cenas"><button type="button" aria-pressed="true">${ICON.columns}Colunas</button><a href="${base}/b/${st.bid}" aria-pressed="false">${ICON.board}Board</a></div>
           ${mv.length ? `<span class="es-mv">${mv.length} ${mv.length === 1 ? 'cena mudou' : 'cenas mudaram'} de lugar</span>` : ''}
           ${canEdit && mv.length ? '<button type="button" class="btn ghost sm" data-reset>Repor a ordem do guião</button>' : ''}
           ${canEdit && miss.length ? `<button type="button" class="btn ghost sm" data-import>Trazer ${miss.length} ${miss.length === 1 ? 'cena' : 'cenas'} do guião</button>` : ''}
-          ${canEdit && S().length ? '<button type="button" class="btn primary sm" data-apply>Aplicar ao filme</button>' : ''}
+          ${canEdit && sc.length ? '<button type="button" class="btn ghost sm" data-arrange title="Põe as colunas das cenas lado a lado, pela ordem, no board">Arrumar o board pela ordem</button>' : ''}
+          ${canEdit && sc.length ? '<button type="button" class="btn primary sm" data-apply>Aplicar ao filme</button>' : ''}
         </div>
       </div>
-      ${view === 'board' ? boardHTML() : S().length ? `<div class="es-cols">${S().map(column).join('')}${canEdit ? `<button type="button" class="es-newcol" data-addscene>${ICON.plus}<span>Nova cena</span></button>` : ''}</div>`
-        : `<div class="empty-box"><p>Ainda não há cenas.</p><p class="muted small">Cada cena é uma coluna: escreve o que acontece, quem está e junta planos com imagens de referência. Depois arrasta as cenas para experimentar outra ordem.</p>${canEdit ? `<button type="button" class="btn primary" data-addscene>${ICON.plus} Primeira cena</button>` : ''}</div>`}
+      ${sc.length ? `<div class="es-cols">${sc.map(column).join('')}${canEdit ? `<button type="button" class="es-newcol" data-addscene>${ICON.plus}<span>Nova cena</span></button>` : ''}</div>`
+        : `<div class="empty-box"><p>Ainda não há cenas.</p><p class="muted small">Cada cena é uma coluna: o que acontece, o objetivo, quem está, os planos com imagens de referência e as questões por resolver. No board vês as mesmas cenas e podes juntar tudo o que quiseres à volta.</p>${canEdit ? `<button type="button" class="btn primary" data-addscene>${ICON.plus} Primeira cena</button>` : ''}</div>`}
     </div>`;
     const cols = box.querySelector('.es-cols'); if (cols) cols.scrollLeft = scroll;
-    const bd = box.querySelector('.es-board'); if (bd && bpos) [bd.scrollLeft, bd.scrollTop] = bpos;
     bind();
   }
 
-  const sceneOf = (el) => S().find((s) => s.id === el.closest('[data-sc]')?.dataset.sc);
-  const cardOf = (s, el) => s?.cards.find((c) => c.id === el.closest('[data-card]')?.dataset.card);
+  const colOf = (el) => byId(el.closest('[data-sc]')?.dataset.sc);
+  const cardOf = (el) => byId(el.closest('[data-card]')?.dataset.card);
 
-  function addScene() {
-    S().push({ id: rid(), ref: null, orig: '', title: '', desc: '', color: SCENE_COLORS[0], chars: [], cards: [] });
-    if (getView() === 'board') { try { localStorage.setItem(VKEY, 'cols'); } catch {} }
-    draw(); save();
+  async function addScene() {
+    const sc = scenes();
+    const x = sc.length ? Math.max(...sc.map((c) => c.x + c.w)) + 40 : 40, y = sc.length ? Math.min(...sc.map((c) => c.y)) : 40;
+    const [col] = await insert([{ kind: 'column', x, y, w: COL_W, h: 150, z: 1, data: { title: '', scene: { order: sc.length ? (sc.at(-1).data.scene.order ?? 0) + 1 : 0, chars: [] } } }]);
+    if (!col) return;
+    draw();
     const cols = box.querySelector('.es-cols'); if (cols) cols.scrollLeft = cols.scrollWidth;
-    box.querySelector(`[data-sc="${S().at(-1).id}"] [data-stitle]`)?.focus();
+    box.querySelector(`[data-sc="${col.id}"] [data-stitle]`)?.focus();
+  }
+  async function setOrder(list) { // nova ordem das cenas: grava só as que mudaram
+    const ch = [];
+    list.forEach((c, i) => { if (c.data.scene.order !== i) { c.data = { ...c.data, scene: { ...c.data.scene, order: i } }; ch.push(c); } });
+    draw(); await Promise.all(ch.map((c) => upd(c, ['data'])));
   }
 
   function bind() {
     box.querySelectorAll('[data-addscene]').forEach((b) => b.addEventListener('click', addScene));
-    box.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => { try { localStorage.setItem(VKEY, b.dataset.view); } catch {} draw(); }));
-    if (getView() === 'board') bindBoard();
     box.querySelector('[data-esnewb]')?.addEventListener('click', newBoard);
     box.querySelector('[data-reset]')?.addEventListener('click', () => {
-      const key = (s) => { const n = parseFloat(s.orig); return Number.isFinite(n) ? n : 1e9; };
-      st.data.scenes = S().map((s, i) => [s, i]).sort((a, b) => key(a[0]) - key(b[0]) || a[1] - b[1]).map(([s]) => s);
-      draw(); save();
+      const key = (c) => { const n = parseFloat(c.data.scene.orig); return Number.isFinite(n) ? n : 1e9; };
+      setOrder(scenes().map((c, i) => [c, i]).sort((a, b) => key(a[0]) - key(b[0]) || a[1] - b[1]).map(([c]) => c));
     });
-    box.querySelector('[data-import]')?.addEventListener('click', async () => { importReal(missingReal()); await loadUrls(); draw(); save(); });
+    box.querySelector('[data-import]')?.addEventListener('click', async (e) => { e.target.disabled = true; await importReal(missingReal()); await loadUrls(); draw(); });
+    box.querySelector('[data-arrange]')?.addEventListener('click', async () => {
+      const sc = scenes(); const y = Math.min(...sc.map((c) => c.y)); const x0 = Math.min(...sc.map((c) => c.x));
+      const ch = [];
+      sc.forEach((c, i) => { const nx = x0 + i * (COL_W + 40); if (c.x !== nx || c.y !== y) { const dx = nx - c.x, dy = y - c.y; c.x = nx; c.y = y; ch.push(c); members(c).forEach((m) => { m.x += dx; m.y += dy; ch.push(m); }); } });
+      await Promise.all(ch.map((it) => upd(it, ['x', 'y'])));
+      toast('O board ficou com as cenas lado a lado, pela ordem.');
+    });
     box.querySelector('[data-apply]')?.addEventListener('click', applyModal);
-    // quadradinhos: clicar leva à coluna
     box.querySelectorAll('[data-sq]').forEach((b) => b.addEventListener('click', () => {
       const col = box.querySelector(`.es-col[data-sc="${b.dataset.sq}"]`); if (!col) return;
       col.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' }); col.classList.add('flash'); setTimeout(() => col.classList.remove('flash'), 900);
     }));
-    if (!canEdit) return box.querySelectorAll('[data-cimg]').forEach((b) => b.addEventListener('click', () => { const s = sceneOf(b), c = cardOf(s, b); if (c?.img) viewImage(s, c); }));
+    box.querySelectorAll('[data-cimg]').forEach((b) => b.addEventListener('click', () => { const m = cardOf(b); if (m?.kind === 'image') viewImage(colOf(b), m); else if (canEdit) pickImage(m); }));
+    box.querySelectorAll('[data-qedit]').forEach((b) => b.addEventListener('click', async () => { const t = st.tasks.find((x) => x.id === b.closest('[data-task]').dataset.task); if (t) editTask(t, { tasks: st.tasks, people: await loadPeople(), projects: new Map([[p.id, p]]) }, async () => { await loadTasks(); draw(); }); }));
+    box.querySelectorAll('[data-qdone]').forEach((b) => b.addEventListener('click', () => { const c = colOf(b); st.openQ[c.id] = !st.openQ[c.id]; draw(); }));
+    if (!canEdit) return;
 
-    box.querySelectorAll('[data-stitle]').forEach((el) => el.addEventListener('input', () => {
-      const s = sceneOf(el); s.title = el.value; save();
-      const sq = box.querySelector(`[data-sq="${s.id}"] span`); if (sq) sq.textContent = s.title || '—';
+    box.querySelectorAll('[data-qtoggle]').forEach((b) => b.addEventListener('click', async () => {
+      const t = st.tasks.find((x) => x.id === b.closest('[data-task]').dataset.task); if (!t) return;
+      const status = t.status === 'done' ? 'todo' : 'done';
+      const { error } = await sb.from('tasks').update({ status, done_at: status === 'done' ? new Date().toISOString() : null }).eq('id', t.id);
+      if (error) return toast(error.message); t.status = status; draw();
     }));
-    box.querySelectorAll('[data-sdesc]').forEach((el) => el.addEventListener('input', () => { sceneOf(el).desc = el.value; save(); }));
-    box.querySelectorAll('[data-ctext]').forEach((el) => el.addEventListener('input', () => { const c = cardOf(sceneOf(el), el); if (c) { c.text = el.value; save(); } }));
-    box.querySelectorAll('[data-cadd]').forEach((el) => el.addEventListener('change', () => { if (!el.value) return; sceneOf(el).chars.push(el.value); draw(); save(); }));
-    box.querySelectorAll('[data-crm]').forEach((b) => b.addEventListener('click', () => { const s = sceneOf(b); s.chars = s.chars.filter((x) => x !== b.dataset.crm); draw(); save(); }));
-    box.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => {
-      const s = sceneOf(b); const c = { id: rid(), t: b.dataset.add, text: '', img: null, ref: null }; s.cards.push(c); draw(); save();
-      box.querySelector(`[data-card="${c.id}"] [data-ctext]`)?.focus();
+    box.querySelectorAll('[data-qadd]').forEach((f) => f.addEventListener('submit', async (e) => {
+      e.preventDefault(); const title = f.t.value.trim(); if (!title) return; const col = colOf(f);
+      const { data, error } = await sb.from('tasks').insert({ project_id: p.id, title, status: 'todo', department: f.d?.value || null, entity_type: 'bscene', entity_id: col.id }).select().single();
+      if (error) return toast(error.message);
+      st.tasks.push(data); draw(); box.querySelector(`[data-sc="${col.id}"] [data-qadd] input`)?.focus();
+    }));
+    box.querySelectorAll('[data-stitle]').forEach((el) => el.addEventListener('input', () => {
+      const c = colOf(el); c.data = { ...c.data, title: el.value }; saveData(c);
+      const sq = box.querySelector(`[data-sq="${c.id}"] span`); if (sq) sq.textContent = el.value || '—';
+    }));
+    box.querySelectorAll('[data-role]').forEach((el) => el.addEventListener('input', async () => {
+      const c = colOf(el); const r = el.dataset.role; let nt = roleOf(c, r);
+      if (!nt) {
+        if (el.dataset.busy) return; el.dataset.busy = '1';
+        [nt] = await insert([inCol(c, { desc: -3, goal: -2, info: -1 }[r], { kind: 'note', h: 110, data: { role: r, text: el.value } })]);
+        delete el.dataset.busy; if (nt && nt.data.text !== el.value) { nt.data = { ...nt.data, text: el.value }; saveData(nt); } return;
+      }
+      const d = { ...nt.data, text: el.value }; delete d.html; nt.data = d; saveData(nt);
+    }));
+    box.querySelectorAll('[data-ctext]').forEach((el) => el.addEventListener('input', () => {
+      const m = cardOf(el); if (!m) return;
+      if (m.kind === 'image') m.data = { ...m.data, caption: el.value }; else { const d = { ...m.data, text: el.value }; delete d.html; m.data = d; }
+      saveData(m);
+    }));
+    box.querySelectorAll('[data-cadd]').forEach((el) => el.addEventListener('change', () => { if (!el.value) return; const c = colOf(el); c.data = { ...c.data, scene: { ...c.data.scene, chars: [...(c.data.scene.chars || []), el.value] } }; upd(c, ['data']); draw(); }));
+    box.querySelectorAll('[data-crm]').forEach((b) => b.addEventListener('click', () => { const c = colOf(b); c.data = { ...c.data, scene: { ...c.data.scene, chars: (c.data.scene.chars || []).filter((x) => x !== b.dataset.crm) } }; upd(c, ['data']); draw(); }));
+    box.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', async () => {
+      const c = colOf(b); const shot = b.dataset.add === 'shot';
+      const [m] = await insert([inCol(c, nextCi(c), { kind: 'note', h: shot ? 120 : 140, data: shot ? { shot: true, text: '' } : { text: '' } })]);
+      if (!m) return; draw(); box.querySelector(`[data-card="${m.id}"] [data-ctext]`)?.focus();
     }));
     box.querySelectorAll('[data-cdel]').forEach((b) => b.addEventListener('click', async () => {
-      const s = sceneOf(b), c = cardOf(s, b); if (!c) return;
-      if ((c.text || c.img) && !(await confirmBox(c.t === 'note' ? 'Tirar esta nota?' : `Tirar o plano ${shotLabel(s, c)}?`, 'Tirar'))) return;
-      s.cards = s.cards.filter((x) => x !== c); draw(); save();
+      const c = colOf(b), m = cardOf(b); if (!m) return;
+      const has = m.kind === 'image' || plain(m.data) || m.data?.caption;
+      if (has && !(await confirmBox(isShot(m) ? `Tirar o plano ${shotLabel(c, m)}? Sai também do board.` : 'Tirar esta nota? Sai também do board.', 'Tirar'))) return;
+      const { error } = await sb.from('board_items').delete().eq('id', m.id); if (error) return toast(error.message);
+      st.items = st.items.filter((x) => x !== m); draw();
     }));
-    box.querySelectorAll('[data-smenu]').forEach((b) => b.addEventListener('click', () => sceneMenu(sceneOf(b))));
+    box.querySelectorAll('[data-smenu]').forEach((b) => b.addEventListener('click', () => sceneMenu(colOf(b))));
     box.querySelectorAll('[data-cimg]').forEach((b) => {
-      b.addEventListener('click', () => { const s = sceneOf(b), c = cardOf(s, b); if (c.img) viewImage(s, c); else pickImage(c); });
       b.addEventListener('dragover', (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); e.stopPropagation(); b.classList.add('drop-on'); } });
       b.addEventListener('dragleave', () => b.classList.remove('drop-on'));
-      b.addEventListener('drop', (e) => { const f = [...(e.dataTransfer?.files || [])].find((x) => x.type.startsWith('image/')); if (!f) return; e.preventDefault(); e.stopPropagation(); b.classList.remove('drop-on'); setImage(cardOf(sceneOf(b), b), f); });
+      b.addEventListener('drop', (e) => { const f = [...(e.dataTransfer?.files || [])].find((x) => x.type.startsWith('image/')); if (!f) return; e.preventDefault(); e.stopPropagation(); b.classList.remove('drop-on'); setImage(cardOf(b), f); });
       b.addEventListener('mouseenter', () => (st.hover = b)); b.addEventListener('mouseleave', () => (st.hover = null));
     });
     bindDrag();
   }
 
-  // ---------- arrastar: cenas (quadradinhos e cabeçalhos) e cartões entre cenas ----------
+  // ---------- arrastar: cenas e cartões entre cenas ----------
   let drag = null;
   function bindDrag() {
     const clear = () => box.querySelectorAll('.drop-before, .drop-after, .drop-on').forEach((x) => x.classList.remove('drop-before', 'drop-after', 'drop-on'));
-    const startScene = (el, id) => el.addEventListener('dragstart', (e) => { drag = { kind: 'scene', id }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', 'cena'); const col = el.closest('.es-col'); if (col) try { e.dataTransfer.setDragImage(col, 30, 20); } catch {} (col || el).classList.add('dragging'); });
+    const startScene = (el, id) => el.addEventListener('dragstart', (e) => { drag = { kind: 'scene', id }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', 'cena'); const col = el.closest('.es-col'); if (col) try { e.dataTransfer.setDragImage(col, 30, 20); } catch { /* nada */ } (col || el).classList.add('dragging'); });
     box.querySelectorAll('[data-sq]').forEach((el) => startScene(el, el.dataset.sq));
     box.querySelectorAll('.es-num[draggable]').forEach((el) => startScene(el, el.closest('[data-sc]').dataset.sc));
     box.querySelectorAll('[data-grip]').forEach((g) => g.addEventListener('dragstart', (e) => {
       const el = g.closest('[data-card]'); e.stopPropagation();
       drag = { kind: 'card', id: el.dataset.card }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', 'plano');
-      try { e.dataTransfer.setDragImage(el, 20, 20); } catch {} el.classList.add('dragging');
+      try { e.dataTransfer.setDragImage(el, 20, 20); } catch { /* nada */ } el.classList.add('dragging');
     }));
     box.querySelectorAll('[draggable]').forEach((el) => el.addEventListener('dragend', () => { drag = null; clear(); box.querySelectorAll('.dragging').forEach((x) => x.classList.remove('dragging')); }));
-
-    // largar uma cena antes ou depois de outra (no quadradinho ou na coluna)
     box.querySelectorAll('[data-sq], .es-col').forEach((el) => {
       const id = el.dataset.sq || el.dataset.sc;
       el.addEventListener('dragover', (e) => {
-        if (drag?.kind === 'scene' && drag.id !== id) {
-          e.preventDefault(); const r = el.getBoundingClientRect(); const after = e.clientX > r.left + r.width / 2;
-          clear(); el.classList.add(after ? 'drop-after' : 'drop-before');
-        } else if (drag?.kind === 'card' && el.classList.contains('es-col')) {
+        if (drag?.kind === 'scene' && drag.id !== id) { e.preventDefault(); const r = el.getBoundingClientRect(); clear(); el.classList.add(e.clientX > r.left + r.width / 2 ? 'drop-after' : 'drop-before'); }
+        else if (drag?.kind === 'card' && el.classList.contains('es-col')) {
           e.preventDefault(); clear(); el.classList.add('drop-on');
           const over = e.target.closest('[data-card]'); if (over && over.dataset.card !== drag.id) { const r = over.getBoundingClientRect(); over.classList.add(e.clientY > r.top + r.height / 2 ? 'drop-after' : 'drop-before'); }
         }
       });
-      el.addEventListener('drop', (e) => {
-        if (!drag) return; e.preventDefault();
-        if (drag.kind === 'scene' && drag.id !== id) {
+      el.addEventListener('drop', async (e) => {
+        if (!drag) return; e.preventDefault(); const dg = drag; drag = null;
+        if (dg.kind === 'scene' && dg.id !== id) {
           const r = el.getBoundingClientRect(); const after = e.clientX > r.left + r.width / 2;
-          const list = S(); const from = list.findIndex((s) => s.id === drag.id); const [s] = list.splice(from, 1);
-          let to = list.findIndex((x) => x.id === id) + (after ? 1 : 0); list.splice(to, 0, s);
-        } else if (drag.kind === 'card' && el.classList.contains('es-col')) {
-          let c = null; S().forEach((s) => { const k = s.cards.findIndex((x) => x.id === drag.id); if (k >= 0) [c] = s.cards.splice(k, 1); });
-          if (!c) return;
-          const dest = S().find((s) => s.id === id); const over = e.target.closest('[data-card]');
-          let at = dest.cards.length;
-          if (over) { const k = dest.cards.findIndex((x) => x.id === over.dataset.card); if (k >= 0) { const r = over.getBoundingClientRect(); at = k + (e.clientY > r.top + r.height / 2 ? 1 : 0); } }
-          dest.cards.splice(at, 0, c);
-        } else return;
-        drag = null; draw(); save();
+          const list = scenes(); const [s] = list.splice(list.findIndex((c) => c.id === dg.id), 1);
+          list.splice(list.findIndex((c) => c.id === id) + (after ? 1 : 0), 0, s); return setOrder(list);
+        }
+        if (dg.kind === 'card' && el.classList.contains('es-col')) {
+          const m = byId(dg.id); const dest = byId(id); if (!m || !dest) return;
+          const list = cardsOf(dest).filter((x) => x.id !== m.id); const over = e.target.closest('[data-card]');
+          let at = list.length;
+          if (over && over.dataset.card !== m.id) { const k = list.findIndex((x) => x.id === over.dataset.card); if (k >= 0) { const r = over.getBoundingClientRect(); at = k + (e.clientY > r.top + r.height / 2 ? 1 : 0); } }
+          list.splice(at, 0, m);
+          const ch = new Set();
+          list.forEach((x, i) => { if (x.data.col !== dest.id || x.data.ci !== i) { x.data = { ...x.data, col: dest.id, ci: i }; ch.add(x); } });
+          if (ch.has(m)) { m.x = dest.x + 10; m.w = COL_W - 20; }
+          draw(); await Promise.all([...ch].map((x) => upd(x, x === m ? ['data', 'x', 'w'] : ['data'])));
+        }
       });
     });
   }
 
-  // ---------- vista em board: as cenas pela ordem, e espaço livre à volta para imagens e notas ----------
-  // As cenas ficam arrumadas pela ordem (5 por fila) enquanto ninguém as arrastar à mão; "Arrumar pela ordem" volta a pô-las assim.
-  // Imagens e notas soltas ficam em data.free = [{ id, t: 'img' | 'note', x, y, w, img, text }].
-  const TW = 260, GX = 300, GY = 400, PER = 5, PAD = 40;
-  function arrange() { S().forEach((s, i) => { s.bx = PAD + (i % PER) * GX; s.by = PAD + Math.floor(i / PER) * GY; }); }
-  const F = () => st.data.free;
-  function boardHTML() {
-    S().forEach((s, i) => { if (s.bx == null) { s.bx = PAD + (i % PER) * GX; s.by = PAD + Math.floor(i / PER) * GY; } });
-    const W = Math.max(1600, ...S().map((s) => s.bx + TW + 400), ...F().map((x) => x.x + (x.w || 240) + 400));
-    const H = Math.max(1000, ...S().map((s) => s.by + GY + 300), ...F().map((x) => x.y + 600));
-    const tile = (s) => {
-      const i = S().indexOf(s); const shots = s.cards.filter((c) => c.t === 'shot'); const notes = s.cards.length - shots.length;
-      const imgs = shots.filter((c) => c.img && st.urls[c.img]).slice(0, 4);
-      return `<article class="es-tile" data-tile="${s.id}" style="left:${s.bx}px;top:${s.by}px;--sc:${esc(s.color || SCENE_COLORS[0])}">
-        <header class="es-th" ${canEdit ? 'data-move' : ''}><span class="es-num">${num(i)}</span><b>${esc(s.title || 'Cena sem título')}</b></header>
-        ${s.orig && s.orig !== num(i) ? `<p class="es-was">No guião era a cena ${esc(s.orig)}</p>` : ''}
-        ${s.desc ? `<p class="es-td">${esc(s.desc)}</p>` : ''}
-        ${s.chars.length ? `<p class="es-tc">${s.chars.map(charName).filter(Boolean).map(esc).join(' · ')}</p>` : ''}
-        ${imgs.length ? `<div class="es-thumbs n${imgs.length}">${imgs.map((c) => `<img src="${esc(st.urls[c.img])}" alt="" draggable="false" loading="lazy">`).join('')}</div>` : canEdit ? '<div class="es-tdrop">Larga aqui uma imagem para criar um plano</div>' : ''}
-        <footer class="muted small">${shots.length} ${shots.length === 1 ? 'plano' : 'planos'}${notes ? ` · ${notes} ${notes === 1 ? 'nota' : 'notas'}` : ''}<button type="button" class="link-btn small" data-open>Abrir</button></footer>
-      </article>`;
-    };
-    const free = (x) => x.t === 'note'
-      ? `<div class="es-fi es-fnote" data-fi="${x.id}" style="left:${x.x}px;top:${x.y}px;width:${x.w || 220}px">${canEdit ? '<span class="es-fgrip" data-move aria-hidden="true"></span>' : ''}<textarea data-ftext rows="3" placeholder="Nota" aria-label="Nota" ${canEdit ? '' : 'readonly'}>${esc(x.text || '')}</textarea>${canEdit ? `<button type="button" class="es-x" data-fdel aria-label="Tirar esta nota">${ICON.close}</button><span class="es-rs" data-resize aria-hidden="true"></span>` : ''}</div>`
-      : `<figure class="es-fi es-fimg" data-fi="${x.id}" style="left:${x.x}px;top:${x.y}px;width:${x.w || 240}px" ${canEdit ? 'data-move' : ''}><img src="${esc(st.urls[x.img] || '')}" alt="" draggable="false">${canEdit ? `<button type="button" class="es-x" data-fdel aria-label="Tirar esta imagem">${ICON.close}</button><span class="es-rs" data-resize aria-hidden="true"></span>` : ''}</figure>`;
-    return `${canEdit ? `<div class="es-btools"><button type="button" class="btn ghost sm" data-faddimg>${ICON.image} Imagem</button><button type="button" class="btn ghost sm" data-faddnote>${ICON.note} Nota</button>${S().length ? '<button type="button" class="btn ghost sm" data-arrange>Arrumar pela ordem</button>' : ''}<span class="muted small">Arrasta ou cola imagens para o board. Larga uma imagem em cima de uma cena para ela virar um plano.</span></div>` : ''}
-      <div class="es-board" data-board><div class="es-plane" style="width:${W}px;height:${H}px">${S().map(tile).join('')}${F().map(free).join('')}</div></div>`;
-  }
-  const viewCenter = () => { const bd = box.querySelector('.es-board'); if (!bd) return [PAD, PAD]; return [Math.round(bd.scrollLeft + bd.clientWidth / 2 - 120 + (Math.random() * 40 - 20)), Math.round(bd.scrollTop + Math.min(bd.clientHeight, 600) / 2 - 100 + (Math.random() * 40 - 20))]; };
-  const tileAt = (cx, cy, skip) => [...box.querySelectorAll('[data-tile]')].find((t) => { if (t === skip) return false; const r = t.getBoundingClientRect(); return cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom; });
-  async function addFree(file, x, y) {
-    try { toast('A enviar a imagem…'); const up = await uploadImage(p.id, 'brainstorm', file); Object.assign(st.urls, await signedUrls([up.path])); F().push({ id: rid(), t: 'img', x, y, w: 240, img: up.path }); draw(); saveNow(); }
-    catch (e) { toast(e.message || String(e)); }
-  }
-  async function imageToScene(sc, file, path) {
-    let img = path;
-    if (!img) { try { toast('A enviar a imagem…'); const up = await uploadImage(p.id, 'brainstorm', file); img = up.path; Object.assign(st.urls, await signedUrls([img])); } catch (e) { return toast(e.message || String(e)); } }
-    sc.cards.push({ id: rid(), t: 'shot', text: '', img, ref: null }); draw(); saveNow();
-    toast(`A imagem passou a ser o plano ${shotLabel(sc, sc.cards.at(-1))}.`);
-  }
-  function openInCols(id) {
-    try { localStorage.setItem(VKEY, 'cols'); } catch {} draw();
-    const col = box.querySelector(`.es-col[data-sc="${id}"]`); if (col) { col.scrollIntoView({ block: 'nearest', inline: 'center' }); col.classList.add('flash'); setTimeout(() => col.classList.remove('flash'), 900); }
-  }
-  function bindBoard() {
-    const bd = box.querySelector('.es-board'); if (!bd) return;
-    const plane = bd.querySelector('.es-plane');
-    box.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => openInCols(b.closest('[data-tile]').dataset.tile)));
-    if (!canEdit) return;
-    box.querySelector('[data-arrange]')?.addEventListener('click', () => { st.data.boardAuto = true; arrange(); draw(); save(); });
-    box.querySelector('[data-faddnote]')?.addEventListener('click', () => { const [x, y] = viewCenter(); const n = { id: rid(), t: 'note', x, y, w: 220, text: '' }; F().push(n); draw(); save(); box.querySelector(`[data-fi="${n.id}"] textarea`)?.focus(); });
-    box.querySelector('[data-faddimg]')?.addEventListener('click', () => {
-      const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.multiple = true;
-      inp.addEventListener('change', async () => { let k = 0; for (const f of inp.files) { const [x, y] = viewCenter(); await addFree(f, x + k * 30, y + k * 30); k++; } }); inp.click();
-    });
-    box.querySelectorAll('[data-ftext]').forEach((t) => t.addEventListener('input', () => { const it = F().find((x) => x.id === t.closest('[data-fi]').dataset.fi); if (it) { it.text = t.value; save(); } }));
-    box.querySelectorAll('[data-fdel]').forEach((b) => b.addEventListener('click', async (e) => {
-      e.stopPropagation(); const it = F().find((x) => x.id === b.closest('[data-fi]').dataset.fi); if (!it) return;
-      if ((it.text || it.img) && !(await confirmBox(it.t === 'note' ? 'Tirar esta nota do board?' : 'Tirar esta imagem do board?', 'Tirar'))) return;
-      st.data.free = F().filter((x) => x !== it); draw(); save();
-    }));
-    // ficheiros largados no board (ou em cima de uma cena)
-    bd.addEventListener('dragover', (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); box.querySelectorAll('.es-tile.drop-on').forEach((t) => t.classList.remove('drop-on')); tileAt(e.clientX, e.clientY)?.classList.add('drop-on'); } });
-    bd.addEventListener('drop', async (e) => {
-      const files = [...(e.dataTransfer?.files || [])].filter((x) => x.type.startsWith('image/')); if (!files.length) return; e.preventDefault();
-      const t = tileAt(e.clientX, e.clientY); box.querySelectorAll('.es-tile.drop-on').forEach((x) => x.classList.remove('drop-on'));
-      const r = plane.getBoundingClientRect();
-      for (let k = 0; k < files.length; k++) {
-        if (t) await imageToScene(S().find((s) => s.id === t.dataset.tile), files[k]);
-        else await addFree(files[k], Math.round(e.clientX - r.left - 120 + k * 30), Math.round(e.clientY - r.top - 80 + k * 30));
-      }
-    });
-    // mover cenas, imagens e notas; mudar o tamanho de imagens e notas
-    plane.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || e.target.closest('textarea, button, input, select')) return;
-      const rs = e.target.closest('[data-resize]'); const mv = e.target.closest('[data-move]'); if (!rs && !mv) return;
-      const el = (rs || mv).closest('[data-tile], [data-fi]'); if (!el) return;
-      e.preventDefault();
-      const isTile = !!el.dataset.tile;
-      const it = isTile ? S().find((s) => s.id === el.dataset.tile) : F().find((x) => x.id === el.dataset.fi);
-      const sx = e.clientX, sy = e.clientY, ox = isTile ? it.bx : it.x, oy = isTile ? it.by : it.y, ow = it.w || el.offsetWidth;
-      let movedPx = 0, target = null;
-      el.setPointerCapture?.(e.pointerId); el.classList.add('lifting');
-      const onMove = (ev) => {
-        const dx = ev.clientX - sx, dy = ev.clientY - sy; movedPx = Math.max(movedPx, Math.abs(dx) + Math.abs(dy));
-        if (rs) { it.w = Math.max(120, Math.min(900, Math.round(ow + dx))); el.style.width = it.w + 'px'; return; }
-        const nx = Math.max(0, Math.round(ox + dx)), ny = Math.max(0, Math.round(oy + dy));
-        if (isTile) { it.bx = nx; it.by = ny; } else { it.x = nx; it.y = ny; }
-        el.style.left = nx + 'px'; el.style.top = ny + 'px';
-        if (!isTile && it.t === 'img') { const t = tileAt(ev.clientX, ev.clientY, el); if (t !== target) { target?.classList.remove('drop-on'); target = t; t?.classList.add('drop-on'); } }
-      };
-      const onUp = () => {
-        el.removeEventListener('pointermove', onMove); el.removeEventListener('pointerup', onUp); el.removeEventListener('pointercancel', onUp); el.classList.remove('lifting'); target?.classList.remove('drop-on');
-        if (movedPx < 4) { if (isTile) return; if (it.t === 'img') return viewFree(it); return; }
-        if (isTile) st.data.boardAuto = false;
-        if (target) { const sc = S().find((s) => s.id === target.dataset.tile); st.data.free = F().filter((x) => x !== it); return imageToScene(sc, null, it.img); }
-        if (!rs) { const W = plane.offsetWidth, H = plane.offsetHeight; if (ox + 600 > W - 400 || oy + 600 > H - 300) { save(); return draw(); } }
-        save();
-      };
-      el.addEventListener('pointermove', onMove); el.addEventListener('pointerup', onUp); el.addEventListener('pointercancel', onUp);
-    });
-    box.querySelectorAll('[data-tile]').forEach((t) => t.addEventListener('dblclick', (e) => { if (!e.target.closest('button')) openInCols(t.dataset.tile); }));
-  }
-  function viewFree(it) {
-    const m = modal(`<div class="es-view"><img src="${esc(st.urls[it.img] || '')}" alt=""></div><div class="row end"><button type="button" class="btn primary" data-close>Fechar</button></div>`, { wide: true });
-    return m;
-  }
-
   // ---------- imagens dos planos ----------
-  function pickImage(c) {
+  function pickImage(m) {
     const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
-    inp.addEventListener('change', () => inp.files[0] && setImage(c, inp.files[0])); inp.click();
+    inp.addEventListener('change', () => inp.files[0] && setImage(m, inp.files[0])); inp.click();
   }
-  async function setImage(c, file) {
-    if (!c) return;
+  async function setImage(m, file) {
+    if (!m) return;
     try {
       toast('A enviar a imagem…');
       const up = await uploadImage(p.id, 'brainstorm', file);
-      c.img = up.path; Object.assign(st.urls, await signedUrls([up.path])); draw(); saveNow();
+      const text = m.kind === 'image' ? m.data.caption || '' : plain(m.data);
+      const d = { ...m.data, path: up.path, w: up.w, h: up.h, caption: text }; delete d.shot; delete d.text; delete d.html; delete d.thumb; delete d.shared;
+      m.kind = 'image'; m.data = d; m.h = Math.round((COL_W - 20) * (up.h / up.w)) || 160;
+      Object.assign(st.urls, await signedUrls([up.path])); draw(); await upd(m, ['kind', 'data', 'h']);
     } catch (e) { toast(e.message || String(e)); }
   }
   const onPaste = (e) => {
     if (!document.body.contains(box)) return document.removeEventListener('paste', onPaste);
-    if (!canEdit || e.target.closest?.('input, textarea')) return;
+    if (!canEdit || !st.hover || e.target.closest?.('input, textarea')) return;
     const f = [...(e.clipboardData?.files || [])].find((x) => x.type.startsWith('image/')); if (!f) return;
-    if (!st.hover && getView() === 'board') { e.preventDefault(); const [x, y] = viewCenter(); return addFree(f, x, y); }
-    if (!st.hover) return;
-    e.preventDefault(); const b = st.hover; setImage(cardOf(sceneOf(b), b), f);
+    e.preventDefault(); setImage(cardOf(st.hover), f);
   };
   document.addEventListener('paste', onPaste);
-
-  function viewImage(s, c) {
-    const m = modal(`<div class="es-view"><img src="${esc(st.urls[c.img] || '')}" alt="Imagem de referência do plano ${shotLabel(s, c)}"></div>
-      <div class="row between wrap-gap"><span class="muted small">Plano ${shotLabel(s, c)}${c.text ? ` · ${esc(c.text.slice(0, 80))}` : ''}</span>
-      <div class="row">${canEdit ? `<button type="button" class="btn ghost" data-swap>Trocar</button><button type="button" class="btn ghost" data-rm>${ICON.trash} Tirar</button>` : ''}<button type="button" class="btn primary" data-close>Fechar</button></div></div>`, { wide: true });
-    m.el.querySelector('[data-swap]')?.addEventListener('click', () => { m.close(); pickImage(c); });
-    m.el.querySelector('[data-rm]')?.addEventListener('click', () => { c.img = null; m.close(); draw(); save(); });
+  function viewImage(col, m) {
+    const mm = modal(`<div class="es-view"><img src="${esc(st.urls[m.data.path] || imgUrl(m) || '')}" alt="Imagem de referência do plano ${shotLabel(col, m)}"></div>
+      <div class="row between wrap-gap"><span class="muted small">Plano ${shotLabel(col, m)}${m.data.caption ? ` · ${esc(m.data.caption.slice(0, 80))}` : ''}</span>
+      <div class="row">${canEdit ? '<button type="button" class="btn ghost" data-swap>Trocar</button>' : ''}<button type="button" class="btn primary" data-close>Fechar</button></div></div>`, { wide: true });
+    if (!st.urls[m.data.path]) signedUrls([m.data.path]).then((u) => { Object.assign(st.urls, u); const i = mm.el.querySelector('.es-view img'); if (i && u[m.data.path]) i.src = u[m.data.path]; });
+    mm.el.querySelector('[data-swap]')?.addEventListener('click', () => { mm.close(); pickImage(m); });
   }
 
   // ---------- opções da cena ----------
-  function sceneMenu(s) {
-    const i = S().indexOf(s);
-    const m = modal(`<h2>Cena ${num(i)}${s.title ? ` · ${esc(s.title)}` : ''}</h2>
-      <div class="field"><label>Cor</label><div class="es-colors">${SCENE_COLORS.map((c) => `<button type="button" class="es-color ${c === s.color ? 'on' : ''}" data-col="${c}" style="--sc:${c}" aria-label="Cor ${c}"></button>`).join('')}</div></div>
-      <div class="row wrap-gap"><button type="button" class="btn ghost" data-dup>${ICON.copy} Duplicar</button>${i > 0 ? `<button type="button" class="btn ghost" data-left>← Passar para antes</button>` : ''}${i < S().length - 1 ? '<button type="button" class="btn ghost" data-right>Passar para depois →</button>' : ''}</div>
-      <p class="muted small">${s.ref ? 'Tirar a cena daqui não a apaga do guião: só sai deste brainstorm.' : 'Esta cena só existe neste brainstorm.'}</p>
+  const COLORS = ['', '#4f6ef7', '#f97316', '#34d399', '#ec4899', '#a78bfa', '#facc15', '#38bdf8', '#f43f5e'];
+  function sceneMenu(col) {
+    const list = scenes(); const i = list.indexOf(col); const n = num(col);
+    const m = modal(`<h2>Cena ${n}${col.data.title ? ` · ${esc(col.data.title)}` : ''}</h2>
+      <div class="field"><label>Cor</label><div class="es-colors">${COLORS.map((c) => `<button type="button" class="es-color ${(col.data.bg || '') === c ? 'on' : ''}" data-col="${c}" style="--sc:${c || '#8e8e93'}" aria-label="${c ? `Cor ${c}` : 'Sem cor'}"></button>`).join('')}</div></div>
+      <div class="row wrap-gap">${i > 0 ? '<button type="button" class="btn ghost" data-left>← Passar para antes</button>' : ''}${i < list.length - 1 ? '<button type="button" class="btn ghost" data-right>Passar para depois →</button>' : ''}<a class="btn ghost" href="${base}/b/${st.bid}">${ICON.board} Ver no board</a></div>
+      <p class="muted small">${col.data.scene.ref ? 'Tirar a cena daqui não a apaga do guião: só sai deste brainstorm.' : 'Esta cena só existe neste brainstorm.'}</p>
       <div class="row between"><button type="button" class="btn ghost danger-text" data-del>${ICON.trash} Tirar a cena</button><button type="button" class="btn primary" data-close>Feito</button></div>`);
-    const done = () => { m.close(); draw(); save(); };
-    m.el.querySelectorAll('[data-col]').forEach((b) => b.addEventListener('click', () => { s.color = b.dataset.col; done(); }));
-    m.el.querySelector('[data-dup]').addEventListener('click', () => { S().splice(i + 1, 0, { ...JSON.parse(JSON.stringify(s)), id: rid(), ref: null, orig: '', title: s.title ? `${s.title} (cópia)` : '', cards: s.cards.map((c) => ({ ...c, id: rid(), ref: null })) }); done(); });
-    m.el.querySelector('[data-left]')?.addEventListener('click', () => { S().splice(i, 1); S().splice(i - 1, 0, s); done(); });
-    m.el.querySelector('[data-right]')?.addEventListener('click', () => { S().splice(i, 1); S().splice(i + 1, 0, s); done(); });
+    m.el.querySelectorAll('[data-col]').forEach((b) => b.addEventListener('click', () => { const d = { ...col.data }; if (b.dataset.col) d.bg = b.dataset.col; else delete d.bg; col.data = d; upd(col, ['data']); m.close(); draw(); }));
+    m.el.querySelector('[data-left]')?.addEventListener('click', () => { list.splice(i, 1); list.splice(i - 1, 0, col); m.close(); setOrder(list); });
+    m.el.querySelector('[data-right]')?.addEventListener('click', () => { list.splice(i, 1); list.splice(i + 1, 0, col); m.close(); setOrder(list); });
     m.el.querySelector('[data-del]').addEventListener('click', async () => {
-      m.close();
-      if ((s.desc || s.cards.length) && !(await confirmBox(`Tirar a cena ${num(i)} e ${s.cards.length} ${s.cards.length === 1 ? 'cartão' : 'cartões'} deste brainstorm?`, 'Tirar'))) return;
-      st.data.scenes = S().filter((x) => x !== s); draw(); save();
+      m.close(); const mem = members(col);
+      if (!(await confirmBox(`Tirar a cena ${n}${mem.length ? ` e os ${mem.length} cartões que tem dentro` : ''}? Sai também do board.`, 'Tirar'))) return;
+      const ids = [col.id, ...mem.map((x) => x.id)];
+      const { error } = await sb.from('board_items').delete().in('id', ids); if (error) return toast(error.message);
+      st.items = st.items.filter((x) => !ids.includes(x.id)); draw();
     });
   }
 
@@ -401,17 +405,17 @@ export async function estruturaTool(box, p, tool) {
       <div class="row end"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn primary">Criar</button></div></form>`);
     m.el.querySelector('form').addEventListener('submit', async (e) => {
       e.preventDefault(); const title = e.target.t.value.trim(); if (!title) return;
-      const { data: row, error } = await sb.from('boards').insert({ project_id: p.id, parent_id: tool.id, title, kind: 'board', position: st.kids.length, data: {} }).select().single();
+      const { data: row, error } = await sb.from('boards').insert({ project_id: p.id, parent_id: tool.id, title, kind: 'board', position: st.kids.length + 1, data: {} }).select().single();
       if (error) return toast(error.message);
-      if (Array.isArray(p._boards)) p._boards.push(row); // o board abre logo, sem esperar que o projeto volte a carregar
+      if (Array.isArray(p._boards)) p._boards.push(row);
       m.close(); location.hash = `${base}/b/${row.id}`;
     });
   }
 
   // ---------- aplicar ao filme ----------
   function applyModal() {
-    const mv = moved().length, news = S().filter((s) => !s.ref).length;
-    const newShots = S().reduce((n, s) => n + s.cards.filter((c) => c.t === 'shot' && !c.ref).length, 0);
+    const sc = scenes(); const mv = moved().length, news = sc.filter((c) => !c.data.scene.ref).length;
+    const newShots = sc.reduce((n, c) => n + cardsOf(c).filter((m) => isShot(m) && !m.data.shot_ref).length, 0);
     const gone = missingReal().length;
     const m = modal(`<h2>Aplicar ao filme?</h2>
       <p>A ordem deste brainstorm passa a ser a ordem das cenas no guião, na shotlist e no storyboard.</p>
@@ -432,31 +436,30 @@ export async function estruturaTool(box, p, tool) {
   }
   async function apply(renum) {
     try {
-      const list = S();
+      const list = scenes();
       for (let i = 0; i < list.length; i++) {
-        const s = list[i]; const r = s.ref && st.real.find((x) => x.id === s.ref);
-        const number = renum || !r ? num(i) : r.number;
-        const fields = { position: i, heading: s.title || '', note: s.desc || '', character_ids: s.chars, ...(renum || !r ? { number } : {}) };
+        const col = list[i]; const sc = col.data.scene; const r = sc.ref && st.real.find((x) => x.id === sc.ref);
+        const number = renum || !r ? String(i + 1) : r.number;
+        const fields = { position: i, heading: col.data.title || '', note: plain(roleOf(col, 'desc')?.data) || null, character_ids: sc.chars || [], ...(renum || !r ? { number } : {}) };
+        let sid = r?.id;
         if (r) { const { error } = await sb.from('scenes').update(fields).eq('id', r.id); if (error) throw error; }
-        else {
-          const { data, error } = await sb.from('scenes').insert({ project_id: p.id, ...fields, number }).select('id').single(); if (error) throw error;
-          s.ref = data.id;
-        }
-        s.orig = number;
+        else { const { data, error } = await sb.from('scenes').insert({ project_id: p.id, ...fields, number }).select('id').single(); if (error) throw error; sid = data.id; }
+        col.data = { ...col.data, scene: { ...sc, ref: sid, orig: number } }; await upd(col, ['data']);
         let k = 0;
-        for (const c of s.cards) {
-          if (c.t !== 'shot') continue; k++;
-          const f = { scene_id: s.ref, position: k, description: c.text || '', image_path: c.img || null };
-          if (c.ref && st.realShots.some((x) => x.id === c.ref)) { const { error } = await sb.from('shots').update({ ...f, ...(renum ? { code: `${number}.${k}` } : {}), updated_at: new Date().toISOString() }).eq('id', c.ref); if (error) throw error; }
-          else { const { data, error } = await sb.from('shots').insert({ project_id: p.id, ...f, code: `${number}.${k}` }).select('id').single(); if (error) throw error; c.ref = data.id; }
+        for (const m of cardsOf(col).filter(isShot)) {
+          k++;
+          const f = { scene_id: sid, position: k, description: (m.kind === 'image' ? m.data.caption : plain(m.data)) || '', ...(m.kind === 'image' ? { image_path: m.data.path } : {}) };
+          if (m.data.shot_ref && st.realShots.some((x) => x.id === m.data.shot_ref)) { const { error } = await sb.from('shots').update({ ...f, ...(renum ? { code: `${number}.${k}` } : {}), updated_at: new Date().toISOString() }).eq('id', m.data.shot_ref); if (error) throw error; }
+          else {
+            const { data, error } = await sb.from('shots').insert({ project_id: p.id, ...f, code: `${number}.${k}` }).select('id').single(); if (error) throw error;
+            m.data = { ...m.data, shot_ref: data.id }; await upd(m, ['data']);
+          }
         }
       }
-      // as cenas do guião que não estão aqui vão para o fim, pela ordem que tinham
       const rest = missingReal();
       for (let j = 0; j < rest.length; j++) { const { error } = await sb.from('scenes').update({ position: list.length + j }).eq('id', rest[j].id); if (error) throw error; }
-      await saveNow();
       return true;
-    } catch (e) { toast('Não foi possível aplicar tudo: ' + (e.message || e)); await saveNow(); return false; }
+    } catch (e) { toast('Não foi possível aplicar tudo: ' + (e.message || e)); return false; }
   }
 
   box.innerHTML = '<p class="muted">A carregar…</p>';

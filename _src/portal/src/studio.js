@@ -1680,6 +1680,15 @@ async function boardView(projectId, boardId) {
   import('./miniplayer.js').then((m) => m.miniPlayer(p, { page: 'b', sub: boardId, base: projBase(p) })).catch(() => {});
   const bp = boardPresence(cur.id);
   onCleanup(() => bp.leave());
+  // board das cenas de um Brainstorm: ferramenta "Cena" e caminho de volta para a vista em colunas
+  const parTool = cur.parent_id && boards.find((x) => x.id === cur.parent_id && x.kind === 'estrutura');
+  if (parTool) sb.from('boards').select('data').eq('id', parTool.id).maybeSingle().then(({ data }) => {
+    if (data?.data?.board_id !== cur.id || !app.querySelector('.pv-top')) return;
+    app.querySelector('.pv-top').insertAdjacentHTML('beforeend', `<div class="es-seg pv-seg" role="group" aria-label="Ver as cenas"><a href="${base}/f/${parTool.id}" aria-pressed="false">${ICON.columns}Colunas</a><button type="button" aria-pressed="true">${ICON.board}Board</button></div>`);
+    if (p.canEdit === false) return;
+    const tb = app.querySelector('.pv-tools'); tb.insertAdjacentHTML('afterbegin', `<button type="button" data-scene title="Nova cena (uma coluna numerada)" aria-label="Juntar uma cena">${ICON.columns}<span>Cena</span></button>`);
+    tb.querySelector('[data-scene]').addEventListener('click', () => board.add('scene'));
+  });
   const { mountBoard } = await boardMod;
   if (!app.querySelector('.pv-board')) return;
   const board = mountBoard(app.querySelector('.pv-board'), {
