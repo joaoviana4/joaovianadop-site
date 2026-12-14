@@ -309,7 +309,10 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     const fr = el.querySelector('.img-crop'); if (!fr) return;
     const img = fr.querySelector('img');
     // imagens antigas sem tamanho guardado: lê-se quando a imagem carregar
-    if (!it.data?.w || !it.data?.h) { img?.addEventListener('load', () => { if (!img.naturalWidth) return; it.data = { ...(it.data || {}), w: img.naturalWidth, h: img.naturalHeight }; imageCrop(it, el); }, { once: true }); return; }
+    if (!it.data?.w || !it.data?.h) { img?.addEventListener('load', () => { if (!img.naturalWidth) return; it.data = { ...(it.data || {}), w: img.naturalWidth, h: img.naturalHeight }; save(it, ['data'], 400);
+      // o cartão passa a ter a proporção da imagem (sem cortes); numa coluna, a coluna volta a arrumar-se
+      if (it.data.col && items.get(it.data.col)) layoutCol(items.get(it.data.col)); else if (!it.data.crop) { const h = Math.round(it.w * img.naturalHeight / img.naturalWidth); if (h && Math.abs(h - it.h) > 2) { it.h = h; el.style.height = h + 'px'; save(it, ['h'], 400); } }
+      imageCrop(it, el); }, { once: true }); return; }
     let s0 = null, cc = null;
     const nat = () => ({ w: it.data.w, h: it.data.h });
     cropSliders(fr, {
