@@ -113,6 +113,7 @@ export async function estruturaTool(home, p, tool) {
     }
     await loadTasks();
     await loadUrls();
+    st.loaded = true;
     draw();
   }
   async function loadTasks() {
@@ -236,9 +237,9 @@ export async function estruturaTool(home, p, tool) {
   const FKEY = `es-fs:${tool.id}`;
   function setFs(on) {
     st.fs = on; try { localStorage.setItem(FKEY, on ? '1' : '0'); } catch { /* nada */ }
-    if (on) { fsHost = document.createElement('div'); fsHost.className = 'es-fshost'; document.body.appendChild(fsHost); home.innerHTML = '<p class="muted">Em ecrã inteiro.</p>'; box = fsHost; }
+    if (on) { if (!fsHost) fsHost = document.querySelector('.es-fshost'); if (!fsHost) { fsHost = document.createElement('div'); fsHost.className = 'es-fshost'; document.body.appendChild(fsHost); } home.innerHTML = '<p class="muted">Em ecrã inteiro.</p>'; box = fsHost; }
     else { fsHost?.remove(); fsHost = null; box = home; }
-    draw();
+    if (st.loaded) draw(); else box.innerHTML = `<div class="es ${on ? 'fs' : ''}"><p class="muted">A carregar…</p></div>`;
   }
   const onKey = (e) => { if (e.key === 'Escape' && st.fs && !document.querySelector('#modal.open')) setFs(false); };
   document.addEventListener('keydown', onKey);
@@ -568,9 +569,9 @@ export async function estruturaTool(home, p, tool) {
   }
 
   box.innerHTML = '<p class="muted">A carregar…</p>';
+  // quem saiu em ecrã inteiro volta a encontrar o Brainstorm em ecrã inteiro, logo desde o início (sem piscar)
+  try { if (localStorage.getItem(FKEY) === '1') setFs(true); } catch { /* nada */ }
   const obs = new MutationObserver(() => { if (!document.body.contains(home)) { st.dead = true; fsHost?.remove(); document.removeEventListener('paste', onPaste); document.removeEventListener('keydown', onKey); document.body.classList.remove('es-fs-on'); obs.disconnect(); } });
   obs.observe(document.body, { childList: true, subtree: true });
   await load();
-  // quem saiu em ecrã inteiro volta a encontrar o Brainstorm em ecrã inteiro
-  try { if (!st.dead && localStorage.getItem(FKEY) === '1' && document.body.contains(home)) setFs(true); } catch { /* nada */ }
 }

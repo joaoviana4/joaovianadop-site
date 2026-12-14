@@ -1193,7 +1193,11 @@ async function renderToolBody(box, p, tool) {
   if (tool.kind === 'distribution') (await import('./distribution.js')).distributionTool(box, p, tool);
   if (tool.kind === 'topics') (await import('./topics.js')).topicsTool(box, p, tool);
   if (tool.kind === 'calendar') (await import('./calendar.js')).calendarTool(box, p, tool);
-  if (tool.kind === 'estrutura') (await import('./estrutura.js')).estruturaTool(box, p, tool);
+  if (tool.kind === 'estrutura') {
+    // Brainstorm deixado em ecrã inteiro: a camada aparece já, antes de o código e os dados chegarem
+    try { if (localStorage.getItem(`es-fs:${tool.id}`) === '1' && !document.querySelector('.es-fshost')) document.body.insertAdjacentHTML('beforeend', '<div class="es-fshost"><div class="es fs"><p class="muted">A carregar…</p></div></div>'); } catch { /* nada */ }
+    (await import('./estrutura.js')).estruturaTool(box, p, tool);
+  }
   if (tool.kind === 'lightmap') {
     const { data: chars } = await sb.from('characters').select('name, actor').eq('project_id', p.id).order('position');
     const lm = (await lazy.lightmap()).lightmapTool(box, p, tool, { characters: (chars || []).map((c) => c.name), base: projBase(p) });
