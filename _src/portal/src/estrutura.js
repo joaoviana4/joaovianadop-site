@@ -221,13 +221,33 @@ export async function estruturaTool(home, p, tool, opts = {}) {
     if (st.fs && opts.nav) sideNav();
     const cols = box.querySelector('.es-cols'); if (cols) { cols.scrollLeft = scroll; cols.scrollTop = st.scrollTop || 0; }
     document.body.classList.toggle('es-fs-on', st.fs);
-    box.querySelectorAll('.es textarea').forEach((t) => { grow(t); t.addEventListener('input', () => grow(t)); });
+    box.querySelectorAll('.es textarea').forEach((t) => { grow(t); t.addEventListener('input', () => grow(t)); if (!t.readOnly) bullets(t); });
     bind();
   }
 
   const colOf = (el) => byId(el.closest('[data-sc]')?.dataset.sc);
   const cardOf = (el) => byId(el.closest('[data-card]')?.dataset.card);
 
+  // tópicos: "- " (ou "* ") no início de uma linha passa a "• "; Enter continua o tópico; Enter num tópico vazio acaba a lista
+  const BUL = '• ';
+  function bullets(t) {
+    const lineStart = () => t.value.lastIndexOf('\n', t.selectionStart - 1) + 1;
+    const fire = () => t.dispatchEvent(new Event('input', { bubbles: true }));
+    t.addEventListener('input', (e) => {
+      if (e.inputType !== 'insertText' || e.data !== ' ') return;
+      const ls = lineStart(), pos = t.selectionStart;
+      if (pos - ls === 2 && /^[-*] $/.test(t.value.slice(ls, pos))) { t.setRangeText(BUL, ls, pos, 'end'); fire(); }
+    });
+    t.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || e.shiftKey || e.isComposing || t.selectionStart !== t.selectionEnd) return;
+      const ls = lineStart(); const line = t.value.slice(ls, t.value.indexOf('\n', ls) < 0 ? t.value.length : t.value.indexOf('\n', ls));
+      if (!line.startsWith(BUL)) return;
+      e.preventDefault();
+      if (line.trim() === BUL.trim()) t.setRangeText('', ls, ls + line.length, 'end'); // tópico vazio: acaba a lista
+      else t.setRangeText('\n' + BUL, t.selectionStart, t.selectionStart, 'end');
+      fire();
+    });
+  }
   // as caixas de texto crescem com o texto (sem barra de deslocamento)
   function grow(t) { if (!t.isConnected) return; t.style.height = 'auto'; t.style.height = `${t.scrollHeight + 2}px`; }
   function setZoom(z) {
