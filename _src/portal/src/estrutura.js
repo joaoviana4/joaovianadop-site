@@ -171,7 +171,7 @@ export async function estruturaTool(home, p, tool) {
     const cards = cardsOf(col); const nShots = cards.filter(isShot).length;
     const qs = st.tasks.filter((t) => t.entity_id === col.id); const open = qs.filter((t) => t.status !== 'done'), done = qs.filter((t) => t.status === 'done');
     return `<section class="es-col ${isSb(col) ? 'is-sb' : ''}" data-sc="${col.id}" style="--sc:${esc(color)}">
-      <header class="es-h">${canEdit ? '<span class="es-hgrip" draggable="true" title="Arrasta para mudar a cena de lugar" aria-hidden="true"></span>' : ''}<span class="es-num ${n ? '' : 'sb'}" ${canEdit ? 'draggable="true" title="Arrasta para mudar a cena de lugar"' : ''}>${n || '—'}</span>
+      <header class="es-h">${canEdit ? '<span class="es-hgrip" draggable="true" title="Arrasta para mudar a cena de lugar" aria-hidden="true"></span>' : ''}${canEdit ? `<button type="button" class="es-num ${n ? '' : 'sb'}" data-numpop draggable="true" title="${n ? 'Clica para pôr em standby · arrasta para mudar de lugar' : 'Em standby · clica para voltar a pôr no filme'}">${n || '—'}</button>` : `<span class="es-num ${n ? '' : 'sb'}">${n || '—'}</span>`}
         <input class="es-title" data-stitle value="${esc(col.data.title || '')}" placeholder="Cena sem título" aria-label="Título da cena ${n}" ${canEdit ? '' : 'readonly'}>
         ${canEdit ? `<button type="button" class="es-more" data-smenu aria-label="Opções da cena ${n}">${ICON.dots}</button>` : ''}</header>
       ${isSb(col) ? '<p class="es-was new">Em standby · sem número</p>' : sc.orig && sc.orig !== n ? `<p class="es-was">No guião era a cena ${esc(sc.orig)}</p>` : !sc.ref && st.real.length ? '<p class="es-was new">Cena nova, ainda não está no guião</p>' : ''}
@@ -202,7 +202,7 @@ export async function estruturaTool(home, p, tool) {
       <div class="es-line">
         <div class="es-map" role="list" aria-label="Ordem das cenas">${active().map(sq).join('')}
           ${canEdit ? `<button type="button" class="es-sq add" data-addscene aria-label="Nova cena">${ICON.plus}</button>` : ''}
-          ${canEdit || standby().length ? `<div class="es-sb" data-sbzone title="Cenas em standby: sem número, ficam de fora do filme"><span class="es-sbl">Standby</span>${standby().map(sq).join('') || '<span class="es-sbe">Arrasta para aqui</span>'}</div>` : ''}</div>
+          ${standby().length ? `<div class="es-sb" data-sbzone title="Cenas em standby: sem número, ficam de fora do filme"><span class="es-sbl">Standby</span>${standby().map(sq).join('')}</div>` : ''}</div>
         <div class="es-acts">
           <div class="es-zoom" role="group" aria-label="Zoom"><button type="button" data-zoom="-1" aria-label="Afastar">${ICON.minus}</button><button type="button" data-zoom="0" class="es-zpct" title="Voltar a 100%">${Math.round(st.zoom * 100)}%</button><button type="button" data-zoom="1" aria-label="Aproximar">${ICON.plus}</button></div>
           <button type="button" class="btn ghost sm es-fsbtn" data-fs aria-pressed="${st.fs}" title="${st.fs ? 'Sair do ecrã inteiro (Esc)' : 'Ver em ecrã inteiro'}">${ICON.fit}${st.fs ? 'Sair do ecrã inteiro' : 'Ecrã inteiro'}</button>
@@ -214,7 +214,7 @@ export async function estruturaTool(home, p, tool) {
           ${canEdit && sc.length ? '<button type="button" class="btn primary sm" data-apply>Aplicar ao filme</button>' : ''}
         </div>
       </div>
-      ${sc.length ? `<div class="es-cols">${active().map(column).join('')}${canEdit ? `<button type="button" class="es-newcol" data-addscene>${ICON.plus}<span>Nova cena</span></button>` : ''}${canEdit || standby().length ? `<div class="es-sbcol" data-sbzone><b>Standby</b><span>Cenas sem número, fora do filme por agora.${canEdit ? ' Arrasta uma cena para aqui.' : ''}</span></div>${standby().map(column).join('')}` : ''}</div>`
+      ${sc.length ? `<div class="es-cols">${active().map(column).join('')}${canEdit ? `<button type="button" class="es-newcol" data-addscene>${ICON.plus}<span>Nova cena</span></button>` : ''}${standby().map(column).join('')}</div>`
         : `<div class="empty-box"><p>Ainda não há cenas.</p><p class="muted small">Cada cena é uma coluna: o que acontece, o objetivo, quem está, os planos com imagens de referência e as questões por resolver. No board vês as mesmas cenas e podes juntar tudo o que quiseres à volta.</p>${canEdit ? `<button type="button" class="btn primary" data-addscene>${ICON.plus} Primeira cena</button>` : ''}</div>`}
     </div>`;
     const cols = box.querySelector('.es-cols'); if (cols) { cols.scrollLeft = scroll; cols.scrollTop = st.scrollTop || 0; }
@@ -347,6 +347,7 @@ export async function estruturaTool(home, p, tool) {
       st.items = st.items.filter((x) => x !== m); draw();
     }));
     box.querySelectorAll('[data-smenu]').forEach((b) => b.addEventListener('click', () => sceneMenu(colOf(b))));
+    box.querySelectorAll('[data-numpop]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); numPop(b, colOf(b)); }));
     box.querySelectorAll('[data-cimg]').forEach((b) => {
       b.addEventListener('dragover', (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); e.stopPropagation(); b.classList.add('drop-on'); } });
       b.addEventListener('dragleave', () => b.classList.remove('drop-on'));
@@ -457,6 +458,23 @@ export async function estruturaTool(home, p, tool) {
       <div class="row">${canEdit ? '<button type="button" class="btn ghost" data-swap>Trocar</button>' : ''}<button type="button" class="btn primary" data-close>Fechar</button></div></div>`, { wide: true });
     if (!st.urls[m.data.path]) signedUrls([m.data.path]).then((u) => { Object.assign(st.urls, u); const i = mm.el.querySelector('.es-view img'); if (i && u[m.data.path]) i.src = u[m.data.path]; });
     mm.el.querySelector('[data-swap]')?.addEventListener('click', () => { mm.close(); pickImage(m); });
+  }
+
+  // ---------- clicar no número: pôr em standby ou voltar ao filme ----------
+  function numPop(btn, col) {
+    document.querySelector('.es-pop')?.remove();
+    const pop = document.createElement('div'); pop.className = 'es-pop'; pop.setAttribute('role', 'menu');
+    pop.innerHTML = isSb(col)
+      ? `<button type="button" role="menuitem" data-go>Voltar a pôr no filme</button><p>Ganha número e fica no fim das cenas.</p>`
+      : `<button type="button" role="menuitem" data-go>Pôr em standby</button><p>Fica sem número e de fora do filme por agora.</p>`;
+    document.body.appendChild(pop);
+    const r = btn.getBoundingClientRect(); pop.style.left = `${Math.min(r.left, innerWidth - pop.offsetWidth - 10)}px`; pop.style.top = `${r.bottom + 6}px`;
+    const close = () => { pop.remove(); document.removeEventListener('pointerdown', out, true); document.removeEventListener('keydown', esc_); };
+    const out = (e) => { if (!pop.contains(e.target)) close(); };
+    const esc_ = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+    document.addEventListener('pointerdown', out, true); document.addEventListener('keydown', esc_);
+    pop.querySelector('[data-go]').addEventListener('click', () => { close(); placeScene(col.id, null, false, !isSb(col)); });
+    pop.querySelector('[data-go]').focus();
   }
 
   // ---------- opções da cena ----------
