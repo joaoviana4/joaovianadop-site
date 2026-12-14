@@ -476,7 +476,8 @@ export async function estruturaTool(home, p, tool, opts = {}) {
   }
   // sair da página pelo menu: a camada de ecrã inteiro sai com ela (a escolha fica guardada para a volta)
   function setFsOffOnLeave() { if (!document.body.contains(home)) { fsHost?.remove(); document.body.classList.remove('es-fs-on'); } }
-  document.addEventListener('pointerdown', (e) => { const side = box.querySelector?.('[data-sidebar]'); if (side?.classList.contains('open') && !e.target.closest('[data-sidebar], [data-sideopen], [data-edge], #modal')) side.classList.remove('open'); }, true);
+  const onDocDown = (e) => { const side = box.querySelector?.('[data-sidebar]'); if (side?.classList.contains('open') && !e.target.closest('[data-sidebar], [data-sideopen], [data-edge], #modal')) side.classList.remove('open'); };
+  document.addEventListener('pointerdown', onDocDown, true);
 
   // ---------- clicar no número: pôr em standby ou voltar ao filme ----------
   function numPop(btn, col) {
@@ -588,7 +589,7 @@ export async function estruturaTool(home, p, tool, opts = {}) {
   box.innerHTML = '<p class="muted">A carregar…</p>';
   // quem saiu em ecrã inteiro volta a encontrar o Brainstorm em ecrã inteiro, logo desde o início (sem piscar)
   try { if (localStorage.getItem(FKEY) === '1') setFs(true); } catch { /* nada */ }
-  const obs = new MutationObserver(() => { if (!document.body.contains(home)) { st.dead = true; fsHost?.remove(); document.removeEventListener('paste', onPaste); document.removeEventListener('keydown', onKey); document.body.classList.remove('es-fs-on'); obs.disconnect(); } });
+  const obs = new MutationObserver(() => { if (!document.body.contains(home)) { st.dead = true; fsHost?.remove(); document.removeEventListener('paste', onPaste); document.removeEventListener('keydown', onKey); document.removeEventListener('pointerdown', onDocDown, true); document.body.classList.remove('es-fs-on'); obs.disconnect(); } });
   obs.observe(document.body, { childList: true, subtree: true });
   await load();
 }
