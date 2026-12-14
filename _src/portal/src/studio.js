@@ -574,7 +574,7 @@ async function newProject(opts = {}) {
     box.innerHTML = `<h2>${esc(st.name)}</h2>${steps}
       <form class="stack" data-s2>
         <fieldset class="stage-pick"><legend>Em que fase está o projeto?</legend><div class="stage-opts">${opts.map(([v, l], i) => `<label class="stage-o"><input type="radio" name="stage" value="${v}" ${st.stage === v ? 'checked' : ''}><span><b>${i + 1}</b>${esc(l)}</span></label>`).join('')}</div></fieldset>
-        <label class="check np-brain"><input type="checkbox" data-brain ${st.brain ? 'checked' : ''}><span><b>Começar com Brainstorm</b><small class="muted"> — uma etapa antes da pré-produção, com um board livre para ideias e tarefas por tema. Também se junta depois, na barra das etapas.</small></span></label>
+        <label class="check np-brain"><input type="checkbox" data-brain ${st.brain ? 'checked' : ''}><span><b>Começar com Brainstorm</b><small class="muted"> — uma etapa antes da pré-produção, com um board livre para ideias, tarefas por tema e um brainstorm de cenas. Também se junta depois, na barra das etapas.</small></span></label>
         <fieldset class="np-depts"><legend>Departamentos</legend><p class="muted small">Tira os que não precisas ou junta outros. Podes mudar depois em Detalhes.</p>
           <div class="np-dl">${st.depts.map((d, i) => `<label class="np-d ${d.on ? '' : 'off'}"><input type="checkbox" data-di="${i}" ${d.on ? 'checked' : ''}><i style="background:${esc(d.color)}"></i><input class="np-dn" data-dn="${i}" value="${esc(d.name)}" aria-label="Nome do departamento"></label>`).join('')}</div>
           <button type="button" class="link-btn small" data-dadd>${ICON.plus} Departamento</button></fieldset>
@@ -1044,7 +1044,7 @@ function bindProjectNav(root, p) {
   }));
 }
 
-const TOOL_HINTS = { board: 'moodboard quadro referencias cartoes imagens', table: 'folha lista contactos entregas elenco', timeline: 'calendario datas prazos plano', lightmap: 'luz iluminacao planta', budget: 'custos dinheiro valores', media: 'musica previs video audio', callsheet: 'folha de servico dia de rodagem horarios', transport: 'carros viagens boleias', distribution: 'festivais mostras submissoes premios trailer filme links', topics: 'brainstorm colunas temas questoes a resolver milanote tarefas', calendar: 'calendario agenda datas eventos prazos deadlines reunioes notas mes' };
+const TOOL_HINTS = { board: 'moodboard quadro referencias cartoes imagens', table: 'folha lista contactos entregas elenco', timeline: 'calendario datas prazos plano', lightmap: 'luz iluminacao planta', budget: 'custos dinheiro valores', media: 'musica previs video audio', callsheet: 'folha de servico dia de rodagem horarios', transport: 'carros viagens boleias', distribution: 'festivais mostras submissoes premios trailer filme links', topics: 'brainstorm colunas temas questoes a resolver milanote tarefas', calendar: 'calendario agenda datas eventos prazos deadlines reunioes notas mes', estrutura: 'brainstorm cenas estrutura ordem planos personagens mapa milanote colunas' };
 // ferramentas e páginas mais próprias de cada departamento (aparecem primeiro em "Nova ferramenta")
 // cada ferramenta: [tipo, nome sugerido, modelo de tabela]; páginas: chaves de MODULES
 const TPL_NAMES = { blank: 'Tabela', deliverables: 'Entregas', props: 'Adereços por cena', cast: 'Elenco', contacts: 'Contactos' };
@@ -1134,7 +1134,7 @@ function newBoard(p, groupId = '', kind = 'board') {
     if (f.kind === 'lightmap') f.group_id = await ensureDept(p, 'imagem');
     else if (f.group_id === 'imagem' && !deptOf(p, 'imagem')) f.group_id = await ensureDept(p, 'imagem');
     else if (f.group_id === 'arte' && !deptOf(p, 'arte')) f.group_id = await ensureDept(p, 'arte');
-    const data = f.kind === 'table' ? await tableTemplate(p, f.tpl) : f.kind === 'lightmap' ? newLightmapData() : f.kind === 'callsheet' ? { sheets: [(await lazy.callsheet()).newCallsheet(p, 1)] } : f.kind === 'transport' ? (await lazy.transport()).newTransport(p) : f.kind === 'distribution' ? (await import('./distribution.js')).newDistribution() : f.kind === 'topics' ? (await import('./brainstorm.js')).defaultTopics() : f.kind === 'calendar' ? { events: [] } : {};
+    const data = f.kind === 'table' ? await tableTemplate(p, f.tpl) : f.kind === 'lightmap' ? newLightmapData() : f.kind === 'callsheet' ? { sheets: [(await lazy.callsheet()).newCallsheet(p, 1)] } : f.kind === 'transport' ? (await lazy.transport()).newTransport(p) : f.kind === 'distribution' ? (await import('./distribution.js')).newDistribution() : f.kind === 'topics' ? (await import('./brainstorm.js')).defaultTopics() : f.kind === 'calendar' ? { events: [] } : f.kind === 'estrutura' ? { scenes: [] } : {};
     const { data: row, error } = await sb.from('boards').insert({ project_id: p.id, title: f.title.trim(), group_id: f.group_id || null, position: p._boards.length, kind: f.kind, data, visible_to: readVis(form) }).select().single();
     if (error) return toast(error.message);
     const sph = p.is_central ? 'all' : selPhase(p);
@@ -1193,6 +1193,7 @@ async function renderToolBody(box, p, tool) {
   if (tool.kind === 'distribution') (await import('./distribution.js')).distributionTool(box, p, tool);
   if (tool.kind === 'topics') (await import('./topics.js')).topicsTool(box, p, tool);
   if (tool.kind === 'calendar') (await import('./calendar.js')).calendarTool(box, p, tool);
+  if (tool.kind === 'estrutura') (await import('./estrutura.js')).estruturaTool(box, p, tool);
   if (tool.kind === 'lightmap') {
     const { data: chars } = await sb.from('characters').select('name, actor').eq('project_id', p.id).order('position');
     const lm = (await lazy.lightmap()).lightmapTool(box, p, tool, { characters: (chars || []).map((c) => c.name), base: projBase(p) });
@@ -1236,6 +1237,7 @@ async function deleteTool(p, b, after) {
     const { count } = await sb.from('shoot_marks').select('row_id', { count: 'exact', head: true }).eq('board_id', b.id); if (count) lost.push(n(count, 'visto de plano filmado', 'vistos de planos filmados'));
   } else if (b.kind === 'table') { if (d.rows?.length) lost.push(n(d.rows.length, 'linha', 'linhas')); }
   else if (b.kind === 'budget') { const r = (d.rows || []).filter((x) => x.kind !== 'section').length; if (r) lost.push(n(r, 'linha de orçamento', 'linhas de orçamento')); }
+  else if (b.kind === 'estrutura') { const sc = (d.scenes || []).length; if (sc) lost.push(n(sc, 'cena do brainstorm', 'cenas do brainstorm')); const { count: kids } = await sb.from('boards').select('id', { count: 'exact', head: true }).eq('parent_id', b.id); if (kids) lost.push(n(kids, 'board livre', 'boards livres')); }
   else if (b.kind === 'timeline') { if (d.items?.length) lost.push(n(d.items.length, 'data marcada', 'datas marcadas')); }
   else if (b.kind === 'transport') { const t = (d.days || d.trips || []).length; if (t) lost.push(n(t, 'registo', 'registos')); }
   else { const [{ count: items }, { count: kids }] = await Promise.all([sb.from('board_items').select('id', { count: 'exact', head: true }).eq('board_id', b.id), sb.from('boards').select('id', { count: 'exact', head: true }).eq('parent_id', b.id)]); if (items) lost.push(n(items, 'cartão ou imagem', 'cartões e imagens')); if (kids) lost.push(n(kids, 'board dentro', 'boards dentro')); }
@@ -1635,7 +1637,7 @@ async function boardView(projectId, boardId) {
       <a class="pv-mark" href="${base}" aria-label="Voltar à visão geral do projeto" title="Visão geral do projeto">${LOGO('studio')}</a><button type="button" class="pv-menu" data-side aria-label="Abrir as páginas do projeto" title="Páginas do projeto">${ICON.list}</button>
       <nav class="crumbs" aria-label="Caminho">
         <a href="${base}">${esc(p.name)}</a>
-        ${chain.map((c, i) => `<span>/</span>${i === chain.length - 1 ? `<span aria-current="page">${esc(c.title)}</span>` : `<a href="${base}/b/${c.id}">${esc(c.title)}</a>`}`).join('')}
+        ${chain.map((c, i) => `<span>/</span>${i === chain.length - 1 ? `<span aria-current="page">${esc(c.title)}</span>` : `<a href="${base}/${c.kind === 'estrutura' ? 'f' : 'b'}/${c.id}">${esc(c.title)}</a>`}`).join('')}
       </nav>
     </div>
     <div class="pv-edge" data-edge aria-hidden="true"></div>

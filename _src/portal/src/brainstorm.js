@@ -1,7 +1,7 @@
 import { sb, toast } from './lib.js';
 import { stagesOn, setStages, setSelPhase, phasesOf, toolKey } from './phases.js';
 
-// Etapa Brainstorm: ao ligá-la, o projeto ganha (se ainda não tiver nada nessa etapa) um board livre para ideias
+// Etapa Brainstorm: ao ligá-la, o projeto ganha (se ainda não tiver nada nessa etapa) um board livre para ideias, o brainstorm de cenas
 // e um board "Tarefas por tema" com colunas de temas, como no Milanote. Tudo fica só na etapa Brainstorm.
 const rid = () => (crypto.randomUUID ? crypto.randomUUID() : 'c' + Math.random().toString(36).slice(2, 12));
 export const TOPIC_COLORS = ['#f97316', '#4f6ef7', '#ec4899', '#38bdf8', '#34d399', '#a78bfa', '#facc15', '#f43f5e'];
@@ -14,6 +14,7 @@ export async function seedBrainstorm(p) {
   const { data: rows, error } = await sb.from('boards').insert([
     { project_id: p.id, title: 'Ideias', kind: 'board', position: n, data: {} },
     { project_id: p.id, title: 'Questões a resolver', kind: 'topics', position: n + 1, data: defaultTopics() },
+    { project_id: p.id, title: 'Cenas', kind: 'estrutura', position: n + 2, data: { scenes: [] } },
   ]).select('id, kind');
   if (error) return toast(error.message);
   const phases = { ...(p.layouts?.phases || {}) };
