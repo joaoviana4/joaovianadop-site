@@ -1,6 +1,6 @@
 import { saveLater, sb, esc, toast, modal, confirmBox, ICON, signedUrls, uploadImage } from './lib.js';
 
-// Brainstorm de cenas (ferramenta "estrutura", feita para a etapa Brainstorm).
+// Brainstorm (ferramenta "estrutura", feita para a etapa Brainstorm).
 // Cada cena é uma coluna, como no Milanote: título, descrição, quem está, e por baixo os planos (com imagem de
 // referência) e as notas. Em cima há a "linha do filme": as cenas em quadradinhos, por ordem, que se arrastam
 // para experimentar outra ordem. Tudo isto é um rascunho guardado em boards.data; o guião, a shotlist e o
@@ -19,8 +19,11 @@ const PH_BOARD = ['Personagem principal', 'Intenções', 'Mundo do filme', 'Refe
 export async function estruturaTool(box, p, tool) {
   const canEdit = p.canEdit !== false;
   const base = location.hash.split('/f/')[0];
+  const VKEY = `es-view:${tool.id}`;
+  const getView = () => { try { return localStorage.getItem(VKEY) === 'board' ? 'board' : 'cols'; } catch { return 'cols'; } };
   const st = { data: { scenes: [], ...(tool.data || {}) }, chars: [], real: [], realShots: [], kids: [], urls: {}, dead: false, hover: null };
   if (!Array.isArray(st.data.scenes)) st.data.scenes = [];
+  if (!Array.isArray(st.data.free)) st.data.free = [];
   const S = () => st.data.scenes;
 
   const saveNow = async () => {
@@ -48,7 +51,7 @@ export async function estruturaTool(box, p, tool) {
     draw();
   }
   async function loadUrls() {
-    const paths = S().flatMap((s) => s.cards.map((c) => c.img)).filter(Boolean);
+    const paths = [...S().flatMap((s) => s.cards.map((c) => c.img)), ...st.data.free.map((x) => x.img)].filter(Boolean);
     if (paths.length) Object.assign(st.urls, await signedUrls(paths));
   }
   function importReal(list) {
@@ -99,6 +102,8 @@ export async function estruturaTool(box, p, tool) {
     if (st.dead) return;
     const mv = moved(), miss = missingReal();
     const scroll = box.querySelector('.es-cols')?.scrollLeft || 0;
+    const bsc = box.querySelector('.es-board'); const bpos = bsc ? [bsc.scrollLeft, bsc.scrollTop] : null;
+    const view = getView(); if (view === 'board' && st.data.boardAuto !== false) arrange();
     box.innerHTML = `<div class="es">
       <nav class="es-tabs" aria-label="Boards deste brainstorm">
         <span class="es-tab on" aria-current="page">${ICON.columns}Cenas</span>
@@ -109,16 +114,18 @@ export async function estruturaTool(box, p, tool) {
         <div class="es-map" role="list" aria-label="Ordem das cenas">${S().map((s, i) => `<button type="button" role="listitem" class="es-sq ${s.orig && s.orig !== num(i) ? 'moved' : ''}" data-sq="${s.id}" style="--sc:${esc(s.color || SCENE_COLORS[0])}" ${canEdit ? 'draggable="true"' : ''} title="${esc(`${num(i)}. ${s.title || 'Cena sem título'}${s.orig && s.orig !== num(i) ? ` (era a ${s.orig})` : ''}`)}"><b>${num(i)}</b><span>${esc(s.title || '—')}</span></button>`).join('')}
           ${canEdit ? `<button type="button" class="es-sq add" data-addscene aria-label="Nova cena">${ICON.plus}</button>` : ''}</div>
         <div class="es-acts">
+          <div class="es-seg" role="group" aria-label="Ver as cenas"><button type="button" data-view="cols" aria-pressed="${view === 'cols'}">${ICON.columns}Colunas</button><button type="button" data-view="board" aria-pressed="${view === 'board'}">${ICON.board}Board</button></div>
           ${mv.length ? `<span class="es-mv">${mv.length} ${mv.length === 1 ? 'cena mudou' : 'cenas mudaram'} de lugar</span>` : ''}
           ${canEdit && mv.length ? '<button type="button" class="btn ghost sm" data-reset>Repor a ordem do guião</button>' : ''}
           ${canEdit && miss.length ? `<button type="button" class="btn ghost sm" data-import>Trazer ${miss.length} ${miss.length === 1 ? 'cena' : 'cenas'} do guião</button>` : ''}
           ${canEdit && S().length ? '<button type="button" class="btn primary sm" data-apply>Aplicar ao filme</button>' : ''}
         </div>
       </div>
-      ${S().length ? `<div class="es-cols">${S().map(column).join('')}${canEdit ? `<button type="button" class="es-newcol" data-addscene>${ICON.plus}<span>Nova cena</span></button>` : ''}</div>`
+      ${view === 'board' ? boardHTML() : S().length ? `<div class="es-cols">${S().map(column).join('')}${canEdit ? `<button type="button" class="es-newcol" data-addscene>${ICON.plus}<span>Nova cena</span></button>` : ''}</div>`
         : `<div class="empty-box"><p>Ainda não há cenas.</p><p class="muted small">Cada cena é uma coluna: escreve o que acontece, quem está e junta planos com imagens de referência. Depois arrasta as cenas para experimentar outra ordem.</p>${canEdit ? `<button type="button" class="btn primary" data-addscene>${ICON.plus} Primeira cena</button>` : ''}</div>`}
     </div>`;
     const cols = box.querySelector('.es-cols'); if (cols) cols.scrollLeft = scroll;
+    const bd = box.querySelector('.es-board'); if (bd && bpos) [bd.scrollLeft, bd.scrollTop] = bpos;
     bind();
   }
 
@@ -127,6 +134,7 @@ export async function estruturaTool(box, p, tool) {
 
   function addScene() {
     S().push({ id: rid(), ref: null, orig: '', title: '', desc: '', color: SCENE_COLORS[0], chars: [], cards: [] });
+    if (getView() === 'board') { try { localStorage.setItem(VKEY, 'cols'); } catch {} }
     draw(); save();
     const cols = box.querySelector('.es-cols'); if (cols) cols.scrollLeft = cols.scrollWidth;
     box.querySelector(`[data-sc="${S().at(-1).id}"] [data-stitle]`)?.focus();
@@ -134,6 +142,8 @@ export async function estruturaTool(box, p, tool) {
 
   function bind() {
     box.querySelectorAll('[data-addscene]').forEach((b) => b.addEventListener('click', addScene));
+    box.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => { try { localStorage.setItem(VKEY, b.dataset.view); } catch {} draw(); }));
+    if (getView() === 'board') bindBoard();
     box.querySelector('[data-esnewb]')?.addEventListener('click', newBoard);
     box.querySelector('[data-reset]')?.addEventListener('click', () => {
       const key = (s) => { const n = parseFloat(s.orig); return Number.isFinite(n) ? n : 1e9; };
@@ -222,6 +232,114 @@ export async function estruturaTool(box, p, tool) {
     });
   }
 
+  // ---------- vista em board: as cenas pela ordem, e espaço livre à volta para imagens e notas ----------
+  // As cenas ficam arrumadas pela ordem (5 por fila) enquanto ninguém as arrastar à mão; "Arrumar pela ordem" volta a pô-las assim.
+  // Imagens e notas soltas ficam em data.free = [{ id, t: 'img' | 'note', x, y, w, img, text }].
+  const TW = 260, GX = 300, GY = 400, PER = 5, PAD = 40;
+  function arrange() { S().forEach((s, i) => { s.bx = PAD + (i % PER) * GX; s.by = PAD + Math.floor(i / PER) * GY; }); }
+  const F = () => st.data.free;
+  function boardHTML() {
+    S().forEach((s, i) => { if (s.bx == null) { s.bx = PAD + (i % PER) * GX; s.by = PAD + Math.floor(i / PER) * GY; } });
+    const W = Math.max(1600, ...S().map((s) => s.bx + TW + 400), ...F().map((x) => x.x + (x.w || 240) + 400));
+    const H = Math.max(1000, ...S().map((s) => s.by + GY + 300), ...F().map((x) => x.y + 600));
+    const tile = (s) => {
+      const i = S().indexOf(s); const shots = s.cards.filter((c) => c.t === 'shot'); const notes = s.cards.length - shots.length;
+      const imgs = shots.filter((c) => c.img && st.urls[c.img]).slice(0, 4);
+      return `<article class="es-tile" data-tile="${s.id}" style="left:${s.bx}px;top:${s.by}px;--sc:${esc(s.color || SCENE_COLORS[0])}">
+        <header class="es-th" ${canEdit ? 'data-move' : ''}><span class="es-num">${num(i)}</span><b>${esc(s.title || 'Cena sem título')}</b></header>
+        ${s.orig && s.orig !== num(i) ? `<p class="es-was">No guião era a cena ${esc(s.orig)}</p>` : ''}
+        ${s.desc ? `<p class="es-td">${esc(s.desc)}</p>` : ''}
+        ${s.chars.length ? `<p class="es-tc">${s.chars.map(charName).filter(Boolean).map(esc).join(' · ')}</p>` : ''}
+        ${imgs.length ? `<div class="es-thumbs n${imgs.length}">${imgs.map((c) => `<img src="${esc(st.urls[c.img])}" alt="" draggable="false" loading="lazy">`).join('')}</div>` : canEdit ? '<div class="es-tdrop">Larga aqui uma imagem para criar um plano</div>' : ''}
+        <footer class="muted small">${shots.length} ${shots.length === 1 ? 'plano' : 'planos'}${notes ? ` · ${notes} ${notes === 1 ? 'nota' : 'notas'}` : ''}<button type="button" class="link-btn small" data-open>Abrir</button></footer>
+      </article>`;
+    };
+    const free = (x) => x.t === 'note'
+      ? `<div class="es-fi es-fnote" data-fi="${x.id}" style="left:${x.x}px;top:${x.y}px;width:${x.w || 220}px">${canEdit ? '<span class="es-fgrip" data-move aria-hidden="true"></span>' : ''}<textarea data-ftext rows="3" placeholder="Nota" aria-label="Nota" ${canEdit ? '' : 'readonly'}>${esc(x.text || '')}</textarea>${canEdit ? `<button type="button" class="es-x" data-fdel aria-label="Tirar esta nota">${ICON.close}</button><span class="es-rs" data-resize aria-hidden="true"></span>` : ''}</div>`
+      : `<figure class="es-fi es-fimg" data-fi="${x.id}" style="left:${x.x}px;top:${x.y}px;width:${x.w || 240}px" ${canEdit ? 'data-move' : ''}><img src="${esc(st.urls[x.img] || '')}" alt="" draggable="false">${canEdit ? `<button type="button" class="es-x" data-fdel aria-label="Tirar esta imagem">${ICON.close}</button><span class="es-rs" data-resize aria-hidden="true"></span>` : ''}</figure>`;
+    return `${canEdit ? `<div class="es-btools"><button type="button" class="btn ghost sm" data-faddimg>${ICON.image} Imagem</button><button type="button" class="btn ghost sm" data-faddnote>${ICON.note} Nota</button>${S().length ? '<button type="button" class="btn ghost sm" data-arrange>Arrumar pela ordem</button>' : ''}<span class="muted small">Arrasta ou cola imagens para o board. Larga uma imagem em cima de uma cena para ela virar um plano.</span></div>` : ''}
+      <div class="es-board" data-board><div class="es-plane" style="width:${W}px;height:${H}px">${S().map(tile).join('')}${F().map(free).join('')}</div></div>`;
+  }
+  const viewCenter = () => { const bd = box.querySelector('.es-board'); if (!bd) return [PAD, PAD]; return [Math.round(bd.scrollLeft + bd.clientWidth / 2 - 120 + (Math.random() * 40 - 20)), Math.round(bd.scrollTop + Math.min(bd.clientHeight, 600) / 2 - 100 + (Math.random() * 40 - 20))]; };
+  const tileAt = (cx, cy, skip) => [...box.querySelectorAll('[data-tile]')].find((t) => { if (t === skip) return false; const r = t.getBoundingClientRect(); return cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom; });
+  async function addFree(file, x, y) {
+    try { toast('A enviar a imagem…'); const up = await uploadImage(p.id, 'brainstorm', file); Object.assign(st.urls, await signedUrls([up.path])); F().push({ id: rid(), t: 'img', x, y, w: 240, img: up.path }); draw(); saveNow(); }
+    catch (e) { toast(e.message || String(e)); }
+  }
+  async function imageToScene(sc, file, path) {
+    let img = path;
+    if (!img) { try { toast('A enviar a imagem…'); const up = await uploadImage(p.id, 'brainstorm', file); img = up.path; Object.assign(st.urls, await signedUrls([img])); } catch (e) { return toast(e.message || String(e)); } }
+    sc.cards.push({ id: rid(), t: 'shot', text: '', img, ref: null }); draw(); saveNow();
+    toast(`A imagem passou a ser o plano ${shotLabel(sc, sc.cards.at(-1))}.`);
+  }
+  function openInCols(id) {
+    try { localStorage.setItem(VKEY, 'cols'); } catch {} draw();
+    const col = box.querySelector(`.es-col[data-sc="${id}"]`); if (col) { col.scrollIntoView({ block: 'nearest', inline: 'center' }); col.classList.add('flash'); setTimeout(() => col.classList.remove('flash'), 900); }
+  }
+  function bindBoard() {
+    const bd = box.querySelector('.es-board'); if (!bd) return;
+    const plane = bd.querySelector('.es-plane');
+    box.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => openInCols(b.closest('[data-tile]').dataset.tile)));
+    if (!canEdit) return;
+    box.querySelector('[data-arrange]')?.addEventListener('click', () => { st.data.boardAuto = true; arrange(); draw(); save(); });
+    box.querySelector('[data-faddnote]')?.addEventListener('click', () => { const [x, y] = viewCenter(); const n = { id: rid(), t: 'note', x, y, w: 220, text: '' }; F().push(n); draw(); save(); box.querySelector(`[data-fi="${n.id}"] textarea`)?.focus(); });
+    box.querySelector('[data-faddimg]')?.addEventListener('click', () => {
+      const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.multiple = true;
+      inp.addEventListener('change', async () => { let k = 0; for (const f of inp.files) { const [x, y] = viewCenter(); await addFree(f, x + k * 30, y + k * 30); k++; } }); inp.click();
+    });
+    box.querySelectorAll('[data-ftext]').forEach((t) => t.addEventListener('input', () => { const it = F().find((x) => x.id === t.closest('[data-fi]').dataset.fi); if (it) { it.text = t.value; save(); } }));
+    box.querySelectorAll('[data-fdel]').forEach((b) => b.addEventListener('click', async (e) => {
+      e.stopPropagation(); const it = F().find((x) => x.id === b.closest('[data-fi]').dataset.fi); if (!it) return;
+      if ((it.text || it.img) && !(await confirmBox(it.t === 'note' ? 'Tirar esta nota do board?' : 'Tirar esta imagem do board?', 'Tirar'))) return;
+      st.data.free = F().filter((x) => x !== it); draw(); save();
+    }));
+    // ficheiros largados no board (ou em cima de uma cena)
+    bd.addEventListener('dragover', (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); box.querySelectorAll('.es-tile.drop-on').forEach((t) => t.classList.remove('drop-on')); tileAt(e.clientX, e.clientY)?.classList.add('drop-on'); } });
+    bd.addEventListener('drop', async (e) => {
+      const files = [...(e.dataTransfer?.files || [])].filter((x) => x.type.startsWith('image/')); if (!files.length) return; e.preventDefault();
+      const t = tileAt(e.clientX, e.clientY); box.querySelectorAll('.es-tile.drop-on').forEach((x) => x.classList.remove('drop-on'));
+      const r = plane.getBoundingClientRect();
+      for (let k = 0; k < files.length; k++) {
+        if (t) await imageToScene(S().find((s) => s.id === t.dataset.tile), files[k]);
+        else await addFree(files[k], Math.round(e.clientX - r.left - 120 + k * 30), Math.round(e.clientY - r.top - 80 + k * 30));
+      }
+    });
+    // mover cenas, imagens e notas; mudar o tamanho de imagens e notas
+    plane.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.target.closest('textarea, button, input, select')) return;
+      const rs = e.target.closest('[data-resize]'); const mv = e.target.closest('[data-move]'); if (!rs && !mv) return;
+      const el = (rs || mv).closest('[data-tile], [data-fi]'); if (!el) return;
+      e.preventDefault();
+      const isTile = !!el.dataset.tile;
+      const it = isTile ? S().find((s) => s.id === el.dataset.tile) : F().find((x) => x.id === el.dataset.fi);
+      const sx = e.clientX, sy = e.clientY, ox = isTile ? it.bx : it.x, oy = isTile ? it.by : it.y, ow = it.w || el.offsetWidth;
+      let movedPx = 0, target = null;
+      el.setPointerCapture?.(e.pointerId); el.classList.add('lifting');
+      const onMove = (ev) => {
+        const dx = ev.clientX - sx, dy = ev.clientY - sy; movedPx = Math.max(movedPx, Math.abs(dx) + Math.abs(dy));
+        if (rs) { it.w = Math.max(120, Math.min(900, Math.round(ow + dx))); el.style.width = it.w + 'px'; return; }
+        const nx = Math.max(0, Math.round(ox + dx)), ny = Math.max(0, Math.round(oy + dy));
+        if (isTile) { it.bx = nx; it.by = ny; } else { it.x = nx; it.y = ny; }
+        el.style.left = nx + 'px'; el.style.top = ny + 'px';
+        if (!isTile && it.t === 'img') { const t = tileAt(ev.clientX, ev.clientY, el); if (t !== target) { target?.classList.remove('drop-on'); target = t; t?.classList.add('drop-on'); } }
+      };
+      const onUp = () => {
+        el.removeEventListener('pointermove', onMove); el.removeEventListener('pointerup', onUp); el.removeEventListener('pointercancel', onUp); el.classList.remove('lifting'); target?.classList.remove('drop-on');
+        if (movedPx < 4) { if (isTile) return; if (it.t === 'img') return viewFree(it); return; }
+        if (isTile) st.data.boardAuto = false;
+        if (target) { const sc = S().find((s) => s.id === target.dataset.tile); st.data.free = F().filter((x) => x !== it); return imageToScene(sc, null, it.img); }
+        if (!rs) { const W = plane.offsetWidth, H = plane.offsetHeight; if (ox + 600 > W - 400 || oy + 600 > H - 300) { save(); return draw(); } }
+        save();
+      };
+      el.addEventListener('pointermove', onMove); el.addEventListener('pointerup', onUp); el.addEventListener('pointercancel', onUp);
+    });
+    box.querySelectorAll('[data-tile]').forEach((t) => t.addEventListener('dblclick', (e) => { if (!e.target.closest('button')) openInCols(t.dataset.tile); }));
+  }
+  function viewFree(it) {
+    const m = modal(`<div class="es-view"><img src="${esc(st.urls[it.img] || '')}" alt=""></div><div class="row end"><button type="button" class="btn primary" data-close>Fechar</button></div>`, { wide: true });
+    return m;
+  }
+
   // ---------- imagens dos planos ----------
   function pickImage(c) {
     const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
@@ -237,8 +355,10 @@ export async function estruturaTool(box, p, tool) {
   }
   const onPaste = (e) => {
     if (!document.body.contains(box)) return document.removeEventListener('paste', onPaste);
-    if (!canEdit || !st.hover || e.target.closest?.('input, textarea')) return;
+    if (!canEdit || e.target.closest?.('input, textarea')) return;
     const f = [...(e.clipboardData?.files || [])].find((x) => x.type.startsWith('image/')); if (!f) return;
+    if (!st.hover && getView() === 'board') { e.preventDefault(); const [x, y] = viewCenter(); return addFree(f, x, y); }
+    if (!st.hover) return;
     e.preventDefault(); const b = st.hover; setImage(cardOf(sceneOf(b), b), f);
   };
   document.addEventListener('paste', onPaste);

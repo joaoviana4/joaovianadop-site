@@ -14,7 +14,7 @@ export async function seedBrainstorm(p) {
   const { data: rows, error } = await sb.from('boards').insert([
     { project_id: p.id, title: 'Ideias', kind: 'board', position: n, data: {} },
     { project_id: p.id, title: 'Questões a resolver', kind: 'topics', position: n + 1, data: defaultTopics() },
-    { project_id: p.id, title: 'Cenas', kind: 'estrutura', position: n + 2, data: { scenes: [] } },
+    { project_id: p.id, title: 'Brainstorm', kind: 'estrutura', position: n + 2, data: { scenes: [] } },
   ]).select('id, kind');
   if (error) return toast(error.message);
   const phases = { ...(p.layouts?.phases || {}) };

@@ -15,7 +15,7 @@ export const TOOL_KINDS = {
   transport: { label: 'Mapa de transportes', icon: ICON.car },
   distribution: { label: 'Tabela Distribuição', icon: ICON.globe },
   topics: { label: 'Tarefas por tema', icon: ICON.task },
-  estrutura: { label: 'Brainstorm de cenas', icon: ICON.columns },
+  estrutura: { label: 'Brainstorm', icon: ICON.columns },
   calendar: { label: 'Calendário', icon: ICON.calendar },
 };
 const uid = () => Math.random().toString(36).slice(2, 10);

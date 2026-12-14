@@ -574,7 +574,7 @@ async function newProject(opts = {}) {
     box.innerHTML = `<h2>${esc(st.name)}</h2>${steps}
       <form class="stack" data-s2>
         <fieldset class="stage-pick"><legend>Em que fase está o projeto?</legend><div class="stage-opts">${opts.map(([v, l], i) => `<label class="stage-o"><input type="radio" name="stage" value="${v}" ${st.stage === v ? 'checked' : ''}><span><b>${i + 1}</b>${esc(l)}</span></label>`).join('')}</div></fieldset>
-        <label class="check np-brain"><input type="checkbox" data-brain ${st.brain ? 'checked' : ''}><span><b>Começar com Brainstorm</b><small class="muted"> — uma etapa antes da pré-produção, com um board livre para ideias, tarefas por tema e um brainstorm de cenas. Também se junta depois, na barra das etapas.</small></span></label>
+        <label class="check np-brain"><input type="checkbox" data-brain ${st.brain ? 'checked' : ''}><span><b>Começar com Brainstorm</b><small class="muted"> — uma etapa antes da pré-produção, com um board livre para ideias, tarefas por tema e um brainstorm das cenas. Também se junta depois, na barra das etapas.</small></span></label>
         <fieldset class="np-depts"><legend>Departamentos</legend><p class="muted small">Tira os que não precisas ou junta outros. Podes mudar depois em Detalhes.</p>
           <div class="np-dl">${st.depts.map((d, i) => `<label class="np-d ${d.on ? '' : 'off'}"><input type="checkbox" data-di="${i}" ${d.on ? 'checked' : ''}><i style="background:${esc(d.color)}"></i><input class="np-dn" data-dn="${i}" value="${esc(d.name)}" aria-label="Nome do departamento"></label>`).join('')}</div>
           <button type="button" class="link-btn small" data-dadd>${ICON.plus} Departamento</button></fieldset>
