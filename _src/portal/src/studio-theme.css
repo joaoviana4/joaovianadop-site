@@ -1201,3 +1201,21 @@ button.es-num:hover { filter: brightness(1.12); }
 .acct-pop .acct-card { display: flex; align-items: center; gap: 12px; padding: 10px 12px 8px; }
 .acct-pop .acct-card strong { font-size: 15px; }
 a.po-it { text-decoration: none; }
+
+/* ---------- Brainstorm: fechar e abrir secções (as colunas das cenas recolhem para a barra da secção) ---------- */
+.es-secb { display: grid; grid-template-columns: 1fr; align-self: flex-start; transition: grid-template-columns .24s ease, opacity .18s ease, margin-left .24s ease; }
+.es-secbi { display: flex; gap: 14px; align-items: flex-start; min-width: 0; overflow: hidden; padding: 0 2px; margin: 0 -2px; }
+.es-secb.folded { grid-template-columns: 0fr; opacity: 0; margin-left: -14px; }
+.es-secb.folded .es-secbi { visibility: hidden; transition: visibility 0s .24s; }
+.es-secb:empty, .es-secbi:empty { display: none; }
+.es-secfold { flex: none; width: 30px; height: 30px; border: 0; border-radius: 999px; background: none; color: var(--muted); cursor: pointer; display: grid; place-items: center; }
+.es-secfold:hover { background: var(--panel2); color: var(--text); }
+.es-secfold svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; transform: rotate(90deg); transition: transform .2s ease; }
+.es-sec.sfold .es-secfold svg { transform: rotate(0deg); }
+.es-secpeek { display: none; flex-direction: column; gap: 6px; align-items: center; }
+.es-sec.sfold .es-secpeek { display: flex; animation: es-peek-in .2s ease; }
+.es-sec.sfold .es-secadd { display: none; }
+.es-secq { width: 40px; height: 34px; border: 0; border-radius: 9px; background: color-mix(in srgb, var(--sc) 22%, var(--panel)); box-shadow: inset 3px 0 0 var(--sc); color: var(--text); font: inherit; font-size: 13px; font-weight: 750; cursor: pointer; }
+.es-secq:hover { background: color-mix(in srgb, var(--sc) 34%, var(--panel)); }
+@keyframes es-peek-in { from { opacity: 0; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .es-secb, .es-secfold svg { transition: none; } .es-sec.sfold .es-secpeek { animation: none; } }

@@ -247,7 +247,7 @@ export async function estruturaTool(home, p, tool, opts = {}) {
           ${canEdit && sc.length ? '<button type="button" class="btn primary sm" data-apply>Aplicar ao filme</button>' : ''}
         </div>
       </div>
-      ${sc.length || secs().length ? `<div class="es-cols">${active().filter((c) => !secOf(c)).map(column).join('')}${secs().map((x) => `<div class="es-sec" data-secdrop="${x.id}"><input class="es-secname" data-secname="${x.id}" value="${esc(x.title || '')}" placeholder="Secção" aria-label="Nome da secção" ${canEdit ? '' : 'readonly'}>${canEdit ? `<button type="button" class="es-more" data-secmenu="${x.id}" aria-label="Opções da secção ${esc(x.title)}">${ICON.dots}</button>` : ''}<span class="es-secn">${active().filter((c) => secOf(c) === x.id).length} cenas</span>${canEdit ? `<button type="button" class="es-secadd" data-secaddscene="${x.id}">${ICON.plus} Cena</button>` : ''}</div>${active().filter((c) => secOf(c) === x.id).map(column).join('')}`).join('')}${canEdit ? `<button type="button" class="es-newcol" data-addscene>${ICON.plus}<span>Nova cena</span></button>` : ''}${standby().map(column).join('')}</div>`
+      ${sc.length || secs().length ? `<div class="es-cols">${active().filter((c) => !secOf(c)).map(column).join('')}${secs().map((x) => `<div class="es-sec ${isFolded(`sec:${x.id}`) ? 'sfold' : ''}" data-secdrop="${x.id}"><button type="button" class="es-secfold" data-secfold="${x.id}" aria-expanded="${!isFolded(`sec:${x.id}`)}" title="${isFolded(`sec:${x.id}`) ? 'Abrir a secção' : 'Fechar a secção'}" aria-label="${isFolded(`sec:${x.id}`) ? 'Abrir' : 'Fechar'} a secção ${esc(x.title || '')}">${ICON.chev}</button><input class="es-secname" data-secname="${x.id}" value="${esc(x.title || '')}" placeholder="Secção" aria-label="Nome da secção" ${canEdit ? '' : 'readonly'}>${canEdit ? `<button type="button" class="es-more" data-secmenu="${x.id}" aria-label="Opções da secção ${esc(x.title)}">${ICON.dots}</button>` : ''}<span class="es-secn">${active().filter((c) => secOf(c) === x.id).length} cenas</span><div class="es-secpeek">${active().filter((c) => secOf(c) === x.id).map((c) => `<button type="button" class="es-secq" data-secopen="${x.id}" data-secq="${c.id}" style="--sc:${esc(c.data.bg || '#8e8e93')}" title="Abrir a cena ${num(c)}${c.data.title ? ` · ${esc(c.data.title)}` : ''}">${num(c)}</button>`).join('')}</div>${canEdit ? `<button type="button" class="es-secadd" data-secaddscene="${x.id}">${ICON.plus} Cena</button>` : ''}</div>${(() => { const cs = active().filter((c) => secOf(c) === x.id); return `<div class="es-secb ${isFolded(`sec:${x.id}`) ? 'folded' : ''}" data-secb="${x.id}"><div class="es-secbi">${cs.map(column).join('')}</div></div>`; })()}`).join('')}${canEdit ? `<button type="button" class="es-newcol" data-addscene>${ICON.plus}<span>Nova cena</span></button>` : ''}${standby().map(column).join('')}</div>`
         : `<div class="empty-box"><p>Ainda não há cenas.</p><p class="muted small">Cada cena é uma coluna: o que acontece, o objetivo, quem está, os planos com imagens de referência e as questões por resolver. No board vês as mesmas cenas e podes juntar tudo o que quiseres à volta.</p>${canEdit ? `<button type="button" class="btn primary" data-addscene>${ICON.plus} Primeira cena</button>` : ''}</div>`}
     </div>`;
     if (st.fs && opts.nav) sideNav();
@@ -357,6 +357,14 @@ export async function estruturaTool(home, p, tool, opts = {}) {
     });
   }
 
+  // fechar e abrir uma secção inteira (as colunas das cenas recolhem para a barra da secção, como as cenas)
+  function secFold(id, on) {
+    setFolded(`sec:${id}`, on);
+    const b = box.querySelector(`[data-secb="${id}"]`), s = box.querySelector(`.es-sec[data-secdrop="${id}"]`);
+    b?.classList.toggle('folded', on); s?.classList.toggle('sfold', on);
+    const fb = s?.querySelector('[data-secfold]'); if (fb) { fb.setAttribute('aria-expanded', String(!on)); fb.title = on ? 'Abrir a secção' : 'Fechar a secção'; }
+    if (!on) setTimeout(() => b?.querySelectorAll('.es-body textarea').forEach(grow), 260);
+  }
   function bind() {
     box.querySelectorAll('[data-addscene]').forEach((b) => b.addEventListener('click', () => addScene()));
     box.querySelector('[data-fs]')?.addEventListener('click', () => setFs(!st.fs));
@@ -379,7 +387,8 @@ export async function estruturaTool(home, p, tool, opts = {}) {
     box.querySelector('[data-apply]')?.addEventListener('click', applyModal);
     box.querySelectorAll('[data-sq]').forEach((b) => b.addEventListener('click', () => {
       const col = box.querySelector(`.es-col[data-sc="${b.dataset.sq}"]`); if (!col) return;
-      col.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' }); col.classList.add('flash'); setTimeout(() => col.classList.remove('flash'), 900);
+      const sb = col.closest('[data-secb]'); const wait = sb?.classList.contains('folded') ? (secFold(sb.dataset.secb, false), 260) : 0;
+      setTimeout(() => { col.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' }); col.classList.add('flash'); setTimeout(() => col.classList.remove('flash'), 900); }, wait);
     }));
     box.querySelectorAll('[data-cimg]').forEach((b) => b.addEventListener('click', () => { const m = cardOf(b); if (m?.kind === 'image') viewImage(colOf(b), m); else if (canEdit) pickImage(m); }));
     box.querySelectorAll('[data-qedit]').forEach((b) => b.addEventListener('click', async () => { const t = st.tasks.find((x) => x.id === b.closest('[data-task]').dataset.task); if (t) editTask(t, { tasks: st.tasks, people: await loadPeople(), projects: new Map([[p.id, p]]) }, async () => { await loadTasks(); draw(); }); }));
@@ -454,7 +463,12 @@ export async function estruturaTool(home, p, tool, opts = {}) {
       const fa = box.querySelector('[data-foldall]'); if (fa) fa.innerHTML = `${ICON.chev}${on ? 'Abrir todas' : 'Recolher todas'}`;
       if (!on) setTimeout(() => box.querySelectorAll('.es-body textarea').forEach(grow), 30);
     });
-    box.querySelectorAll('[data-secaddscene]').forEach((b) => b.addEventListener('click', () => addScene(null, b.dataset.secaddscene)));
+    box.querySelectorAll('[data-secaddscene]').forEach((b) => b.addEventListener('click', () => { setFolded(`sec:${b.dataset.secaddscene}`, false); addScene(null, b.dataset.secaddscene); }));
+    box.querySelectorAll('[data-secfold]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); const id = b.dataset.secfold; secFold(id, !isFolded(`sec:${id}`)); }));
+    box.querySelectorAll('[data-secopen]').forEach((b) => b.addEventListener('click', () => {
+      secFold(b.dataset.secopen, false);
+      setTimeout(() => { const col = box.querySelector(`.es-col[data-sc="${b.dataset.secq}"]`); if (!col) return; col.scrollIntoView({ behavior: 'smooth', inline: 'start', block: 'nearest' }); col.classList.add('flash'); setTimeout(() => col.classList.remove('flash'), 900); }, 260);
+    }));
     box.querySelectorAll('[data-secmenu]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); secMenu(b, b.dataset.secmenu); }));
     box.querySelectorAll('[data-secname]').forEach((inp) => inp.addEventListener('input', () => { const x = secs().find((y) => y.id === inp.dataset.secname); if (!x) return; x.title = inp.value; setSecs([...secs()]); box.querySelectorAll(`[data-seclbl="${x.id}"]`).forEach((l) => (l.textContent = inp.value || 'Secção')); }));
     box.querySelectorAll('[data-numpop]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); numPop(b, colOf(b)); }));

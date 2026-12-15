@@ -1193,7 +1193,19 @@ async function toolPage(projectId, toolId) {
   return renderToolBody(box, p, tool);
 }
 
+// Se a ferramenta não abrir (ex.: a página ficou aberta numa versão antiga do Studio e pede código que já não existe),
+// mostra uma mensagem com "Recarregar a página" em vez de ficar em branco.
 async function renderToolBody(box, p, tool) {
+  try { return await renderToolBodyNow(box, p, tool); } catch (e) {
+    const msg = String(e?.message || e || '');
+    const stale = /dynamically imported module|Importing a module script failed|Failed to fetch dynamically|error loading dynamically|MIME type/i.test(msg);
+    console.error(e);
+    if (!box?.isConnected) return;
+    box.innerHTML = `<div class="empty-box"><p>${stale ? 'O Studio foi atualizado entretanto.' : 'Esta ferramenta não abriu.'}</p><p class="muted small">${stale ? 'Recarrega a página para abrir a versão nova.' : esc(msg)}</p><button type="button" class="btn primary" data-reload>${ICON.refresh} Recarregar a página</button></div>`;
+    box.querySelector('[data-reload]').addEventListener('click', () => location.reload());
+  }
+}
+async function renderToolBodyNow(box, p, tool) {
   if (tool.kind === 'table') tableTool(box, p, tool);
   if (tool.kind === 'timeline') timelineTool(box, p, tool);
   if (tool.kind === 'budget') (await lazy.budget()).budgetTool(box, p, tool);
@@ -1203,7 +1215,7 @@ async function renderToolBody(box, p, tool) {
   if (tool.kind === 'distribution') (await import('./distribution.js')).distributionTool(box, p, tool);
   if (tool.kind === 'topics') (await import('./topics.js')).topicsTool(box, p, tool);
   if (tool.kind === 'calendar') (await import('./calendar.js')).calendarTool(box, p, tool);
-  if (tool.kind === 'meetings') (await import('./reunioes.js')).reunioesTool(box, p, tool);
+  if (tool.kind === 'meetings') await (await import('./reunioes.js')).reunioesTool(box, p, tool);
   if (tool.kind === 'estrutura') {
     // Brainstorm deixado em ecrã inteiro: a camada aparece já, antes de o código e os dados chegarem
     try { if (localStorage.getItem(`es-fs:${tool.id}`) === '1' && !document.querySelector('.es-fshost')) document.body.insertAdjacentHTML('beforeend', '<div class="es-fshost"><div class="es fs"><p class="muted">A carregar…</p></div></div>'); } catch { /* nada */ }
