@@ -3,7 +3,7 @@ import { settleSaves, navStart, daysUntil, runLeave, avImg, taskPeople, isMyTask
 import { loadHidden, hideProject, unhideProject } from './lib.js';
 import { loadComms, commById, setCtx, CID, isPlatformAdmin, PERMS } from './lib.js';
 import { activityButton, bindActivity, activityPage } from './activity.js';
-import { hostNextModal, popover, IS_STUDIO, sb, BUCKET, state, esc, $, loadProfile, isStaff, isAdmin, toast, modal, confirmBox, ICON, LOGO, KINDS, ROLES, phaseOf, greeting, initials, signedUrls, knownUrl, uploadImage, callFn, authPw, MIN_PW, fmtDate, dueInfo, todayISO, registerSW, isInstalled, installApp, BASE, PROJECT_COLS, hasPerm, leadsOf } from './lib.js';
+import { hostNextModal, popover, freshReload, reloadForUpdate, IS_STUDIO, sb, BUCKET, state, esc, $, loadProfile, isStaff, isAdmin, toast, modal, confirmBox, ICON, LOGO, KINDS, ROLES, phaseOf, greeting, initials, signedUrls, knownUrl, uploadImage, callFn, authPw, MIN_PW, fmtDate, dueInfo, todayISO, registerSW, isInstalled, installApp, BASE, PROJECT_COLS, hasPerm, leadsOf } from './lib.js';
 import { renderAuth } from './auth.js';
 import { visField, bindVis, readVis } from './vis.js';
 import { onWrite, setWriteGuard } from './undo.js';
@@ -1198,11 +1198,12 @@ async function toolPage(projectId, toolId) {
 async function renderToolBody(box, p, tool) {
   try { return await renderToolBodyNow(box, p, tool); } catch (e) {
     const msg = String(e?.message || e || '');
-    const stale = /dynamically imported module|Importing a module script failed|Failed to fetch dynamically|error loading dynamically|MIME type/i.test(msg);
+    const stale = /dynamically imported module|Importing a module script failed|Failed to fetch dynamically|error loading dynamically|MIME type|reading '\w+Tool'/i.test(msg);
     console.error(e);
+    if (stale && reloadForUpdate()) { if (box?.isConnected) box.innerHTML = '<p class="muted">O Studio foi atualizado. A abrir a versão nova…</p>'; return; }
     if (!box?.isConnected) return;
     box.innerHTML = `<div class="empty-box"><p>${stale ? 'O Studio foi atualizado entretanto.' : 'Esta ferramenta não abriu.'}</p><p class="muted small">${stale ? 'Recarrega a página para abrir a versão nova.' : esc(msg)}</p><button type="button" class="btn primary" data-reload>${ICON.refresh} Recarregar a página</button></div>`;
-    box.querySelector('[data-reload]').addEventListener('click', () => location.reload());
+    box.querySelector('[data-reload]').addEventListener('click', freshReload);
   }
 }
 async function renderToolBodyNow(box, p, tool) {
