@@ -1,4 +1,4 @@
-import { saveLater, sb, esc, toast, modal, confirmBox, ICON, signedUrls, uploadImage, dueInfo } from './lib.js';
+import { saveLater, sb, esc, toast, modal, confirmBox, ICON, signedUrls, uploadImage, dueInfo, isFolded, setFolded } from './lib.js';
 import { editTask, loadPeople } from './tasks.js';
 
 // Brainstorm (ferramenta "estrutura", feita para a etapa Brainstorm).
@@ -173,15 +173,31 @@ export async function estruturaTool(home, p, tool, opts = {}) {
     return `<li class="es-q ${t.status === 'done' ? 'done' : ''}" data-task="${t.id}"><button type="button" class="tp-cb" data-qtoggle aria-label="${t.status === 'done' ? 'Voltar a pôr por resolver' : 'Marcar como resolvida'}">${t.status === 'done' ? ICON.check : ''}</button>
       <button type="button" class="es-qtx" data-qedit>${esc(t.title)}${dep || d ? `<span class="tp-meta">${dep ? `<span class="dchip" style="--dc:${esc(dep.color || '#888')}">${esc(dep.name)}</span>` : ''}${d ? `<span class="due due-${d.tone}">${esc(d.label)}</span>` : ''}</span>` : ''}</button></li>`;
   };
+  // resumo da cena fechada: descrição, personagens e contagens (refeito ao fechar, para mostrar o que se acabou de escrever)
+  const peekHtml = (col) => {
+    const n = num(col), sc = col.data.scene, cards = cardsOf(col), nShots = cards.filter(isShot).length, nNotes = cards.length - nShots;
+    const open = st.tasks.filter((t) => t.entity_id === col.id && t.status !== 'done').length;
+    const descTxt = plain(roleOf(col, 'desc')?.data).replace(/\s+/g, ' ').trim();
+    const who = (sc.chars || []).map(charName).filter(Boolean);
+    return `<button type="button" class="es-peek" data-fold aria-label="Abrir a cena ${n}">
+        ${descTxt ? `<p>${esc(descTxt)}</p>` : '<p class="muted">Sem descrição</p>'}
+        ${who.length ? `<span class="es-peek-c">${who.map(esc).join(' · ')}</span>` : ''}
+        <span class="es-peek-n">${[`${nShots} ${nShots === 1 ? 'plano' : 'planos'}`, nNotes ? `${nNotes} ${nNotes === 1 ? 'nota' : 'notas'}` : '', open ? `${open} ${open === 1 ? 'questão' : 'questões'}` : ''].filter(Boolean).join(' · ')}</span></button>`;
+  };
   const column = (col) => {
     const sc = col.data.scene; const n = num(col); const color = col.data.bg || '#8e8e93';
     const free = st.chars.filter((c) => !(sc.chars || []).includes(c.id));
     const cards = cardsOf(col); const nShots = cards.filter(isShot).length;
     const qs = st.tasks.filter((t) => t.entity_id === col.id); const open = qs.filter((t) => t.status !== 'done'), done = qs.filter((t) => t.status === 'done');
-    return `<section class="es-col ${isSb(col) ? 'is-sb' : ''}" data-sc="${col.id}" style="--sc:${esc(color)}">
+    const fold = isFolded(col.id);
+    const peek = peekHtml(col);
+    return `<section class="es-col ${isSb(col) ? 'is-sb' : ''} ${fold ? 'folded' : ''}" data-sc="${col.id}" style="--sc:${esc(color)}">
       <header class="es-h">${canEdit ? '<span class="es-hgrip" draggable="true" title="Arrasta para mudar a cena de lugar" aria-hidden="true"></span>' : ''}${canEdit ? `<button type="button" class="es-num ${n ? '' : 'sb'}" data-numpop draggable="true" title="${n ? 'Clica para pôr em standby · arrasta para mudar de lugar' : 'Em standby · clica para voltar a pôr no filme'}">${n || '—'}</button>` : `<span class="es-num ${n ? '' : 'sb'}">${n || '—'}</span>`}
         <input class="es-title" data-stitle value="${esc(col.data.title || '')}" placeholder="Cena sem título" aria-label="Título da cena ${n}" ${canEdit ? '' : 'readonly'}>
+        <button type="button" class="es-fold" data-fold aria-expanded="${!fold}" title="${fold ? 'Abrir a cena' : 'Recolher a cena'}" aria-label="${fold ? 'Abrir' : 'Recolher'} a cena ${n}">${ICON.chev}</button>
         ${canEdit ? `<button type="button" class="es-more" data-smenu aria-label="Opções da cena ${n}">${ICON.dots}</button>` : ''}</header>
+      <div class="es-peekw"><div class="es-foldin">${peek}</div></div>
+      <div class="es-bodyw"><div class="es-foldin es-body">
       ${isSb(col) ? '<p class="es-was new">Em standby · sem número</p>' : sc.orig && sc.orig !== n ? `<p class="es-was">No guião era a cena ${esc(sc.orig)}</p>` : !sc.ref && st.real.length ? '<p class="es-was new">Cena nova, ainda não está no guião</p>' : ''}
       ${ROLES.map(([r, label]) => { const nt = roleOf(col, r); const v = plain(nt?.data); if (!v && !st.showRole[col.id + r]) return ''; return `<label class="es-role es-r-${r}"><span>${esc(label)}</span><textarea data-role="${r}" rows="${r === 'desc' ? 3 : 2}" placeholder="${r === 'desc' ? 'O que acontece nesta cena' : r === 'goal' ? 'O que esta cena tem de conseguir' : 'O que não pode falhar: hora, luz, autorizações…'}" ${canEdit ? '' : 'readonly'}>${esc(v)}</textarea></label>`; }).join('')}
       <div class="es-chars">${canEdit ? ROLES.filter(([r]) => !plain(roleOf(col, r)?.data) && !st.showRole[col.id + r]).map(([r, label]) => `<button type="button" class="es-pill" data-showrole="${r}">+ ${esc(r === 'desc' ? 'Descrição' : label)}</button>`).join('') : ''}${(sc.chars || []).map((id) => charName(id) ? `<span class="es-chip-c">${esc(charName(id))}${canEdit ? `<button type="button" data-crm="${id}" aria-label="Tirar ${esc(charName(id))} desta cena">${ICON.close}</button>` : ''}</span>` : '').join('')}
@@ -193,6 +209,7 @@ export async function estruturaTool(home, p, tool, opts = {}) {
         ${canEdit ? `<form class="es-qadd" data-qadd><input name="t" placeholder="Nova questão" aria-label="Nova questão da cena ${n}" autocomplete="off">${depts.length ? `<select name="d" aria-label="Departamento"><option value="">Departamento</option>${depts.map((d) => `<option value="${esc(d.id)}">${esc(d.name)}</option>`).join('')}</select>` : ''}<button class="btn ghost sm" aria-label="Juntar a questão">${ICON.plus}</button></form>` : ''}
         ${done.length ? `<button type="button" class="tp-donebtn" data-qdone aria-expanded="${!!st.openQ[col.id]}">${st.openQ[col.id] ? 'Esconder' : 'Ver'} as resolvidas (${done.length})</button>${st.openQ[col.id] ? `<ul class="es-ql">${done.map(taskRow).join('')}</ul>` : ''}` : ''}</div>
       <footer class="es-foot muted small">${nShots} ${nShots === 1 ? 'plano' : 'planos'}</footer>
+      </div></div>
     </section>`;
   };
 
@@ -218,6 +235,7 @@ export async function estruturaTool(home, p, tool, opts = {}) {
           ${mv.length ? `<span class="es-mv">${mv.length} ${mv.length === 1 ? 'cena mudou' : 'cenas mudaram'} de lugar</span>` : ''}
           ${canEdit && mv.length ? '<button type="button" class="btn ghost sm" data-reset>Repor a ordem do guião</button>' : ''}
           ${canEdit && miss.length ? `<button type="button" class="btn ghost sm" data-import>Trazer ${miss.length} ${miss.length === 1 ? 'cena' : 'cenas'} do guião</button>` : ''}
+          ${sc.length ? `<button type="button" class="btn ghost sm es-foldall" data-foldall>${ICON.chev}${ordered().every((c) => isFolded(c.id)) ? 'Abrir todas' : 'Recolher todas'}</button>` : ''}
           ${canEdit ? `<button type="button" class="btn ghost sm" data-addsec title="Uma secção junta cenas: Introdução, Ato I, Ato II…">${ICON.plus} Secção</button>` : ''}
           ${canEdit && sc.length ? '<button type="button" class="btn ghost sm" data-arrange title="Põe as colunas das cenas lado a lado, pela ordem, no board">Arrumar o board pela ordem</button>' : ''}
           ${canEdit && sc.length ? '<button type="button" class="btn primary sm" data-apply>Aplicar ao filme</button>' : ''}
@@ -413,6 +431,22 @@ export async function estruturaTool(home, p, tool, opts = {}) {
     }));
     box.querySelectorAll('[data-smenu]').forEach((b) => b.addEventListener('click', () => sceneMenu(colOf(b))));
     box.querySelector('[data-addsec]')?.addEventListener('click', addSection);
+    const onFold = (b) => b.addEventListener('click', () => {
+      const el = b.closest('.es-col'); const id = el.dataset.sc; const on = !el.classList.contains('folded');
+      if (on) { const w = el.querySelector('.es-peekw .es-foldin'); w.innerHTML = peekHtml(byId(id)); onFold(w.querySelector('[data-fold]')); }
+      setFolded(id, on); el.classList.toggle('folded', on);
+      const fb = el.querySelector('.es-fold'); fb.setAttribute('aria-expanded', String(!on)); fb.title = on ? 'Abrir a cena' : 'Recolher a cena';
+      if (!on) setTimeout(() => el.querySelectorAll('.es-body textarea').forEach(grow), 30);
+    });
+    box.querySelectorAll('[data-fold]').forEach(onFold);
+    box.querySelector('[data-foldall]')?.addEventListener('click', () => {
+      const all = ordered(); const on = !all.every((c) => isFolded(c.id));
+      all.forEach((c) => setFolded(c.id, on));
+      if (on) box.querySelectorAll('.es-col').forEach((el) => { const w = el.querySelector('.es-peekw .es-foldin'); if (w) { w.innerHTML = peekHtml(byId(el.dataset.sc)); onFold(w.querySelector('[data-fold]')); } });
+      box.querySelectorAll('.es-col').forEach((el) => { el.classList.toggle('folded', on); el.querySelector('.es-fold')?.setAttribute('aria-expanded', String(!on)); });
+      const fa = box.querySelector('[data-foldall]'); if (fa) fa.innerHTML = `${ICON.chev}${on ? 'Abrir todas' : 'Recolher todas'}`;
+      if (!on) setTimeout(() => box.querySelectorAll('.es-body textarea').forEach(grow), 30);
+    });
     box.querySelectorAll('[data-secaddscene]').forEach((b) => b.addEventListener('click', () => addScene(null, b.dataset.secaddscene)));
     box.querySelectorAll('[data-secmenu]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); secMenu(b, b.dataset.secmenu); }));
     box.querySelectorAll('[data-secname]').forEach((inp) => inp.addEventListener('input', () => { const x = secs().find((y) => y.id === inp.dataset.secname); if (!x) return; x.title = inp.value; setSecs([...secs()]); box.querySelectorAll(`[data-seclbl="${x.id}"]`).forEach((l) => (l.textContent = inp.value || 'Secção')); }));

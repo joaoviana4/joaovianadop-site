@@ -1,4 +1,4 @@
-import { trackWrite, DB_SCHEMA, sb, BUCKET, esc, signedUrl, signedUrls, uploadImage, toast, modal, confirmBox, ICON, onLeave } from './lib.js';
+import { isFolded, setFolded, trackWrite, DB_SCHEMA, sb, BUCKET, esc, signedUrl, signedUrls, uploadImage, toast, modal, confirmBox, ICON, onLeave } from './lib.js';
 import { ytId } from './music.js';
 import { cropSliders, cropAspect, cropImgStyle } from './imgcrop.js';
 const DECOMP_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 17.5h7M17.5 14v7"/></svg>';
@@ -263,7 +263,10 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   function inner(it) {
     const d = it.data || {};
     switch (it.kind) {
-      case 'column': { const n = members(it.id).length; return `<div class="col-h">${d.scene ? `<span class="col-scn" title="${d.scene.standby ? 'Cena em standby' : `Cena ${sceneNum(it)}`}">${sceneNum(it)}</span>` : ''}<span class="txt col-title" data-field="title">${esc(d.title || 'Coluna')}</span><span class="col-n">${n}</span></div>${n ? '' : '<div class="col-empty">Arrasta cartões para aqui</div>'}`; }
+      case 'column': { const mem = members(it.id); const n = mem.length; const fold = isFolded(it.id);
+        const head = `<div class="col-h">${d.scene ? `<span class="col-scn" title="${d.scene.standby ? 'Cena em standby' : `Cena ${sceneNum(it)}`}">${sceneNum(it)}</span>` : ''}<span class="txt col-title" data-field="title">${esc(d.title || 'Coluna')}</span><span class="col-n">${n}</span><button type="button" class="col-fold" data-ui="colfold" aria-expanded="${!fold}" title="${fold ? 'Abrir' : 'Recolher'}" aria-label="${fold ? 'Abrir a coluna' : 'Recolher a coluna'}">${ICON.chev}</button></div>`;
+        if (fold) { const peek = colPeek(it, mem); return `${head}<div class="col-peek">${peek.text ? `<p>${esc(peek.text)}</p>` : ''}<span>${esc(peek.count)}</span></div>`; }
+        return `${head}${n ? '' : '<div class="col-empty">Arrasta cartões para aqui</div>'}`; }
       case 'note': return `${d.role || d.shot ? `<div class="note-role">${esc(d.shot ? 'Plano' : NOTE_ROLES[d.role] || '')}</div>` : ''}<div class="txt note-txt" data-field="text" style="${fmtStyle('note', d.fmt)}">${d.html ? cleanHtml(d.html) : esc(d.text || '')}</div>`;
       case 'title': return `<div class="txt title-txt" data-field="text" style="${fmtStyle('title', d.fmt)}">${d.html ? cleanHtml(d.html) : esc(d.text || 'Título')}</div>`;
       // recorte: pegas a meio de cada lado da imagem (cropSliders, em cardEl)
@@ -293,6 +296,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     if (it.kind === 'palette') it.w = Math.max(it.w, 28 + (it.data?.colors || []).length * 70 + 40);
     el.style.cssText = `left:${it.x}px;top:${it.y}px;width:${it.w}px;height:${it.h}px;z-index:${it.z}`;
     el.innerHTML = `${inner(it)}<div class="rs" data-rs aria-hidden="true"></div>`;
+    el.classList.toggle('in-fold', !!(it.data?.col && it.kind !== 'column' && isFolded(it.data.col)));
     if (it.kind === 'note') fitNotesSoon();
     if (it.kind === 'image') imageCrop(it, el);
     const bg = it.data?.bg;
@@ -344,6 +348,23 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   // cenas do Brainstorm: colunas com data.scene, numeradas pela ordem (data.scene.order)
   function sceneNum(col) { if (col.data?.scene?.standby) return '–'; const l = [...items.values()].filter((c) => c.kind === 'column' && c.data?.scene && !c.data.scene.standby).sort((a, b) => (a.data.scene.order ?? 0) - (b.data.scene.order ?? 0)); return l.indexOf(col) + 1; }
   function members(colId) { return [...items.values()].filter((i) => i.kind !== 'column' && i.data?.col === colId).sort((a, b) => (a.data.ci ?? 0) - (b.data.ci ?? 0)); }
+  // coluna recolhida: só o cabeçalho e um resumo (a descrição da cena, se houver, e quantos cartões tem)
+  const notePlain = (d) => { if (!d) return ''; if (d.html) { const t = document.createElement('div'); t.innerHTML = String(d.html).replace(/<br\s*\/?>/gi, '\n').replace(/<\/(div|p|li)>/gi, '\n'); return (t.textContent || '').trim(); } return d.text || ''; };
+  function colPeek(col, mem) {
+    const desc = mem.find((m) => m.kind === 'note' && m.data?.role === 'desc');
+    const shots = mem.filter((m) => (m.kind === 'image' || m.kind === 'note') && (m.data?.shot || m.data?.shot_ref)).length;
+    const rest = mem.filter((m) => !(m.kind === 'note' && m.data?.role)).length - shots;
+    const count = col.data?.scene ? [shots ? `${shots} ${shots === 1 ? 'plano' : 'planos'}` : '', rest ? `${rest} ${rest === 1 ? 'cartão' : 'cartões'}` : ''].filter(Boolean).join(' · ') || 'Sem planos'
+      : `${mem.length} ${mem.length === 1 ? 'cartão' : 'cartões'}`;
+    const text = notePlain(desc?.data).replace(/\s+/g, ' ').trim();
+    return { text: text.length > 180 ? text.slice(0, 177) + '…' : text, count };
+  }
+  function toggleFold(col) {
+    setFolded(col.id, !isFolded(col.id));
+    const el = world.querySelector(`[data-id="${col.id}"]`); el?.classList.add('fold-anim'); setTimeout(() => el?.classList.remove('fold-anim'), 260);
+    layoutCol(col, false); members(col.id).forEach(cardEl);
+    if (!isFolded(col.id)) members(col.id).forEach((m) => { const me = world.querySelector(`[data-id="${m.id}"]`); me?.classList.add('fold-show'); setTimeout(() => me?.classList.remove('fold-show'), 300); });
+  }
   function layoutCol(col, persist = true) {
     if (!col || col.kind !== 'column') return;
     let y = col.y + COL_HEAD; const w = Math.max(120, col.w - COL_PAD * 2); const changed = new Set();
@@ -354,7 +375,11 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
       if (m.z <= col.z) { m.z = col.z + 1 + i; changed.add(m); }
       y += h + COL_GAP;
     });
-    const H = Math.max(SIZE.column[1], y - col.y - COL_GAP + COL_PAD + (members(col.id).length ? 0 : 60));
+    let H = Math.max(SIZE.column[1], y - col.y - COL_GAP + COL_PAD + (members(col.id).length ? 0 : 60));
+    if (isFolded(col.id)) { // a altura certa do resumo só se sabe depois de desenhado
+      persist = false; col.h = H; cardEl(col);
+      const pk = world.querySelector(`[data-id="${col.id}"] .col-peek`); H = COL_HEAD + (pk ? Math.ceil(pk.offsetHeight) + 2 : 40); col.h = -1;
+    }
     if (col.h !== H) { col.h = H; changed.add(col); }
     cardEl(col); changed.forEach((m) => m !== col && cardEl(m));
     if (persist) changed.forEach((m) => save(m, m === col ? ['h'] : ['x', 'y', 'w', 'h', 'z'], 250));
@@ -372,6 +397,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
       const prev = idx <= 0 ? null : others[idx - 1], next = idx < 0 ? null : others[idx];
       const ci = next && prev ? ((prev.data.ci ?? 0) + (next.data.ci ?? 0)) / 2 : next ? (next.data.ci ?? 0) - 1 : prev || others.length ? ((others[others.length - 1]?.data.ci) ?? 0) + 1 : 0;
       it.data = { ...(it.data || {}), col: col.id, ci }; save(it, ['data']);
+      if (isFolded(col.id)) { setFolded(col.id, false); members(col.id).forEach(cardEl); }
       if (old && old.id !== col.id) layoutCol(old);
       layoutCol(col); return true;
     }
@@ -725,6 +751,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
 
   // ---------- botões dentro dos cartões ----------
   async function onUi(btn, it) {
+    if (btn.dataset.ui === 'colfold') return toggleFold(it);
     if (!['link', 'media', 'play', 'openboard', 'decomp', 'cover'].includes(btn.dataset.ui)) mark(it, 'ui-' + btn.dataset.ui);
     const d = { ...(it.data || {}) }; const i = +btn.dataset.i;
     switch (btn.dataset.ui) {

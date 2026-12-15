@@ -533,3 +533,11 @@ export async function disablePush() {
   if (sub) { await sb.from('push_subscriptions').delete().eq('endpoint', sub.endpoint); await sub.unsubscribe(); }
 }
 export const DB_SCHEMA = FLAVOR.schema;
+
+// colunas recolhidas (cenas do Brainstorm, colunas dos boards, reuniões): guardado neste aparelho, por id;
+// a vista em colunas do Brainstorm e o board usam a mesma lista, por isso uma cena fechada fica fechada nas duas
+const FOLD_KEY = 'portal-col-folded';
+let foldSet = null;
+const folds = () => { if (!foldSet) { try { foldSet = new Set(JSON.parse(localStorage.getItem(FOLD_KEY) || '[]')); } catch { foldSet = new Set(); } } return foldSet; };
+export const isFolded = (id) => folds().has(id);
+export function setFolded(id, on) { const s = folds(); if (on) s.add(id); else s.delete(id); try { localStorage.setItem(FOLD_KEY, JSON.stringify([...s].slice(-3000))); } catch { /* sem armazenamento */ } }

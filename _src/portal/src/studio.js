@@ -1044,7 +1044,7 @@ function bindProjectNav(root, p) {
   }));
 }
 
-const TOOL_HINTS = { board: 'moodboard quadro referencias cartoes imagens', table: 'folha lista contactos entregas elenco', timeline: 'calendario datas prazos plano', lightmap: 'luz iluminacao planta', budget: 'custos dinheiro valores', media: 'musica previs video audio', callsheet: 'folha de servico dia de rodagem horarios', transport: 'carros viagens boleias', distribution: 'festivais mostras submissoes premios trailer filme links', topics: 'brainstorm colunas temas questoes a resolver milanote tarefas', calendar: 'calendario agenda datas eventos prazos deadlines reunioes notas mes', estrutura: 'brainstorm cenas estrutura ordem planos personagens mapa milanote colunas' };
+const TOOL_HINTS = { board: 'moodboard quadro referencias cartoes imagens', table: 'folha lista contactos entregas elenco', timeline: 'calendario datas prazos plano', lightmap: 'luz iluminacao planta', budget: 'custos dinheiro valores', media: 'musica previs video audio', callsheet: 'folha de servico dia de rodagem horarios', transport: 'carros viagens boleias', distribution: 'festivais mostras submissoes premios trailer filme links', topics: 'brainstorm colunas temas questoes a resolver milanote tarefas', calendar: 'calendario agenda datas eventos prazos deadlines reunioes notas mes', estrutura: 'brainstorm cenas estrutura ordem planos personagens mapa milanote colunas', meetings: 'reunioes reuniao meeting meetings ata atas agenda questoes decisoes presentes' };
 // ferramentas e páginas mais próprias de cada departamento (aparecem primeiro em "Nova ferramenta")
 // cada ferramenta: [tipo, nome sugerido, modelo de tabela]; páginas: chaves de MODULES
 const TPL_NAMES = { blank: 'Tabela', deliverables: 'Entregas', props: 'Adereços por cena', cast: 'Elenco', contacts: 'Contactos' };
@@ -1134,7 +1134,7 @@ function newBoard(p, groupId = '', kind = 'board') {
     if (f.kind === 'lightmap') f.group_id = await ensureDept(p, 'imagem');
     else if (f.group_id === 'imagem' && !deptOf(p, 'imagem')) f.group_id = await ensureDept(p, 'imagem');
     else if (f.group_id === 'arte' && !deptOf(p, 'arte')) f.group_id = await ensureDept(p, 'arte');
-    const data = f.kind === 'table' ? await tableTemplate(p, f.tpl) : f.kind === 'lightmap' ? newLightmapData() : f.kind === 'callsheet' ? { sheets: [(await lazy.callsheet()).newCallsheet(p, 1)] } : f.kind === 'transport' ? (await lazy.transport()).newTransport(p) : f.kind === 'distribution' ? (await import('./distribution.js')).newDistribution() : f.kind === 'topics' ? (await import('./brainstorm.js')).defaultTopics() : f.kind === 'calendar' ? { events: [] } : f.kind === 'estrutura' ? { scenes: [] } : {};
+    const data = f.kind === 'table' ? await tableTemplate(p, f.tpl) : f.kind === 'lightmap' ? newLightmapData() : f.kind === 'callsheet' ? { sheets: [(await lazy.callsheet()).newCallsheet(p, 1)] } : f.kind === 'transport' ? (await lazy.transport()).newTransport(p) : f.kind === 'distribution' ? (await import('./distribution.js')).newDistribution() : f.kind === 'topics' ? (await import('./brainstorm.js')).defaultTopics() : f.kind === 'calendar' ? { events: [] } : f.kind === 'estrutura' ? { scenes: [] } : f.kind === 'meetings' ? { meetings: [] } : {};
     const { data: row, error } = await sb.from('boards').insert({ project_id: p.id, title: f.title.trim(), group_id: f.group_id || null, position: p._boards.length, kind: f.kind, data, visible_to: readVis(form) }).select().single();
     if (error) return toast(error.message);
     const sph = p.is_central ? 'all' : selPhase(p);
@@ -1193,6 +1193,7 @@ async function renderToolBody(box, p, tool) {
   if (tool.kind === 'distribution') (await import('./distribution.js')).distributionTool(box, p, tool);
   if (tool.kind === 'topics') (await import('./topics.js')).topicsTool(box, p, tool);
   if (tool.kind === 'calendar') (await import('./calendar.js')).calendarTool(box, p, tool);
+  if (tool.kind === 'meetings') (await import('./reunioes.js')).reunioesTool(box, p, tool);
   if (tool.kind === 'estrutura') {
     // Brainstorm deixado em ecrã inteiro: a camada aparece já, antes de o código e os dados chegarem
     try { if (localStorage.getItem(`es-fs:${tool.id}`) === '1' && !document.querySelector('.es-fshost')) document.body.insertAdjacentHTML('beforeend', '<div class="es-fshost"><div class="es fs"><p class="muted">A carregar…</p></div></div>'); } catch { /* nada */ }
@@ -1241,6 +1242,7 @@ async function deleteTool(p, b, after) {
     const { count } = await sb.from('shoot_marks').select('row_id', { count: 'exact', head: true }).eq('board_id', b.id); if (count) lost.push(n(count, 'visto de plano filmado', 'vistos de planos filmados'));
   } else if (b.kind === 'table') { if (d.rows?.length) lost.push(n(d.rows.length, 'linha', 'linhas')); }
   else if (b.kind === 'budget') { const r = (d.rows || []).filter((x) => x.kind !== 'section').length; if (r) lost.push(n(r, 'linha de orçamento', 'linhas de orçamento')); }
+  else if (b.kind === 'meetings') { const k = (d.meetings || []).length; if (k) lost.push(n(k, 'reunião com a sua ata', 'reuniões com as suas atas')); }
   else if (b.kind === 'estrutura') { const sc = (d.scenes || []).length; if (sc) lost.push(n(sc, 'cena do brainstorm', 'cenas do brainstorm')); const { count: kids } = await sb.from('boards').select('id', { count: 'exact', head: true }).eq('parent_id', b.id); if (kids) lost.push(n(kids, 'board livre', 'boards livres')); }
   else if (b.kind === 'timeline') { if (d.items?.length) lost.push(n(d.items.length, 'data marcada', 'datas marcadas')); }
   else if (b.kind === 'transport') { const t = (d.days || d.trips || []).length; if (t) lost.push(n(t, 'registo', 'registos')); }
