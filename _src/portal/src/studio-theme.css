@@ -1091,3 +1091,28 @@ button.es-num:hover { filter: brightness(1.12); }
 .cf { display: flex; flex-direction: column; gap: 8px; }
 .cf-b { margin: 0; font-size: 14.5px; line-height: 1.5; color: var(--muted); }
 .cf-acts { margin-top: 4px; }
+
+/* ---------- tarefa no painel lateral ---------- */
+.tkp-t { display: flex; align-items: flex-start; gap: 12px; }
+.tkp-t .mtp-name { flex: 1; min-width: 0; }
+.tkp-check { flex: none; width: 28px; height: 28px; margin-top: 5px; border-radius: 999px; border: 2px solid var(--muted); background: none; color: transparent; display: grid; place-items: center; cursor: pointer; transition: background .15s, border-color .15s, color .15s; }
+.tkp-check svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.6; }
+.tkp-check:hover { border-color: var(--ok); color: var(--ok); }
+.tkp-check[aria-pressed="true"] { background: var(--ok); border-color: var(--ok); color: #fff; }
+.tkp-t:has(.tkp-check[aria-pressed="true"]) .mtp-name { text-decoration: line-through; text-decoration-color: var(--muted); color: var(--muted); }
+.tkp .mtp-pills { padding-left: 40px; }
+.tkp-new .mtp-pills { padding-left: 0; }
+.mtp-pill.tk-st > svg, .po-it.tk-st > svg { stroke: currentColor; }
+.mtp-pill.tk-st.s-doing > svg, .po-it.tk-st.s-doing > svg { color: var(--doing); }
+.mtp-pill.tk-st.s-done > svg, .po-it.tk-st.s-done > svg { color: var(--ok); }
+.mtp-pill svg .fill, .po-it svg .fill { fill: currentColor; stroke: none; }
+.mtp-pill svg .ink, .po-it svg .ink { stroke: var(--panel); }
+.tkp-proj { align-self: flex-start; }
+.tkp-hint { margin: 0; }
+.tkp .mtp-f .btn { border-radius: 999px; }
+.po-quick { display: flex; flex-wrap: wrap; gap: 6px; }
+.po-chip { height: 30px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--panel2); color: var(--text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.po-chip:hover { background: color-mix(in srgb, var(--text) 10%, var(--panel2)); }
+[data-theme="dark"] .po .po-chip, [data-theme="dark"] .po-form input { background: #3a3a40; }
+.po-it:disabled { opacity: .45; cursor: default; }
+@media (max-width: 560px) { .tkp .mtp-pills { padding-left: 0; } }

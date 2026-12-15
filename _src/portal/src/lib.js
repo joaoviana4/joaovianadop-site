@@ -316,6 +316,19 @@ export function sidePanel({ label = '', onClose, cls = '' } = {}) {
   return { el, body: el.querySelector('.sp-b'), close, isOpen: () => !done };
 }
 
+// caixa de texto que cresce com o texto
+export function growArea(t) { const g = () => { t.style.height = 'auto'; t.style.height = `${t.scrollHeight}px`; }; g(); t.addEventListener('input', g); return g; }
+// "- " no início da linha passa a "• "; Enter numa linha com • continua a lista; Enter numa linha só com • acaba-a
+export function bulletize(t) {
+  t.addEventListener('input', (e) => { if (e.inputType !== 'insertText' || e.data !== ' ') return; const ls = t.value.lastIndexOf('\n', t.selectionStart - 1) + 1, pos = t.selectionStart; if (pos - ls === 2 && /^[-*] $/.test(t.value.slice(ls, pos))) { t.setRangeText('• ', ls, pos, 'end'); t.dispatchEvent(new Event('input')); } });
+  t.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return; const ls = t.value.lastIndexOf('\n', t.selectionStart - 1) + 1; const end = t.value.indexOf('\n', ls); const line = t.value.slice(ls, end < 0 ? t.value.length : end);
+    if (!line.startsWith('• ')) return; e.preventDefault();
+    if (line.trim() === '•') t.setRangeText('', ls, ls + line.length, 'end'); else t.setRangeText('\n• ', t.selectionStart, t.selectionEnd, 'end');
+    t.dispatchEvent(new Event('input'));
+  });
+}
+
 // ---------- popover: um campo ou uma lista curta, colado ao botão que o abriu ----------
 let pvShutAt = 0;
 export function popover(anchor, html, { onClose, cls = '', width } = {}) {

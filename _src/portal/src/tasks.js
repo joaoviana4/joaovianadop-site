@@ -1,4 +1,4 @@
-import { DB_SCHEMA, sb, esc, state, dueInfo, fmtDate, STATUS, ICON, modal, confirmBox, toast, initials, todayISO, avImg, taskPeople, isMyTask, MINE_OR, whoChips, peopleField, bindPeopleField, readPeopleField } from './lib.js';
+import { DB_SCHEMA, sb, esc, state, dueInfo, fmtDate, STATUS, ICON, toast, undoToast, initials, todayISO, avImg, taskPeople, isMyTask, MINE_OR, whoChips, sidePanel, popover, growArea, bulletize } from './lib.js';
 
 // Lista de tarefas reutilizada no projeto, na Central, na página "Tarefas" e no telemóvel.
 // scope: { projectId } para um projeto, ou { mine: true } para as tarefas da pessoa em todos os projetos.
@@ -172,75 +172,160 @@ export function mountTasks(root, { projectId = null, mine = false, compact = fal
   return { reload: load, destroy() { st.dead = true; sb.removeChannel(ch); } };
 }
 
+// ---------- a tarefa num painel lateral: o título é o próprio texto, o resto são pílulas, e guarda sozinho ----------
+const CAL = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>';
+const CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+const dueLabel = (iso) => { if (!iso) return ''; const d = new Date(iso + 'T00:00:00'); const dd = Math.round((d - new Date(todayISO() + 'T00:00:00')) / 864e5); if (dd === 0) return 'Hoje'; if (dd === 1) return 'Amanhã'; if (dd === -1) return 'Ontem'; return d.toLocaleDateString('pt-PT', { day: 'numeric', month: 'short', ...(d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) }).replace('.', ''); };
+const avatar = (x) => `<span class="avatar sm" style="--c:${esc(x.color || '#888')}${avImg(x)}">${esc(initials(x.display_name))}</span>`;
+// as pílulas (estado, prazo, departamento, quem faz) — iguais na tarefa nova e na tarefa que já existe
+function taskPills(v, { people, depts, withStatus = true }) {
+  const d = depts.find((x) => x.id === v.department);
+  const who = (v.assignee_ids || []).map((id) => people.find((p) => p.id === id)).filter(Boolean);
+  const first = (x) => x.display_name.split(' ')[0];
+  return `${withStatus ? `<button type="button" class="mtp-pill tk-st s-${v.status}" data-pst aria-expanded="false">${SICON[v.status]}<span>${STATUS[v.status]}</span></button>` : ''}
+    <button type="button" class="mtp-pill ${v.due ? '' : 'empty'}" data-pdue aria-expanded="false">${CAL}<span>${v.due ? esc(dueLabel(v.due)) : 'Prazo'}</span></button>
+    ${depts.length ? `<button type="button" class="mtp-pill ${d ? '' : 'empty'}" data-pdept aria-expanded="false">${d ? `<span class="po-dot" style="--dc:${esc(d.color || '#888')}"></span>${esc(d.name)}` : '<span>Departamento</span>'}</button>` : ''}
+    <button type="button" class="mtp-pill ${who.length ? 'people' : v.for_all ? '' : 'empty'}" data-pwho aria-expanded="false" title="${esc(who.map((x) => x.display_name).join(', '))}">${v.for_all ? `${ICON.team}<span>Toda a equipa</span>` : who.length ? `<span class="av-stack">${who.slice(0, 4).map(avatar).join('')}</span>${esc(who.length === 1 ? first(who[0]) : `${who.length} pessoas`)}` : `${ICON.team}<span>Quem faz</span>`}</button>`;
+}
+// popovers das pílulas; set(patch) muda os valores e volta a desenhar as pílulas
+function bindTaskPills(root, v, { people, depts, set }) {
+  root.querySelector('[data-pst]')?.addEventListener('click', (e) => {
+    const pv = popover(e.currentTarget, `<div role="menu" aria-label="Estado">${Object.entries(STATUS).map(([k, l]) => `<button type="button" class="po-it tk-st s-${k}" role="menuitemradio" data-v="${k}" aria-checked="${v.status === k}">${SICON[k]}${l}${v.status === k ? `<span class="po-ok">${CHECK}</span>` : ''}</button>`).join('')}</div>`, { width: 220 });
+    pv.el.querySelectorAll('[data-v]').forEach((b) => b.addEventListener('click', () => { pv.close(); set({ status: b.dataset.v }); }));
+  });
+  root.querySelector('[data-pdue]')?.addEventListener('click', (e) => {
+    const plus = (n) => { const d = new Date(todayISO() + 'T00:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+    const pv = popover(e.currentTarget, `<div class="po-form"><label>Prazo<input type="date" data-d value="${esc(v.due || '')}"></label>
+      <div class="po-quick"><button type="button" class="po-chip" data-q="0">Hoje</button><button type="button" class="po-chip" data-q="1">Amanhã</button><button type="button" class="po-chip" data-q="7">Daqui a uma semana</button></div>
+      ${v.due ? '<button type="button" class="po-it" data-clear>Tirar o prazo</button>' : ''}</div>`, { width: 290 });
+    const i = pv.el.querySelector('[data-d]');
+    i.addEventListener('change', () => set({ due: i.value || null }));
+    i.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); set({ due: i.value || null }); pv.close(true); } });
+    pv.el.querySelectorAll('[data-q]').forEach((b) => b.addEventListener('click', () => { pv.close(); set({ due: plus(+b.dataset.q) }); }));
+    pv.el.querySelector('[data-clear]')?.addEventListener('click', () => { pv.close(); set({ due: null }); });
+  });
+  root.querySelector('[data-pdept]')?.addEventListener('click', (e) => {
+    const pv = popover(e.currentTarget, `<div role="menu" aria-label="Departamento">${depts.map((d) => `<button type="button" class="po-it" role="menuitemradio" data-v="${esc(d.id)}" aria-checked="${v.department === d.id}"><span class="po-dot" style="--dc:${esc(d.color || '#888')}"></span>${esc(d.name)}${v.department === d.id ? `<span class="po-ok">${CHECK}</span>` : ''}</button>`).join('')}<div class="po-sep"></div><button type="button" class="po-it" role="menuitemradio" data-v="" aria-checked="${!v.department}">Sem departamento</button></div>`, { width: 240 });
+    pv.el.querySelectorAll('[data-v]').forEach((b) => b.addEventListener('click', () => { pv.close(); set({ department: b.dataset.v || null }); }));
+  });
+  root.querySelector('[data-pwho]')?.addEventListener('click', (e) => {
+    const sel = new Set(v.assignee_ids || []);
+    const row = (p) => `<button type="button" class="po-it" role="menuitemcheckbox" data-p="${p.id}" aria-checked="${sel.has(p.id)}" ${v.for_all ? 'disabled' : ''}>${avatar(p)}<span>${esc(p.display_name)}</span><span class="po-ok" ${sel.has(p.id) ? '' : 'hidden'}>${CHECK}</span></button>`;
+    const pv = popover(e.currentTarget, `<div role="menu" aria-label="Quem faz"><button type="button" class="po-it" role="menuitemcheckbox" data-all aria-checked="${!!v.for_all}">${ICON.team}<span>Toda a equipa</span><span class="po-ok" ${v.for_all ? '' : 'hidden'}>${CHECK}</span></button><div class="po-sep"></div>${people.map(row).join('') || '<p class="po-hint" style="padding:8px 12px">Sem pessoas no projeto.</p>'}</div>`, { width: 290 });
+    const paint = () => { pv.el.querySelector('[data-all]').setAttribute('aria-checked', String(!!v.for_all)); pv.el.querySelector('[data-all] .po-ok').hidden = !v.for_all; pv.el.querySelectorAll('[data-p]').forEach((b) => { const on = !v.for_all && sel.has(b.dataset.p); b.disabled = !!v.for_all; b.setAttribute('aria-checked', String(on)); b.querySelector('.po-ok').hidden = !on; }); };
+    pv.el.querySelector('[data-all]').addEventListener('click', () => { set({ for_all: !v.for_all, ...(v.for_all ? {} : { assignee_ids: [] }) }, true); if (!v.for_all) sel.clear(); paint(); });
+    pv.el.querySelectorAll('[data-p]').forEach((b) => b.addEventListener('click', () => { const id = b.dataset.p; if (sel.has(id)) sel.delete(id); else sel.add(id); set({ assignee_ids: [...sel], for_all: false }, true); paint(); }));
+  });
+}
+// desenha as pílulas; com only, troca só essa (para o popover que está aberto não ficar sem botão)
+function paintPills(box, v, opts, set, only = null) {
+  const tmp = document.createElement('div'); tmp.innerHTML = taskPills(v, opts); bindTaskPills(tmp, v, { ...opts, set });
+  if (only) { const n = tmp.querySelector(only), o = box.querySelector(only); if (n && o) { o.replaceWith(n); return; } }
+  box.replaceChildren(...tmp.childNodes);
+}
+const rowOnly = (t) => Object.fromEntries(Object.entries(t).filter(([k, x]) => !k.startsWith('_') && !(x && typeof x === 'object' && !Array.isArray(x))));
+
 export function editTask(t, st, after) {
   const project = st.projects.get(t.project_id);
   const depts = project?.departments || [];
-  const m = modal(`
-    <h2>Tarefa</h2>
-    <form class="stack">
-      <div class="field"><label for="tt">Tarefa</label><input id="tt" name="title" value="${esc(t.title)}" required></div>
-      <div class="grid2">
-        <div class="field"><label for="ts">Estado</label><select id="ts" name="status">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${t.status === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
-        <div class="field"><label for="td">Prazo</label><input id="td" name="due" type="date" value="${esc(t.due || '')}"></div>
-        <div class="field"><label for="tdep">Departamento</label><select id="tdep" name="department"><option value="">Nenhum</option>${depts.map((d) => `<option value="${esc(d.id)}" ${t.department === d.id ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select></div>
-      </div>
-      ${peopleField(st.people, t, { label: 'Quem faz' })}
-      <div class="field"><label for="tn">Notas</label><textarea id="tn" name="notes" rows="4">${esc(t.notes || '')}</textarea></div>
-      ${project ? `<p class="muted small">Projeto: ${esc(project.name)}${t.created_at ? ` · criada a ${fmtDate(t.created_at)}` : ''}</p>` : ''}
-      <div class="row between">
-        <button type="button" class="btn ghost danger-text" data-del>${ICON.trash} Apagar</button>
-        <div class="row"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn primary">Guardar</button></div>
-      </div>
-    </form>`);
-  bindPeopleField(m.el);
-  m.el.querySelector('form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const f = Object.fromEntries(new FormData(e.target));
-    const patch = { title: f.title.trim(), status: f.status, due: f.due || null, ...readPeopleField(e.target), department: f.department || null, notes: f.notes };
-    const { data, error } = await sb.from('tasks').update(patch).eq('id', t.id).select().single();
-    if (error) return toast(error.message);
-    Object.assign(t, data); m.close(); after();
+  const people = st.people || [];
+  let changed = false; let pending = {};
+  const flush = async () => {
+    const patch = pending; pending = {}; if (!Object.keys(patch).length) return;
+    const { error } = await sb.from('tasks').update(patch).eq('id', t.id);
+    if (error) toast('Não foi possível guardar: ' + error.message);
+  };
+  let timer = null;
+  // mode: 'all' volta a desenhar as pílulas; true (quem faz, com o popover aberto) só essa; 'none' nenhuma (texto)
+  const set = (patch, mode = 'all') => {
+    if ('assignee_ids' in patch) patch.assignee_id = patch.assignee_ids[0] || null;
+    if ('status' in patch) patch.done_at = patch.status === 'done' ? new Date().toISOString() : null;
+    Object.assign(t, patch); Object.assign(pending, patch); changed = true;
+    clearTimeout(timer); timer = setTimeout(flush, 500);
+    if (mode !== 'none') paintPills(sp.body.querySelector('[data-pills]'), t, { people, depts }, set, mode === true ? '[data-pwho]' : null);
+    check();
+  };
+  const sp = sidePanel({ label: 'Tarefa', onClose: () => { clearTimeout(timer); flush(); if (changed) after(); } });
+  sp.body.innerHTML = `<div class="mtp tkp">
+    <header class="mtp-h">
+      <div class="mtp-top"><span class="mtp-kick">Tarefa${project ? ` · ${esc(project.name)}` : ''}</span><div class="mtp-tools">
+        <button type="button" class="icon-btn" data-more aria-label="Mais opções" aria-haspopup="menu" aria-expanded="false" title="Mais opções">${ICON.dots}</button>
+        <button type="button" class="icon-btn mtp-x" data-x aria-label="Fechar" title="Fechar (Esc)">${ICON.close}</button></div></div>
+      <div class="tkp-t"><button type="button" class="tkp-check" data-done aria-pressed="${t.status === 'done'}" aria-label="Marcar como feita" title="Marcar como feita">${CHECK}</button>
+        <textarea class="mtp-name" data-title rows="1" aria-label="Tarefa" placeholder="O que é preciso fazer?">${esc(t.title)}</textarea></div>
+      <div class="mtp-pills" data-pills></div>
+    </header>
+    <div class="mtp-body">
+      <div class="mtp-sh"><h3><label for="tkp-n">Notas</label></h3></div>
+      <textarea id="tkp-n" class="mtp-notes" data-notes rows="4" placeholder="Escreve aqui. Um - no início faz uma lista.">${esc(t.notes || '')}</textarea>
+    </div>
+    <footer class="mtp-f"><span class="mtp-saved">${CHECK}Guarda sozinho</span><span>${t.created_at ? `Criada a ${esc(fmtDate(t.created_at))}` : ''}</span></footer>
+  </div>`;
+  const B = sp.body;
+  const pills = () => paintPills(B.querySelector('[data-pills]'), t, { people, depts }, set);
+  const check = () => { const c = B.querySelector('[data-done]'); c.setAttribute('aria-pressed', String(t.status === 'done')); c.title = t.status === 'done' ? 'Voltar a pôr por fazer' : 'Marcar como feita'; };
+  pills(); check();
+  const title = B.querySelector('[data-title]'); growArea(title);
+  title.addEventListener('input', () => { const v = title.value.replace(/\n/g, ' ').trim(); if (v) set({ title: v }, 'none'); });
+  title.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); title.blur(); } });
+  const notes = B.querySelector('[data-notes]'); growArea(notes); bulletize(notes);
+  notes.addEventListener('input', () => set({ notes: notes.value }, 'none'));
+  B.querySelector('[data-done]').addEventListener('click', () => set({ status: t.status === 'done' ? 'todo' : 'done' }));
+  B.querySelector('[data-x]').addEventListener('click', () => sp.close());
+  B.querySelector('[data-more]').addEventListener('click', (e) => {
+    const pv = popover(e.currentTarget, `<div role="menu" aria-label="Mais opções"><button type="button" class="po-it danger" role="menuitem" data-del>${ICON.trash}Apagar a tarefa</button></div>`, { width: 220 });
+    pv.el.querySelector('[data-del]').addEventListener('click', async () => {
+      pv.close(); clearTimeout(timer); await flush();
+      const { error } = await sb.from('tasks').delete().eq('id', t.id); if (error) return toast(error.message);
+      const at = st.tasks.indexOf(t); if (at >= 0) st.tasks.splice(at, 1); changed = true; sp.close();
+      undoToast('Tarefa apagada.', async () => { const { data, error: e2 } = await sb.from('tasks').insert(rowOnly(t)).select().single(); if (e2) return toast(e2.message); Object.assign(t, data); st.tasks.splice(Math.max(0, Math.min(at, st.tasks.length)), 0, t); after(); });
+    });
   });
-  m.el.querySelector('[data-del]').addEventListener('click', async () => {
-    m.close();
-    if (!(await confirmBox(`Apagar a tarefa "${t.title}"?`, 'Apagar'))) return;
-    const { error } = await sb.from('tasks').delete().eq('id', t.id);
-    if (error) return toast(error.message);
-    st.tasks.splice(st.tasks.indexOf(t), 1); after();
-  });
+  setTimeout(() => B.querySelector('[data-x]')?.focus({ preventScroll: true }), 60);
 }
 
 export { todayISO };
 
-// "Adicionar tarefa" (botão no canto de cada página): descrição, prazo e pessoa ou departamento, ligada à página
+// "Adicionar tarefa" (botão no canto de cada página): o mesmo painel, vazio; Enter ou o botão criam a tarefa, ligada à página
 export async function addTaskModal({ projectId, departments = [], entity = null, where = '', projects = null }) {
   const people = await loadPeople();
-  const m = modal(`<h2>Adicionar tarefa</h2>${where ? `<p class="muted small">Fica ligada a: <b>${esc(where)}</b></p>` : ''}
-    <form class="stack">
-      ${projects ? `<div class="field"><label for="nt-p">Projeto</label><select id="nt-p" name="project_id" required>${projects.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select></div>` : ''}
-      <div class="field"><label for="nt-t">Descrição</label><textarea id="nt-t" name="title" rows="2" required placeholder="O que é preciso fazer"></textarea></div>
-      <div class="grid2">
-        <div class="field"><label for="nt-d">Prazo</label><input id="nt-d" name="due" type="date"></div>
-      </div>
-      ${peopleField(people, {}, { label: 'Quem faz' })}
-      <div data-ntdeps>${departments.length ? `<div class="field"><label>Departamento</label><div class="nt-depts">${departments.map((d) => `<label class="nt-dep" style="--dept:${esc(d.color || '#888')}"><input type="radio" name="department" value="${esc(d.id)}"><span>${esc(d.name)}</span></label>`).join('')}<label class="nt-dep"><input type="radio" name="department" value="" checked><span>Nenhum</span></label></div></div>` : ''}</div>
-      <div class="row end"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn primary">Adicionar tarefa</button></div>
-    </form>`);
-  setTimeout(() => m.el.querySelector('#nt-t')?.focus(), 30);
-  const depHtml = (ds) => (ds.length ? `<div class="field"><label>Departamento</label><div class="nt-depts">${ds.map((d) => `<label class="nt-dep" style="--dept:${esc(d.color || '#888')}"><input type="radio" name="department" value="${esc(d.id)}"><span>${esc(d.name)}</span></label>`).join('')}<label class="nt-dep"><input type="radio" name="department" value="" checked><span>Nenhum</span></label></div></div>` : '');
-  const ps = m.el.querySelector('#nt-p');
-  if (ps) { const upd = () => { m.el.querySelector('[data-ntdeps]').innerHTML = depHtml(projects.find((x) => x.id === ps.value)?.departments || []); }; ps.addEventListener('change', upd); upd(); }
-  bindPeopleField(m.el);
-  m.el.querySelector('#nt-t').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); m.el.querySelector('form').requestSubmit(); } });
-  m.el.querySelector('form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const f = Object.fromEntries(new FormData(e.target));
-    if (!f.title.trim()) return;
-    const row = { project_id: projectId || f.project_id, title: f.title.trim(), ...readPeopleField(e.target), department: f.department || null, due: f.due || null, ...(entity ? { entity_type: entity.type, entity_id: entity.id || null } : {}) };
-    if (!row.project_id) return toast('Escolhe o projeto.');
-    const { data, error } = await sb.from('tasks').insert(row).select().single();
-    if (error) return toast(error.message);
-    m.close(); toast('Tarefa adicionada.');
-    window.dispatchEvent(new CustomEvent('portal-task-added', { detail: data }));
+  const v = { title: '', status: 'todo', due: null, department: null, assignee_ids: [], for_all: false, project_id: projectId || projects?.[0]?.id || null };
+  const deptsNow = () => (projects ? projects.find((x) => x.id === v.project_id)?.departments || [] : departments);
+  const sp = sidePanel({ label: 'Nova tarefa' });
+  sp.body.innerHTML = `<div class="mtp tkp tkp-new">
+    <header class="mtp-h">
+      <div class="mtp-top"><span class="mtp-kick">Nova tarefa${where ? ` · ${esc(where)}` : ''}</span><div class="mtp-tools"><button type="button" class="icon-btn mtp-x" data-x aria-label="Fechar" title="Fechar (Esc)">${ICON.close}</button></div></div>
+      ${projects ? `<button type="button" class="mtp-pill tkp-proj" data-pproj aria-expanded="false">${ICON.board}<span data-pname></span></button>` : ''}
+      <textarea class="mtp-name" data-title rows="1" aria-label="O que é preciso fazer" placeholder="O que é preciso fazer?"></textarea>
+      <div class="mtp-pills" data-pills></div>
+    </header>
+    <div class="mtp-body"><p class="mtp-hint tkp-hint">Enter cria a tarefa.${where ? ` Fica ligada a ${esc(where)}.` : ''}</p></div>
+    <footer class="mtp-f"><span></span><button type="button" class="btn primary" data-go disabled>Adicionar tarefa</button></footer>
+  </div>`;
+  const B = sp.body;
+  const set = (patch, mode = 'all') => { if ('assignee_ids' in patch) patch.assignee_id = patch.assignee_ids[0] || null; Object.assign(v, patch); paintPills(B.querySelector('[data-pills]'), v, { people, depts: deptsNow(), withStatus: false }, set, mode === true ? '[data-pwho]' : null); };
+  const pills = () => paintPills(B.querySelector('[data-pills]'), v, { people, depts: deptsNow(), withStatus: false }, set);
+  const pname = () => { const n = B.querySelector('[data-pname]'); if (n) n.textContent = projects.find((x) => x.id === v.project_id)?.name || 'Projeto'; };
+  pills(); pname();
+  B.querySelector('[data-pproj]')?.addEventListener('click', (e) => {
+    const pv = popover(e.currentTarget, `<div role="menu" aria-label="Projeto">${projects.map((x) => `<button type="button" class="po-it" role="menuitemradio" data-v="${x.id}" aria-checked="${v.project_id === x.id}">${esc(x.name)}${v.project_id === x.id ? `<span class="po-ok">${CHECK}</span>` : ''}</button>`).join('')}</div>`, { width: 280 });
+    pv.el.querySelectorAll('[data-v]').forEach((b) => b.addEventListener('click', () => { pv.close(); v.project_id = b.dataset.v; if (!deptsNow().some((d) => d.id === v.department)) v.department = null; pname(); pills(); }));
   });
+  const title = B.querySelector('[data-title]'); growArea(title);
+  const go = B.querySelector('[data-go]');
+  title.addEventListener('input', () => { v.title = title.value.replace(/\n/g, ' ').trim(); go.disabled = !v.title; });
+  const create = async () => {
+    if (!v.title) return title.focus();
+    if (!v.project_id) return toast('Escolhe o projeto.');
+    go.disabled = true;
+    const row = { project_id: v.project_id, title: v.title, for_all: v.for_all, assignee_ids: v.for_all ? [] : v.assignee_ids, department: v.department || null, due: v.due || null, ...(entity ? { entity_type: entity.type, entity_id: entity.id || null } : {}) };
+    const { data, error } = await sb.from('tasks').insert(row).select().single();
+    if (error) { go.disabled = false; return toast(error.message); }
+    sp.close(); toast('Tarefa adicionada.');
+    window.dispatchEvent(new CustomEvent('portal-task-added', { detail: data }));
+  };
+  title.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); create(); } });
+  go.addEventListener('click', create);
+  B.querySelector('[data-x]').addEventListener('click', () => sp.close());
+  setTimeout(() => title.focus(), 80);
 }
