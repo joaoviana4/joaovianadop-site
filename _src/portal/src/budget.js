@@ -1,4 +1,4 @@
-import { sb, esc, toast, modal, confirmBox, ICON, saveLater } from './lib.js';
+import { sb, esc, toast, undoToast, modal, confirmBox, ICON, saveLater } from './lib.js';
 const BSTATES = [['curso', 'Em curso'], ['por_aprovar', 'Por aprovar'], ['aprovado', 'Aprovado'], ['rejeitado', 'Rejeitado']];
 import { exportPdf } from './pdf.js';
 import { GRAIN_FEE, feeRowSum, oneTotal } from './folders.js';
@@ -156,7 +156,7 @@ export async function budgetPage(main, p) {
       const el = document.createElement('div'); el.className = 'budget-wrap bextra'; exBox.append(el);
       budgetPage(el, { id: p.id, name: p.name, kind: p.kind, budget: e, value: null, _tableOnly: true,
         _store: async (patch) => { if (patch.budget) { const i = (b.extra || []).findIndex((x) => x.id === e.id); if (i >= 0) { b.extra[i] = { ...patch.budget, id: e.id }; e = b.extra[i]; } refreshSums(); save(); } return true; },
-        _remove: async () => { if (!(await confirmBox(`Apagar a tabela "${e.tname || 'Tabela'}" e tudo o que tem?`, 'Apagar'))) return; snapshot('apagar tabela'); b.extra = (b.extra || []).filter((x) => x.id !== e.id); save(0); draw(); toast('Tabela apagada. Ctrl+Z para voltar atrás.'); } });
+        _remove: async () => { snapshot('apagar tabela'); b.extra = (b.extra || []).filter((x) => x.id !== e.id); save(0); draw(); undoToast(`Tabela "${e.tname || 'Tabela'}" apagada.`, () => hist.undo()); } });
     });
     const add = document.createElement('div'); add.className = 'row wrap-gap bextra-add';
     add.innerHTML = `<button type="button" class="btn ghost" data-addtable>${ICON.plus} Tabela</button><span class="muted small">Outra tabela por baixo (ex.: equipamento, pós-produção). O total dela soma-se ao orçamento.</span>`;
@@ -315,7 +315,7 @@ export async function budgetPage(main, p) {
       // apagar uma secção apaga também as linhas dela (até à secção seguinte); dá para ficar só sem o cabeçalho
       const i0 = b.rows.indexOf(r); let i1 = i0 + 1; while (i1 < b.rows.length && b.rows[i1].kind !== 'section') i1++;
       const kids = b.rows.slice(i0 + 1, i1);
-      const doAll = () => { snapshot('apagar secção'); b.rows.splice(i0, i1 - i0); save(); draw(); toast(`Secção apagada${kids.length ? ` com ${kids.length} ${kids.length === 1 ? 'linha' : 'linhas'}` : ''}. Ctrl+Z para voltar atrás.`); };
+      const doAll = () => { snapshot('apagar secção'); b.rows.splice(i0, i1 - i0); save(); draw(); undoToast(`Secção apagada${kids.length ? ` com ${kids.length} ${kids.length === 1 ? 'linha' : 'linhas'}` : ''}.`, () => hist.undo()); };
       if (!kids.length) return doAll();
       const m = modal(`<h2>Apagar a secção "${esc(r.title || 'sem nome')}"?</h2><p>Esta secção tem ${kids.length} ${kids.length === 1 ? 'linha' : 'linhas'}. Apagam-se também, com os valores todos.</p>
         <div class="row between wrap-gap"><button type="button" class="btn ghost" data-only>Só o cabeçalho</button><div class="row"><button type="button" class="btn ghost" data-close>Cancelar</button><button type="button" class="btn danger" data-all>Apagar a secção e as linhas</button></div></div>`);
@@ -358,8 +358,9 @@ export async function budgetPage(main, p) {
     });
     m.el.querySelectorAll('[data-cmove]').forEach((bt) => bt.addEventListener('click', () => { const i = b.cols.indexOf(c), j = i + Number(bt.dataset.cmove); if (i < 0 || j < 0 || j >= b.cols.length) return; snapshot('mover coluna'); [b.cols[i], b.cols[j]] = [b.cols[j], b.cols[i]]; save(); draw(); }));
     m.el.querySelector('[data-del]')?.addEventListener('click', async () => {
-      m.close(); if (!(await confirmBox(`Apagar a coluna "${c.name}"? Podes desfazer a seguir.`, 'Apagar'))) return;
+      m.close();
       snapshot('apagar coluna'); b.cols = b.cols.filter((x) => x.id !== c.id); if (b.main === c.id) b.main = b.cols.find((x) => x.type === 'money')?.id || null; save(); draw();
+      undoToast(`Coluna "${c.name || 'sem nome'}" apagada.`, () => hist.undo());
     });
   }
 

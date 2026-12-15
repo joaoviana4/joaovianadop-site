@@ -1,4 +1,4 @@
-import { saveLater, sb, esc, toast, ICON, confirmBox, modal } from './lib.js';
+import { saveLater, sb, esc, toast, undoToast, ICON, modal } from './lib.js';
 import { COUNTRIES, CONTINENTS, findCountry } from './countries.js';
 import { fullscreenButton } from './layout.js';
 
@@ -89,7 +89,7 @@ export function distributionTool(main, p, tool) {
       });
     });
     main.querySelectorAll('[data-k="fee"]').forEach((el) => el.addEventListener('blur', () => { const v = Number(String(el.value).replace(/[^\d,.-]/g, '').replace(',', '.')); if (el.value.trim() && Number.isFinite(v)) { el.value = v.toFixed(2).replace('.', ','); rowOf(el).fee = el.value; save(); draw(); } }));
-    main.querySelectorAll('[data-rmrow]').forEach((b) => b.addEventListener('click', async () => { const r = rowOf(b); if (r.name && !(await confirmBox(`Tirar "${r.name}" da lista?`, 'Tirar'))) return; data.rows = data.rows.filter((x) => x !== r); save(); draw(); }));
+    main.querySelectorAll('[data-rmrow]').forEach((b) => b.addEventListener('click', () => { const r = rowOf(b); const at = data.rows.indexOf(r); data.rows = data.rows.filter((x) => x !== r); save(); draw(); if (r.name) undoToast(`"${r.name}" tirado da lista.`, () => { data.rows.splice(Math.min(at, data.rows.length), 0, r); save(); if (main.isConnected) draw(); }); }));
     main.querySelectorAll('[data-url]').forEach((b) => b.addEventListener('click', () => {
       const r = rowOf(b);
       const m = modal(`<h2>Site do festival</h2><form class="stack"><div class="field"><label for="fu">Link</label><input id="fu" value="${esc(r.url || '')}" placeholder="https://…"></div><div class="row end"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn primary">Guardar</button></div></form>`);

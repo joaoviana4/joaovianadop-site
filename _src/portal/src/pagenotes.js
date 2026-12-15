@@ -1,4 +1,4 @@
-import { DB_SCHEMA, sb, esc, state, fmtDate, ICON, confirmBox, toast } from './lib.js';
+import { DB_SCHEMA, sb, esc, state, fmtDate, ICON, toast, undoToast } from './lib.js';
 import { mountTasks, loadPeople } from './tasks.js';
 
 // Tarefas e notas de uma página (cena, secção, plano, personagem, décor, adereço…): em vez de caixas na página,
@@ -99,9 +99,10 @@ function notesSheet(p, { type, id, label, legacy }, after) {
       el.querySelector('[data-ecancel]')?.addEventListener('click', () => { editing = null; draw(); });
       el.querySelector('[data-esave]')?.addEventListener('click', () => { const v = el.querySelector('[data-ebody]').value.trim(); if (v) upd({ body: v }); });
       el.querySelector('[data-rm]')?.addEventListener('click', async () => {
-        if (!(await confirmBox('Apagar esta nota?', 'Apagar'))) return;
+        const at = notes.indexOf(n);
         const { error } = await sb.from('page_notes').delete().eq('id', n.id); if (error) return toast(error.message);
         notes = notes.filter((x) => x !== n); draw();
+        undoToast('Nota apagada.', async () => { const { error: e2 } = await sb.from('page_notes').insert(n); if (e2) return toast(e2.message); notes.splice(Math.min(at, notes.length), 0, n); if (!dead) draw(); });
       });
     });
   };

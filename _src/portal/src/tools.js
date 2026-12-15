@@ -1,4 +1,4 @@
-import { saveLater, sb, esc, toast, modal, confirmBox, ICON, fmtDate, todayISO, daysUntil } from './lib.js';
+import { saveLater, sb, esc, toast, undoToast, modal, ICON, fmtDate, todayISO, daysUntil } from './lib.js';
 import { loadPeople, editTask } from './tasks.js';
 import { shootDays } from './shootdays.js';
 
@@ -179,8 +179,9 @@ export function tableTool(main, p, tool) {
     });
     m.el.querySelectorAll('[data-cmove]').forEach((bt) => bt.addEventListener('click', () => { const i = data.columns.indexOf(c), j = i + Number(bt.dataset.cmove); if (i < 0 || j < 0 || j >= data.columns.length) return; snap('mover coluna'); [data.columns[i], data.columns[j]] = [data.columns[j], data.columns[i]]; draw(); save(); }));
     m.el.querySelector('[data-del]')?.addEventListener('click', async () => {
-      m.close(); if (!(await confirmBox(`Apagar a coluna "${c.name}"?`, 'Apagar'))) return;
+      m.close();
       snap('apagar coluna'); data.columns = data.columns.filter((x) => x.id !== c.id); draw(); save();
+      undoToast(`Coluna "${c.name || 'sem nome'}" apagada.`, () => hist.undo());
     });
   }
 }
@@ -260,7 +261,7 @@ export async function timelineTool(main, p, tool) {
       li.querySelector('[data-if="name"]').addEventListener('input', (e) => { x.name = e.target.value; save(); });
       li.querySelector('[data-if="name"]').addEventListener('change', () => draw());
       ['start', 'end', 'color'].forEach((k) => li.querySelector(`[data-if="${k}"]`).addEventListener('change', (e) => { x[k] = e.target.value; if (k === 'start' && x.end && x.end < x.start) x.end = ''; save(); draw(); }));
-      li.querySelector('[data-delitem]').addEventListener('click', async () => { if (x.name && !(await confirmBox(`Apagar "${x.name}"?`, 'Apagar'))) return; data.items = items.filter((y) => y !== x); save(); draw(); });
+      li.querySelector('[data-delitem]').addEventListener('click', () => { const at = data.items.indexOf(x); data.items = data.items.filter((y) => y !== x); save(); draw(); if (x.name) undoToast(`"${x.name}" apagado.`, () => { data.items.splice(Math.min(at, data.items.length), 0, x); save(); if (main.isConnected) draw(); }); });
     });
   };
   draw();

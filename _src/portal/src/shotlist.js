@@ -1,4 +1,4 @@
-import { saveLater, sb, esc, toast, confirmBox, ICON, onLeave } from './lib.js';
+import { saveLater, sb, esc, toast, undoToast, confirmBox, ICON, onLeave } from './lib.js';
 import { exportPdf } from './pdf.js';
 import { ensureModules } from './modules.js';
 import { fullscreenButton } from './layout.js';
@@ -122,8 +122,8 @@ export async function shotlistPage(main, p, base) {
         draw();
       });
       tr.querySelector('[data-delshot]').addEventListener('click', async () => {
-        if (!(await confirmBox(`Apagar o plano "${x.description || 'sem descrição'}"?`, 'Apagar plano'))) return;
         const { error } = await sb.from('shots').delete().eq('id', x.id); if (error) return toast(error.message);
+        setTimeout(() => undoToast(`Plano "${x.description || 'sem descrição'}" apagado.`, () => { if (document.body.contains(main)) runUndo(); }), 0);
         st.shots = st.shots.filter((y) => y.id !== x.id); let cur = { ...x };
         op('apagar plano', async () => { const { data } = await sb.from('shots').insert({ ...cur, id: undefined }).select().single(); if (data) { cur = data; st.shots.push(data); } }, async () => { await sb.from('shots').delete().eq('id', cur.id); st.shots = st.shots.filter((y) => y.id !== cur.id); });
         draw();

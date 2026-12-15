@@ -1,5 +1,5 @@
 import { bindTimes } from './timepick.js';
-import { saveLater, sb, esc, toast, modal, confirmBox, ICON } from './lib.js';
+import { saveLater, sb, esc, toast, undoToast, modal, ICON } from './lib.js';
 import { projectContacts, phoneFor } from './contacts.js';
 
 // Mapa de transportes (ferramenta de produção).
@@ -121,20 +121,20 @@ export async function transportTool(main, p, tool) {
       el.addEventListener('change', () => { if (el.value.trim()) add(); });
     });
     main.querySelectorAll('[data-rmpax]').forEach((b) => b.addEventListener('click', () => { const t = trip(b); t.pax.splice(+b.dataset.rmpax, 1); save(); draw(); }));
-    main.querySelectorAll('[data-rmtrip]').forEach((b) => b.addEventListener('click', async () => { const t = trip(b); if (has(t.time) || t.pax.length) { if (!(await confirmBox('Apagar esta viagem?', 'Apagar'))) return; } d.trips = d.trips.filter((x) => x !== t); save(); draw(); }));
+    main.querySelectorAll('[data-rmtrip]').forEach((b) => b.addEventListener('click', () => { const t = trip(b); const sh = d; const at = sh.trips.indexOf(t); sh.trips = sh.trips.filter((x) => x !== t); save(); draw(); if (has(t.time) || t.pax.length) undoToast('Viagem apagada.', () => { sh.trips.splice(Math.min(at, sh.trips.length), 0, t); save(); if (main.isConnected) draw(); }); }));
     main.querySelectorAll('[data-dup]').forEach((b) => b.addEventListener('click', () => { const t = trip(b); const i = d.trips.indexOf(t); d.trips.splice(i + 1, 0, { ...JSON.parse(JSON.stringify(t)), id: uid(), pax: [] }); save(); draw(); }));
     main.querySelectorAll('[data-addtrip]').forEach((b) => b.addEventListener('click', () => { const s = secOf(b); const last = [...d.trips].reverse().find((t) => t.sec === s.id); d.trips.push(newTrip(s.id, last ? { vehicle: last.vehicle, seats: last.seats, driver: last.driver, phone: last.phone, to: last.to } : {})); save(); draw(); }));
     main.querySelectorAll('[data-sort]').forEach((b) => b.addEventListener('click', () => { const s = secOf(b); const mine = d.trips.filter((t) => t.sec === s.id).sort((a, c) => tkey(a.time) - tkey(c.time)); const rest = d.trips.filter((t) => t.sec !== s.id); d.trips = [...rest, ...mine]; save(); draw(); }));
     main.querySelectorAll('[data-stitle]').forEach((el) => el.addEventListener('input', () => { secOf(el).title = el.value; save(); }));
     main.querySelectorAll('[data-scolor]').forEach((el) => el.addEventListener('input', () => { secOf(el).color = el.value; el.closest('[data-sec]').style.setProperty('--sc', el.value); save(); }));
-    main.querySelectorAll('[data-rmsec]').forEach((b) => b.addEventListener('click', async () => { const s = secOf(b); const n = d.trips.filter((t) => t.sec === s.id).length; if (!(await confirmBox(n ? `Apagar a secção "${s.title}" e as ${n} viagens?` : `Apagar a secção "${s.title}"?`, 'Apagar'))) return; d.sections = d.sections.filter((x) => x !== s); d.trips = d.trips.filter((t) => t.sec !== s.id); save(); draw(); }));
+    main.querySelectorAll('[data-rmsec]').forEach((b) => b.addEventListener('click', async () => { const s = secOf(b); const n = d.trips.filter((t) => t.sec === s.id).length; const sh = d; const before = { sections: [...sh.sections], trips: [...sh.trips] }; queueMicrotask(() => undoToast(n ? `Secção "${s.title || 'sem nome'}" e ${n} ${n === 1 ? 'viagem apagadas' : 'viagens apagadas'}.` : `Secção "${s.title || 'sem nome'}" apagada.`, () => { sh.sections = before.sections; sh.trips = before.trips; save(); if (main.isConnected) draw(); })); d.sections = d.sections.filter((x) => x !== s); d.trips = d.trips.filter((t) => t.sec !== s.id); save(); draw(); }));
     main.querySelector('[data-addsec]').addEventListener('click', () => { d.sections.push({ id: uid(), title: '', color: COLORS[d.sections.length % COLORS.length] }); save(); draw(); main.querySelector('.tr-sec:last-of-type [data-stitle]')?.focus(); });
     main.querySelector('[data-acc]').addEventListener('input', (e) => { all.accent = e.target.value; save(); });
     main.querySelectorAll('[data-day]').forEach((b) => b.addEventListener('click', () => go(+b.dataset.day)));
     main.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => go(cur + +b.dataset.go)));
     main.querySelector('[data-addday]').addEventListener('click', () => { const c = JSON.parse(JSON.stringify(d)); c.id = uid(); c.date = d.date ? nextDay(all.sheets[all.sheets.length - 1].date || d.date) : ''; c.trips.forEach((t) => { t.id = uid(); }); all.sheets.push(c); save(); go(all.sheets.length - 1); toast('Dia novo com as mesmas secções e viagens. Ajusta o que muda.'); });
     main.querySelector('[data-addblank]').addEventListener('click', () => { const last = all.sheets[all.sheets.length - 1]; all.sheets.push(blankDay(p, last.date ? nextDay(last.date) : '')); save(); go(all.sheets.length - 1); });
-    main.querySelector('[data-rmday]')?.addEventListener('click', async () => { if (!(await confirmBox('Apagar este dia e todas as viagens?', 'Apagar dia'))) return; all.sheets.splice(cur, 1); save(); go(Math.min(cur, all.sheets.length - 1)); });
+    main.querySelector('[data-rmday]')?.addEventListener('click', () => { const at = cur, gone = all.sheets[at]; all.sheets.splice(at, 1); save(); go(Math.min(at, all.sheets.length - 1)); undoToast('Dia apagado, com as viagens.', () => { all.sheets.splice(Math.min(at, all.sheets.length), 0, gone); save(); if (main.isConnected) go(at); }); });
     main.querySelector('[data-fromcs]').addEventListener('click', () => fromCallsheet());
     main.querySelector('[data-export]').addEventListener('click', () => exportDialog());
   };

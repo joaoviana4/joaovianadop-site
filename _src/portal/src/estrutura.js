@@ -1,4 +1,4 @@
-import { saveLater, sb, esc, toast, modal, confirmBox, ICON, signedUrls, uploadImage, dueInfo, isFolded, setFolded } from './lib.js';
+import { saveLater, sb, esc, toast, undoToast, modal, ICON, signedUrls, uploadImage, dueInfo, isFolded, setFolded } from './lib.js';
 import { editTask, loadPeople } from './tasks.js';
 
 // Brainstorm (ferramenta "estrutura", feita para a etapa Brainstorm).
@@ -59,6 +59,12 @@ export async function estruturaTool(home, p, tool, opts = {}) {
   const byId = (id) => st.items.find((i) => i.id === id);
 
   const upd = async (it, fields) => { const patch = {}; fields.forEach((f) => (patch[f] = it[f])); const { error } = await sb.from('board_items').update(patch).eq('id', it.id); if (error) toast('Não foi possível guardar: ' + error.message); };
+  // Desfazer: voltar a pôr os cartões que saíram (com o mesmo id, no mesmo sítio)
+  const bringBack = async (rows) => {
+    const clean = rows.map((x) => { const r = {}; ['id', 'board_id', 'project_id', 'kind', 'x', 'y', 'w', 'h', 'z', 'data', 'created_by', 'created_at'].forEach((k) => { if (x[k] !== undefined) r[k] = x[k]; }); return r; });
+    const { error } = await sb.from('board_items').insert(clean); if (error) return toast(error.message);
+    st.items.push(...rows.filter((x) => !st.items.some((y) => y.id === x.id))); if (box.isConnected) draw();
+  };
   const savers = new Map();
   const saveData = (it) => { if (!savers.has(it.id)) savers.set(it.id, saveLater(() => upd(it, ['data']), 600)); savers.get(it.id)(); };
   const maxZ = () => Math.max(0, ...st.items.map((i) => i.z || 0));
@@ -425,9 +431,10 @@ export async function estruturaTool(home, p, tool, opts = {}) {
     box.querySelectorAll('[data-cdel]').forEach((b) => b.addEventListener('click', async () => {
       const c = colOf(b), m = cardOf(b); if (!m) return;
       const has = m.kind === 'image' || plain(m.data) || m.data?.caption;
-      if (has && !(await confirmBox(isShot(m) ? `Tirar o plano ${shotLabel(c, m)}? Sai também do board.` : m.kind === 'image' ? 'Tirar esta foto? Sai também do board.' : 'Tirar esta nota? Sai também do board.', 'Tirar'))) return;
+      const what = isShot(m) ? `Plano ${shotLabel(c, m)} tirado.` : m.kind === 'image' ? 'Foto tirada.' : 'Nota tirada.';
       const { error } = await sb.from('board_items').delete().eq('id', m.id); if (error) return toast(error.message);
       st.items = st.items.filter((x) => x !== m); draw();
+      if (has) undoToast(`${what} Saiu também do board.`, () => bringBack([m]));
     }));
     box.querySelectorAll('[data-smenu]').forEach((b) => b.addEventListener('click', () => sceneMenu(colOf(b))));
     box.querySelector('[data-addsec]')?.addEventListener('click', addSection);
@@ -619,10 +626,10 @@ export async function estruturaTool(home, p, tool, opts = {}) {
     m.el.querySelector('[data-sbt]').addEventListener('click', () => { m.close(); placeScene(col.id, null, false, !isSb(col)); });
     m.el.querySelector('[data-del]').addEventListener('click', async () => {
       m.close(); const mem = members(col);
-      if (!(await confirmBox(`Tirar a cena${n ? ` ${n}` : ''}${mem.length ? ` e os ${mem.length} cartões que tem dentro` : ''}? Sai também do board.`, 'Tirar'))) return;
       const ids = [col.id, ...mem.map((x) => x.id)];
       const { error } = await sb.from('board_items').delete().in('id', ids); if (error) return toast(error.message);
       st.items = st.items.filter((x) => !ids.includes(x.id)); draw();
+      undoToast(`Cena${n ? ` ${n}` : ''} tirada${mem.length ? `, com ${mem.length} ${mem.length === 1 ? 'cartão' : 'cartões'}` : ''}.`, () => bringBack([col, ...mem]));
     });
   }
 

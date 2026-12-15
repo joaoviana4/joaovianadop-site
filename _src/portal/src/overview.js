@@ -1,4 +1,4 @@
-import { sb, esc, toast, modal, confirmBox, ICON, dueInfo, fmtDate, initials, daysUntil, todayISO, state, avImg, signedUrls, whoChips, taskPeople } from './lib.js';
+import { sb, esc, toast, undoToast, modal, ICON, dueInfo, fmtDate, initials, daysUntil, todayISO, state, avImg, signedUrls, whoChips, taskPeople } from './lib.js';
 import { loadPeople } from './tasks.js';
 import { PROP_STATUS } from './propstatus.js';
 import { trackHtml, musicStats } from './music.js';
@@ -273,7 +273,7 @@ export async function mountSituation(box, p, base, { onChange, onBlocks } = {}) 
       const act = b.dataset.qact;
       if (act === 'toggle') { st.showResolved = !st.showResolved; return draw(); }
       const q = st.questions.find((x) => x.id === b.closest('[data-q]')?.dataset.q); if (!q) return;
-      if (act === 'del') { const { error } = await sb.from('project_questions').delete().eq('id', q.id); if (error) return toast(error.message); st.questions.splice(st.questions.indexOf(q), 1); return draw(); }
+      if (act === 'del') { const at = st.questions.indexOf(q); const { error } = await sb.from('project_questions').delete().eq('id', q.id); if (error) return toast(error.message); st.questions.splice(at, 1); draw(); undoToast('Questão apagada.', async () => { const { error: e2 } = await sb.from('project_questions').insert(q); if (e2) return toast(e2.message); st.questions.splice(Math.min(at, st.questions.length), 0, q); if (box.isConnected) draw(); }); return; }
       if (act === 'reopen') { const { error } = await sb.from('project_questions').update({ resolved_at: null }).eq('id', q.id); if (error) return toast(error.message); q.resolved_at = null; return draw(); }
       if (act === 'resolve') {
         const m = modal(`<h2>Resolvida</h2><p class="muted">${esc(q.text)}</p><form class="stack"><div class="field"><label for="qa">O que ficou decidido (opcional)</label><textarea id="qa" rows="3" placeholder="ex: Licença pedida à câmara, chega dia 20."></textarea></div><div class="row end"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn primary">Marcar como resolvida</button></div></form>`);
@@ -333,7 +333,7 @@ export function questionsButton(btn, p) {
       const act = b.dataset.qa;
       if (act === 'toggle') { showDone = !showDone; return draw(); }
       const q = qs.find((x) => x.id === b.closest('[data-q]')?.dataset.q); if (!q) return;
-      if (act === 'del') { if (!(await confirmBox(`Apagar a questão "${q.text}"?`, 'Apagar'))) return; const { error } = await sb.from('project_questions').delete().eq('id', q.id); if (error) return toast(error.message); qs.splice(qs.indexOf(q), 1); label(); return draw(); }
+      if (act === 'del') { const at = qs.indexOf(q); const { error } = await sb.from('project_questions').delete().eq('id', q.id); if (error) return toast(error.message); qs.splice(at, 1); label(); draw(); undoToast('Questão apagada.', async () => { const { error: e2 } = await sb.from('project_questions').insert(q); if (e2) return toast(e2.message); qs.splice(Math.min(at, qs.length), 0, q); label(); if (pop?.isConnected) draw(); }); return; }
       if (act === 'reopen') { const { error } = await sb.from('project_questions').update({ resolved_at: null }).eq('id', q.id); if (error) return toast(error.message); q.resolved_at = null; label(); return draw(); }
       const m = modal(`<h2>Resolvida</h2><p class="muted">${esc(q.text)}</p><form class="stack"><div class="field"><label for="qa">O que ficou decidido (opcional)</label><textarea id="qa" rows="3" placeholder="ex: Licença pedida à câmara, chega dia 20."></textarea></div><div class="row end"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn primary">Marcar como resolvida</button></div></form>`);
       m.el.querySelector('form').addEventListener('submit', async (e) => {

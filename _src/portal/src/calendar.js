@@ -1,4 +1,4 @@
-import { sb, esc, toast, modal, confirmBox, ICON, todayISO, DB_SCHEMA, whoChips } from './lib.js';
+import { sb, esc, toast, undoToast, modal, ICON, todayISO, DB_SCHEMA, whoChips } from './lib.js';
 import { loadPeople, editTask } from './tasks.js';
 import { shootDays } from './shootdays.js';
 
@@ -118,8 +118,9 @@ export async function calendarTool(box, p, tool) {
       m.close(); st.month = next.start.slice(0, 7); draw(); await save();
     });
     m.el.querySelector('[data-del]')?.addEventListener('click', async () => {
-      m.close(); if (!(await confirmBox(`Apagar "${ev.title}" do calendário?`, 'Apagar'))) return;
+      m.close(); const at = data.events.findIndex((z) => z.id === ev.id); const gone = data.events[at];
       data.events = data.events.filter((z) => z.id !== ev.id); draw(); await save();
+      if (gone) undoToast(`"${ev.title}" apagado do calendário.`, async () => { data.events.splice(Math.min(at, data.events.length), 0, gone); draw(); await save(); });
     });
   }
   function dayModal(d) {

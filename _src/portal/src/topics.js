@@ -1,4 +1,4 @@
-import { sb, esc, toast, modal, confirmBox, dueInfo, initials, ICON, DB_SCHEMA, avImg, taskPeople, whoChips } from './lib.js';
+import { sb, esc, toast, undoToast, modal, dueInfo, initials, ICON, DB_SCHEMA, avImg, taskPeople, whoChips } from './lib.js';
 import { loadPeople, editTask } from './tasks.js';
 import { TOPIC_COLORS } from './brainstorm.js';
 
@@ -136,10 +136,14 @@ export async function topicsTool(box, p, tool) {
       m.close(); draw(); await save();
     });
     m.el.querySelector('[data-del]').addEventListener('click', async () => {
-      const n = st.tasks.filter((t) => t.entity_id === c.id).length; m.close();
-      if (!(await confirmBox(`Apagar o tema "${c.title}"?${n ? ` As ${n} tarefas dele continuam no projeto, mas sem tema.` : ''}`, 'Apagar tema'))) return;
+      const mine = st.tasks.filter((t) => t.entity_id === c.id); const n = mine.length; m.close();
       if (n) { const { error } = await sb.from('tasks').update({ entity_type: null, entity_id: null }).eq('entity_type', 'topic').eq('entity_id', c.id); if (error) return toast(error.message); }
+      const at = st.cols.indexOf(c);
       st.cols = st.cols.filter((x) => x !== c); st.tasks = st.tasks.filter((t) => t.entity_id !== c.id); draw(); await save();
+      undoToast(n ? `Tema "${c.title}" apagado. As ${n} tarefas ficaram sem tema.` : `Tema "${c.title}" apagado.`, async () => {
+        if (n) { const { error } = await sb.from('tasks').update({ entity_type: 'topic', entity_id: c.id }).in('id', mine.map((t) => t.id)); if (error) return toast(error.message); }
+        st.cols.splice(Math.min(at, st.cols.length), 0, c); st.tasks.push(...mine); draw(); await save();
+      });
     });
   }
 

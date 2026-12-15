@@ -1,5 +1,5 @@
 import { selPhase } from './phases.js';
-import { saveLater, sb, esc, toast, modal, confirmBox, ICON, signedUrl, signedUrls } from './lib.js';
+import { saveLater, sb, esc, toast, undoToast, modal, ICON, signedUrl, signedUrls } from './lib.js';
 import { projectContacts, nameWithPhone } from './contacts.js';
 import { placeAddr } from './placegeo.js';
 import { bindTimes } from './timepick.js';
@@ -441,9 +441,10 @@ export function callsheetTool(main, p, tool, { edit = false } = {}) {
     main.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => go(cur + Number(b.dataset.go))));
     main.querySelector('[data-addday]').addEventListener('click', () => askDate(false));
     main.querySelector('[data-addblank]').addEventListener('click', () => askDate(true));
-    main.querySelector('[data-rmday]')?.addEventListener('click', async () => {
-      if (!(await confirmBox(`Apagar o dia ${d.day || cur + 1} e tudo o que está nesta folha?`, 'Apagar dia'))) return;
-      all.sheets.splice(cur, 1); renumber(); save(); go(Math.min(cur, all.sheets.length - 1));
+    main.querySelector('[data-rmday]')?.addEventListener('click', () => {
+      const at = cur, gone = all.sheets[at], label = `Dia ${d.day || cur + 1}`;
+      all.sheets.splice(at, 1); renumber(); save(); go(Math.min(at, all.sheets.length - 1));
+      undoToast(`${label} apagado.`, () => { all.sheets.splice(Math.min(at, all.sheets.length), 0, gone); renumber(); save(); if (main.isConnected) go(at); });
     });
     const on = (sel, fn) => main.querySelectorAll(sel).forEach((b) => b.addEventListener('click', () => { fn(b); save(); draw(); }));
     on('[data-addc]', () => d.contacts.push({ id: uid(), role: '', value: '' }));
@@ -476,13 +477,14 @@ export function callsheetTool(main, p, tool, { edit = false } = {}) {
     on('[data-tone]', (b) => { const r = d.rows.find((y) => y.id === b.dataset.tone); r.tone = r.tone === 'yellow' ? 'grey' : 'yellow'; });
     on('[data-opt]', (b) => { const r = d.rows.find((y) => y.id === b.dataset.opt); if (r.opt) delete r.opt; else r.opt = true; }); // facultativo: a linha fica a laranja
     on('[data-mv]', (b) => { const [id, dir] = b.dataset.mv.split(':'); const i = d.rows.findIndex((y) => y.id === id); const j = i + Number(dir); if (j < 0 || j >= d.rows.length) return; [d.rows[i], d.rows[j]] = [d.rows[j], d.rows[i]]; });
-    main.querySelectorAll('[data-rm]').forEach((b) => b.addEventListener('click', async () => {
-      const [list, id] = b.dataset.rm.split(':');
-      if (list === 'rows' && !(await confirmBox('Tirar esta linha da folha?', 'Tirar'))) return;
-      d[list] = d[list].filter((y) => y.id !== id); save(); draw();
+    main.querySelectorAll('[data-rm]').forEach((b) => b.addEventListener('click', () => {
+      const [list, id] = b.dataset.rm.split(':'); const sh = d; const at = sh[list].findIndex((y) => y.id === id); const gone = sh[list][at];
+      sh[list] = sh[list].filter((y) => y.id !== id); save(); draw();
+      if (gone && list === 'rows') undoToast('Linha tirada.', () => { sh[list].splice(Math.min(at, sh[list].length), 0, gone); save(); if (main.isConnected) draw(); });
     }));
     main.querySelectorAll('[data-rmcol]').forEach((b) => b.addEventListener('click', async () => {
-      const c = d.cols.find((y) => y.id === b.dataset.rmcol); if (!(await confirmBox(`Tirar a coluna "${c.label}"?`, 'Tirar'))) return; d.cols = d.cols.filter((y) => y !== c); save(); draw();
+      const sh = d; const at = sh.cols.findIndex((y) => y.id === b.dataset.rmcol); const c = sh.cols[at]; if (!c) return; sh.cols = sh.cols.filter((y) => y !== c); save(); draw();
+      undoToast(`Coluna "${c.label || 'sem nome'}" tirada.`, () => { sh.cols.splice(Math.min(at, sh.cols.length), 0, c); save(); if (main.isConnected) draw(); });
     }));
     main.querySelector('[data-pick]').addEventListener('click', () => { const before = `${d.place}|${d.address}`; pickShots(p, d, () => { save(); draw(); if (`${d.place}|${d.address}` !== before) geoFill({ hosp: true }); }, used()); });
     main.querySelector('[data-export]').addEventListener('click', () => {

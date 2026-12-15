@@ -279,9 +279,15 @@ export function modal(html, { wide = false, onClose } = {}) {
   return { el: root.querySelector('.modal'), close };
 }
 
+// Pergunta curta em cima (a frase com "?"), o resto por baixo em letra normal. O vermelho fica só para o que apaga ou tira.
 export function confirmBox(text, okLabel = 'Confirmar') {
+  const parts = String(text).split(/(?<=[.?!])\s+(?=\S)/);
+  const q = parts.find((x) => x.trim().endsWith('?')) || parts[0];
+  const rest = parts.filter((x) => x !== q).join(' ');
+  const danger = /apagar|tirar|sair|reciclagem|recome[cç]ar|remover/i.test(okLabel);
   return new Promise((res) => {
-    const m = modal(`<h2>${esc(text)}</h2><div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn danger" data-ok>${esc(okLabel)}</button></div>`, { onClose: () => res(false) });
+    const m = modal(`<div class="cf"><h2>${esc(q)}</h2>${rest ? `<p class="cf-b">${esc(rest)}</p>` : ''}</div><div class="row end cf-acts"><button type="button" class="btn ghost" data-close>Cancelar</button><button type="button" class="btn ${danger ? 'danger' : 'primary'}" data-ok>${esc(okLabel)}</button></div>`, { onClose: () => res(false) });
+    m.el.classList.add('cf-modal');
     m.el.querySelector('[data-ok]').addEventListener('click', () => { res(true); m.close(); });
   });
 }

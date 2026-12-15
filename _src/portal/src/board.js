@@ -1,4 +1,4 @@
-import { isFolded, setFolded, trackWrite, DB_SCHEMA, sb, BUCKET, esc, signedUrl, signedUrls, uploadImage, toast, modal, confirmBox, ICON, onLeave } from './lib.js';
+import { isFolded, setFolded, trackWrite, DB_SCHEMA, sb, BUCKET, esc, signedUrl, signedUrls, uploadImage, toast, undoToast, modal, confirmBox, ICON, onLeave } from './lib.js';
 import { ytId } from './music.js';
 import { cropSliders, cropAspect, cropImgStyle } from './imgcrop.js';
 const DECOMP_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 17.5h7M17.5 14v7"/></svg>';
@@ -1117,8 +1117,8 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     if (error) return toast(error.message);
     if (it.kind === 'board' && it.data?.board_id && !it.data.link) await sb.from('boards').delete().eq('id', it.data.board_id);
     // imagens e áudio: o ficheiro só é apagado ao sair do board, para o Ctrl+Z poder trazer o cartão de volta
-    if ((it.kind === 'image' || it.kind === 'audio') && it.data?.path) { pending.set(it.id, it); toast('Apagado. Ctrl+Z para desfazer.'); return; }
-    toast('Apagado.');
+    if ((it.kind === 'image' || it.kind === 'audio') && it.data?.path) pending.set(it.id, it);
+    if (it.kind !== 'board') undoToast('Apagado.', () => { if (document.body.contains(world)) undo(); }); else toast('Apagado.');
   }
 
   // apaga o ficheiro de uma imagem/áudio que saiu do board (se mais nada no projeto o usar)
