@@ -262,7 +262,19 @@ export function toast(msg, ms = 2600, { action = '', onAction = null } = {}) {
 }
 export const undoToast = (msg, onUndo) => toast(msg, 6000, { action: 'Desfazer', onAction: onUndo });
 
+// Uma janela "hospedada": a próxima chamada a modal() desenha-se dentro de el (ex.: uma secção das Definições do projeto)
+// em vez de abrir ao centro. Fechar (Guardar, Feito, Cancelar) avisa el com o evento 'hosted-close'.
+let hostEl = null, hostAt = 0;
+export function hostNextModal(el) { hostEl = el; hostAt = Date.now(); }
+function hostedModal(h, html, { onClose } = {}) {
+  h.innerHTML = `<div class="modal hosted">${html}</div>`;
+  const el = h.firstElementChild; let done = false;
+  const close = () => { if (done) return; done = true; onClose && onClose(); h.dispatchEvent(new CustomEvent('hosted-close')); };
+  el.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', close));
+  return { el, close };
+}
 export function modal(html, { wide = false, onClose } = {}) {
+  if (hostEl) { const h = hostEl; const fresh = Date.now() - hostAt < 5000; hostEl = null; if (fresh && h.isConnected) return hostedModal(h, html, { onClose }); }
   const root = $('#modal');
   root.innerHTML = `<div class="modal-back" data-close></div><div class="modal ${wide ? 'wide' : ''}" role="dialog" aria-modal="true">${html}</div>`;
   root.classList.add('open');
@@ -528,6 +540,7 @@ function watchVersion() {
 }
 
 export const ICON = {
+  sliders: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg>',
   download: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"/></svg>',
   table: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M3.5 14.5h17M9.5 9.5v10M15 9.5v10"/></svg>',
   globe: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.6 3.6 5.4 3.6 8.5s-1.1 5.9-3.6 8.5c-2.5-2.6-3.6-5.4-3.6-8.5s1.1-5.9 3.6-8.5z"/></svg>',

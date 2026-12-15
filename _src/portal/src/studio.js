@@ -3,12 +3,12 @@ import { settleSaves, navStart, daysUntil, runLeave, avImg, taskPeople, isMyTask
 import { loadHidden, hideProject, unhideProject } from './lib.js';
 import { loadComms, commById, setCtx, CID, isPlatformAdmin, PERMS } from './lib.js';
 import { activityButton, bindActivity, activityPage } from './activity.js';
-import { IS_STUDIO, sb, BUCKET, state, esc, $, loadProfile, isStaff, isAdmin, toast, modal, confirmBox, ICON, LOGO, KINDS, ROLES, phaseOf, greeting, initials, signedUrls, knownUrl, uploadImage, callFn, authPw, MIN_PW, fmtDate, dueInfo, todayISO, registerSW, isInstalled, installApp, BASE, PROJECT_COLS, hasPerm, leadsOf } from './lib.js';
+import { hostNextModal, IS_STUDIO, sb, BUCKET, state, esc, $, loadProfile, isStaff, isAdmin, toast, modal, confirmBox, ICON, LOGO, KINDS, ROLES, phaseOf, greeting, initials, signedUrls, knownUrl, uploadImage, callFn, authPw, MIN_PW, fmtDate, dueInfo, todayISO, registerSW, isInstalled, installApp, BASE, PROJECT_COLS, hasPerm, leadsOf } from './lib.js';
 import { renderAuth } from './auth.js';
 import { visField, bindVis, readVis } from './vis.js';
 import { onWrite, setWriteGuard } from './undo.js';
 import { applyHero, heroEditor, heroTitle } from './herobanner.js';
-import { aheadNotice, bindAhead, aheadOf, stageOptions, projectStrip, bindStrip, phaseBar, bindPhaseBar, shows, modKey, toolKey, selPhase, setSelPhase, phaseLabel, phasesOf, setToolPhase, stagesOn } from './phases.js';
+import { aheadNotice, bindAhead, aheadOf, stageOptions, projectStrip, bindStrip, phaseBar, bindPhaseBar, shows, modKey, toolKey, selPhase, setSelPhase, phaseLabel, phasesOf, setToolPhase, stagesOn, stagesMenu } from './phases.js';
 import { projectSearch } from './psearch.js';
 import { projectLookModal, commLookModal, coverLayer } from './projlook.js';
 import { mountCommHub } from './commhub.js';
@@ -1020,7 +1020,7 @@ function bindProjectNav(root, p) {
     });
     onCleanup(off);
   }
-  root.querySelector('[data-mods]')?.addEventListener('click', () => modulesModal(p));
+  root.querySelector('[data-mods]')?.addEventListener('click', () => projectSettings(p, { section: 'paginas', after: () => { if (root.isConnected) route(); } }));
   if (!p.is_central) bindStrip(root, p, { onChange: () => route(), onPhase: () => go(projBase(p)), items: () => phaseItems(p) });
   root.querySelectorAll('[data-newboard]').forEach((b) => b.addEventListener('click', () => newBoard(p, b.dataset.newboard)));
   // ⋯ ao lado de cada ferramenta: mudar o nome e o departamento, ou apagar
@@ -1414,7 +1414,7 @@ async function projectOverview(main, p, { plain = false } = {}) {
   main.innerHTML = `
     <section class="pm-head" data-covfor="${p.id}" style="${cover ? 'background-image:none' : ''}">${coverLayer(cover, p.cover_frame, true)}
       <div class="grain-layer moving" aria-hidden="true"></div>
-      <div class="pm-acts">${!p.is_central && IS_STUDIO ? `<button type="button" class="pm-look" data-pmexport title="Descarregar uma cópia de segurança do projeto (dados e ficheiros)">${ICON.download}<span>Exportar</span></button>` : ''}${!p.is_central && p.canEdit !== false && isStaff() ? `<button type="button" class="pm-look" data-pmlook title="Mudar a capa e a cor do projeto">${ICON.image}<span>Capa e cor</span></button>` : ''}</div>
+      <div class="pm-acts">${!p.is_central && PSET.some(([, , , ok]) => ok(p)) ? `<button type="button" class="pm-look" data-pmset title="Capa e cor, etapas, páginas, líderes, quem vê o orçamento, exportar">${ICON.sliders}<span>Definições</span></button>` : ''}</div>
       <div class="pm-head-in">
         <span class="tag dark">${esc(KINDS[p.kind] || p.kind)}</span>
         <h1 class="pm-name">${esc(p.name)}</h1>
@@ -1467,8 +1467,7 @@ async function projectOverview(main, p, { plain = false } = {}) {
   const mkup = main.querySelector('[data-mkup]'); if (mkup) lazy.marketing().then((m) => m.upcomingBox(mkup, p, base));
   if (kids) childrenSection(main.querySelector('[data-kids]'), p, kids, { base, canBudget: p.canBudget, onNew: isStaff() && canCreate() ? () => newProject({ parent: p }) : null, canEdit: isStaff(), after: () => projectPage(p.id, 'geral') });
   // tarefas do projeto: um botão no banner; ao carregar mostra as que estão por fazer
-  main.querySelector('[data-pmlook]')?.addEventListener('click', () => projectLookModal(p, () => { projCache.delete(p.id); projectOverview(main, p, { plain }); }, { live: true }));
-  main.querySelector('[data-pmexport]')?.addEventListener('click', () => exportProject(p));
+  main.querySelector('[data-pmset]')?.addEventListener('click', () => projectSettings(p, { after: () => { projCache.delete(p.id); if (main.isConnected) projectOverview(main, p, { plain }); } }));
   main.querySelector('[data-pmtasks]')?.addEventListener('click', (e) => {
     const btn = e.currentTarget; const open = document.querySelector('.pm-tpop'); if (open) { open.remove(); btn.setAttribute('aria-expanded', 'false'); return; }
     const deptMap2 = new Map((p.departments || []).map((d) => [d.id, d]));
@@ -1518,6 +1517,76 @@ async function projectOverview(main, p, { plain = false } = {}) {
 
 // ---------- Central: visão geral dos projetos ----------
 const eur = new Intl.NumberFormat('pt-PT', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
+// ---------- Definições do projeto: uma janela só, com menu à esquerda ----------
+// Cada secção usa a janela que já existia (desenhada dentro da secção); Líderes e Quem vê o orçamento desenham-se aqui.
+const PSET = [
+  ['capa', 'Capa e cor', 'image', (p) => !p.is_central && p.canEdit !== false && isStaff()],
+  ['etapas', 'Etapas', 'list', (p) => !p.is_central && p.canEdit !== false],
+  ['paginas', 'Páginas', 'note', (p) => !p.is_central && p.canEdit !== false && isStaff()],
+  ['lideres', 'Líderes', 'team', (p) => !p.is_central && isStaff()],
+  ['orcamento', 'Quem vê o orçamento', 'lock', (p) => !p.is_central && hasPerm('budget')],
+  ['exportar', 'Exportar uma cópia', 'download', (p) => !p.is_central && IS_STUDIO],
+];
+export function projectSettings(p, { section = '', after = null } = {}) {
+  const list = PSET.filter(([, , , ok]) => ok(p));
+  if (!list.length) return;
+  let cur = list.some(([k]) => k === section) ? section : list[0][0];
+  document.querySelector('.pset-over')?.__close?.();
+  const el = document.createElement('div'); el.className = 'pset-over';
+  el.innerHTML = `<div class="pset-back"></div><div class="pset" role="dialog" aria-modal="true" aria-label="Definições do projeto">
+    <nav class="pset-nav" aria-label="Definições"><span class="pset-kick">Definições do projeto</span><strong class="pset-name">${esc(p.name)}</strong>
+      ${list.map(([k, l, ic]) => `<button type="button" class="pset-it" data-k="${k}">${ICON[ic] || ''}<span>${esc(l)}</span></button>`).join('')}</nav>
+    <div class="pset-main"><button type="button" class="icon-btn pset-x" data-x aria-label="Fechar" title="Fechar (Esc)">${ICON.close}</button><div class="pset-sec" data-sec></div></div></div>`;
+  document.body.append(el); requestAnimationFrame(() => el.classList.add('in'));
+  const sec = el.querySelector('[data-sec]');
+  let done = false;
+  const close = () => {
+    if (done) return; done = true; el.remove();
+    document.removeEventListener('keydown', onKey, true); window.removeEventListener('hashchange', close);
+    after && after();
+  };
+  el.__close = close;
+  const onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('#modal.open, .po')) { e.stopPropagation(); close(); } };
+  document.addEventListener('keydown', onKey, true); window.addEventListener('hashchange', close);
+  el.querySelector('.pset-back').addEventListener('click', close);
+  el.querySelector('[data-x]').addEventListener('click', close);
+  const refresh = () => { after && after(); };
+  const show = async (k) => {
+    cur = k; el.querySelectorAll('.pset-it').forEach((b) => b.setAttribute('aria-current', String(b.dataset.k === k)));
+    sec.innerHTML = ''; sec.scrollTop = 0;
+    if (k === 'lideres') return leadsSection(sec, p);
+    if (k === 'orcamento') { sec.innerHTML = `<div class="modal hosted"><h2>Quem vê o orçamento</h2><p class="muted small">O orçamento e o valor deste projeto só aparecem a estas pessoas, na vista geral, na Central e no orçamento. Para os outros, simplesmente não existe.</p><div data-acc></div></div>`; return budgetAccessPanel(sec.querySelector('[data-acc]'), p, refresh); }
+    hostNextModal(sec);
+    if (k === 'capa') projectLookModal(p, refresh, { live: true });
+    else if (k === 'etapas') stagesMenu(p, refresh);
+    else if (k === 'paginas') modulesModal(p);
+    else if (k === 'exportar') exportProject(p);
+  };
+  // Guardar, Feito ou Cancelar dentro de uma secção: volta a desenhá-la, já com o que ficou guardado
+  sec.addEventListener('hosted-close', () => { if (!done) setTimeout(() => show(cur), 0); });
+  el.querySelectorAll('.pset-it').forEach((b) => b.addEventListener('click', () => show(b.dataset.k)));
+  show(cur);
+  setTimeout(() => el.querySelector(`.pset-it[data-k="${cur}"]`)?.focus({ preventScroll: true }), 40);
+}
+window.__openSettings = (p, section, after) => projectSettings(p, { section, after });
+// Líderes, dentro das Definições: tocar numa pessoa liga ou desliga, e guarda logo
+async function leadsSection(sec, p) {
+  const people = (await loadPeople()).filter((x) => x.role !== 'guest');
+  const draw = () => {
+    const ids = leadsOf(p);
+    sec.innerHTML = `<div class="modal hosted"><h2>Líderes</h2><p class="muted small">Quem lidera e responde pelo projeto. Podem ser várias pessoas. Aparecem no topo do projeto.</p>
+      <div class="pset-people">${people.map((x) => `<button type="button" class="pset-person" data-pid="${x.id}" aria-pressed="${ids.includes(x.id)}"><span class="avatar sm" style="--c:${esc(x.color)}${avImg(x)}">${esc(initials(x.display_name))}</span><span>${esc(x.display_name)}</span><i>${ICON.check || '✓'}</i></button>`).join('') || '<p class="muted small">Sem pessoas na equipa.</p>'}</div></div>`;
+    sec.querySelectorAll('[data-pid]').forEach((b) => b.addEventListener('click', async () => {
+      const id = b.dataset.pid; const cur = leadsOf(p); const list = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
+      const { error } = await sb.from('projects').update({ lead_ids: list, lead_id: list[0] || null }).eq('id', p.id);
+      if (error) return toast(error.message);
+      p.lead_ids = list; p.lead_id = list[0] || null; draw();
+      document.querySelectorAll('[data-leads], [data-leadsform]').forEach((x) => drawLeads(x, p));
+    }));
+  };
+  draw();
+}
+
 // líderes do projeto (um ou mais): aparecem no topo do projeto e nos detalhes; quem é da equipa pode mudar ali mesmo
 async function drawLeads(el, p) {
   const people = await loadPeople(); const by = (id) => people.find((x) => x.id === id);
@@ -1525,6 +1594,7 @@ async function drawLeads(el, p) {
   const chip = (x) => `<span class="pm-lead"><small>Líder</small><span class="avatar sm" style="--c:${esc(x.color)}${avImg(x)}">${esc(initials(x.display_name))}</span><b>${esc(x.display_name)}</b></span>`;
   el.innerHTML = `${ids.map(by).filter(Boolean).map(chip).join('')}${isStaff() ? `<button type="button" class="pm-lead ${ids.length ? 'add' : 'empty'}" data-lk title="Escolher os líderes do projeto">${ids.length ? '+ Líder' : '<small>Líder</small><b>Atribuir</b>'}</button>` : ids.length ? '' : '<span class="pm-lead empty"><small>Líder</small><b>—</b></span>'}`;
   el.querySelector('[data-lk]')?.addEventListener('click', () => {
+    if (!p.is_central) return projectSettings(p, { section: 'lideres' });
     const sel = new Set(ids);
     const m = modal(`<h2>Líderes do projeto</h2><p class="muted small">Quem lidera e responde pelo projeto. Podem ser várias pessoas.</p><div class="lead-pick">${people.filter((x) => x.role !== 'guest').map((x) => `<button type="button" class="lead-opt ${sel.has(x.id) ? 'on' : ''}" data-pid="${x.id}"><span class="avatar sm" style="--c:${esc(x.color)}${avImg(x)}">${esc(initials(x.display_name))}</span><span>${esc(x.display_name)}</span></button>`).join('')}</div>
       <div class="row end"><button type="button" class="btn ghost" data-close>Cancelar</button><button type="button" class="btn primary" data-ok>Guardar</button></div>`);

@@ -173,7 +173,8 @@ export function projectStrip(p, base, extra = '') {
 export function bindStrip(root, p, { onChange, onPhase, items }) {
   root.querySelectorAll('.proj-strip [data-phase]').forEach((b) => b.addEventListener('click', () => { const k = b.dataset.phase; setSelPhase(p, k); (onPhase || onChange)(); }));
   root.querySelector('.proj-strip [data-phaseorg]')?.addEventListener('click', () => organizePhases(p, items(), onChange));
-  root.querySelector('.proj-strip [data-stages]')?.addEventListener('click', () => stagesMenu(p, onPhase || onChange));
+  // abre as Definições do projeto na secção Etapas (se a página as tiver), senão a janela das etapas sozinha
+  root.querySelector('.proj-strip [data-stages]')?.addEventListener('click', () => (window.__openSettings ? window.__openSettings(p, 'etapas', onPhase || onChange) : stagesMenu(p, onPhase || onChange)));
   root.querySelector('.proj-strip [data-brainadd]')?.addEventListener('click', async (e) => { e.currentTarget.disabled = true; const { addBrainstorm } = await import('./brainstorm.js'); if (await addBrainstorm(p)) (onPhase || onChange)(); });
   root.querySelector('.proj-strip [data-stage]')?.addEventListener('change', async (e) => {
     const stage = e.target.value || null;
