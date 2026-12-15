@@ -45,10 +45,9 @@ export async function reunioesTool(box, p, tool) {
         <button type="button" class="es-fold" data-fold aria-expanded="${!fold}" title="${fold ? 'Abrir' : 'Recolher'}" aria-label="${fold ? 'Abrir' : 'Recolher'} ${esc(nameOf(m))}">${ICON.chev}</button>
       </header>
       <p class="mt-when">${ICON.calendar}<span>${esc(fmtDay(m.date))}${m.time ? ` · ${esc(m.time)}` : ''}${m.place ? ` · ${esc(m.place)}` : ''}</span></p>
-      <span class="mt-st ${tone}">${esc(label)}</span>
-      <div class="es-peekw"><div class="es-foldin"><button type="button" class="es-peek" data-fold><span class="es-peek-n">${n ? `${n} ${n === 1 ? 'questão' : 'questões'} · ${a} ${a === 1 ? 'respondida' : 'respondidas'}` : 'Sem questões'}${who.length ? ` · ${who.length} ${who.length === 1 ? 'pessoa' : 'pessoas'}` : ''}</span></button></div></div>
+      <div class="mt-row"><span class="mt-st ${tone}">${esc(label)}</span>${who.length ? `<span class="mt-np" title="${esc(who.map((x) => x.display_name).join(', '))}">${ICON.team}${who.length} ${who.length === 1 ? 'participante' : 'participantes'}</span>` : ''}</div>
+      <div class="es-peekw"><div class="es-foldin"><button type="button" class="es-peek" data-fold><span class="es-peek-n">${n ? `${n} ${n === 1 ? 'questão' : 'questões'} · ${a} ${a === 1 ? 'respondida' : 'respondidas'}` : 'Sem questões'}</span></button></div></div>
       <div class="es-bodyw"><div class="es-foldin es-body">
-        ${who.length ? `<div class="mt-who">${who.map((x) => `<span class="mt-pp" title="${esc(x.display_name)}">${av(x)}<span>${esc(x.display_name.split(' ')[0])}</span></span>`).join('')}</div>` : ''}
         <div class="mt-sec"><b>Questões a falar</b>${n ? `<span class="tp-count">${n}</span>` : ''}</div>
         ${n ? `<ol class="mt-ql">${m.items.map(qline).join('')}</ol>` : `<p class="muted small">${canEdit ? 'Ainda sem questões. Abre a reunião para a preparar.' : 'Sem questões.'}</p>`}
         ${(m.notes || '').trim() ? `<div class="mt-sec"><b>Notas</b></div><p class="mt-notes">${esc(m.notes)}</p>` : ''}

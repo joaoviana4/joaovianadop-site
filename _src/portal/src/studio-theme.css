@@ -913,3 +913,7 @@ button.es-num:hover { filter: brightness(1.12); }
 .mt-modal textarea { min-height: 34px !important; }
 .mt-modal .mt-notes-in { min-height: 70px !important; }
 .mt-itq select { height: 32px !important; min-height: 0 !important; padding: 0 6px !important; }
+.mt-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.mt-row .mt-st { margin-top: 0; }
+.mt-np { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.mt-np svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; }
