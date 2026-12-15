@@ -4,11 +4,15 @@
   Cache-Control: no-cache
 
 /studio/
-  Cache-Control: no-cache
+  Cache-Control: no-store
 /studio/index.html
-  Cache-Control: no-cache
+  Cache-Control: no-store
 /studio/sw.js
   Cache-Control: no-cache
+/studio/tasks/
+  Cache-Control: no-store
+/studio/tasks/index.html
+  Cache-Control: no-store
 
 /bygrain/
   Cache-Control: no-cache
