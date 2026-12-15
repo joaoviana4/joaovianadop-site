@@ -2485,7 +2485,7 @@ body.readonly .proj-main input[readonly]:focus, body.readonly .proj-main textare
 
 /* ---------- barra de etapas do projeto (por baixo do cabeçalho, em todas as páginas do projeto) ---------- */
 .proj-strip { position: sticky; top: 65px; z-index: 19; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
-.ps-in { display: flex; align-items: center; gap: 20px; min-height: 58px; padding: 8px 24px; }
+.proj-strip .ps-in { display: flex; align-items: center; gap: 20px; min-height: 58px; padding: 8px 24px; }
 .ps-name { flex: 0 1 auto; min-width: 0; max-width: 260px; font-weight: 700; font-size: 15px; color: var(--text); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ps-name:hover { color: var(--blue); }
 .ps-steps { flex: 1 1 auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; max-width: 760px; }
@@ -2500,11 +2500,11 @@ body.readonly .proj-main input[readonly]:focus, body.readonly .proj-main textare
 .ps-bar { display: block; height: 4px; border-radius: 4px; background: var(--line); overflow: hidden; }
 .ps-bar i { display: block; height: 100%; border-radius: inherit; background: var(--blue); }
 .ps-step.done .ps-bar i { background: var(--ok); }
-.ps-r { margin-left: auto; display: flex; align-items: center; gap: 14px; white-space: nowrap; }
+.proj-strip .ps-r { margin-left: auto; display: flex; align-items: center; gap: 14px; white-space: nowrap; }
 .page.has-strip .proj-nav { top: 133px; max-height: calc(100vh - 133px); }
 @media (max-width: 860px) {
   .proj-strip { position: static; }
-  .ps-in { flex-wrap: wrap; gap: 8px 12px; padding: 8px 16px; }
+  .proj-strip .ps-in { flex-wrap: wrap; gap: 8px 12px; padding: 8px 16px; }
   .ps-steps { order: 3; flex-basis: 100%; max-width: none; }
   .ps-l { font-size: 12px; }
   .page.has-strip .proj-nav { top: auto; max-height: none; }

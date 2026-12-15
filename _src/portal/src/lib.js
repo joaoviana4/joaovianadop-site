@@ -248,19 +248,30 @@ export function phaseOf(p) {
 
 // ---------- toast e janelas ----------
 let toastT;
-export function toast(msg, ms = 2600) {
+// toast(msg) mostra um aviso; com { action, onAction } junta um botão (ex.: "Desfazer") e fica mais tempo.
+export function toast(msg, ms = 2600, { action = '', onAction = null } = {}) {
   const t = $('#toast'); if (!t) return;
-  t.textContent = msg; t.hidden = false;
+  if (action && onAction) {
+    t.innerHTML = `<span>${esc(msg)}</span><button type="button" class="toast-act">${esc(action)}</button>`;
+    t.classList.add('has-act');
+    t.querySelector('.toast-act').addEventListener('click', () => { clearTimeout(toastT); t.hidden = true; onAction(); }, { once: true });
+    ms = Math.max(ms, 6000);
+  } else { t.textContent = msg; t.classList.remove('has-act'); }
+  t.hidden = false;
   clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), ms);
 }
+export const undoToast = (msg, onUndo) => toast(msg, 6000, { action: 'Desfazer', onAction: onUndo });
 
 export function modal(html, { wide = false, onClose } = {}) {
   const root = $('#modal');
   root.innerHTML = `<div class="modal-back" data-close></div><div class="modal ${wide ? 'wide' : ''}" role="dialog" aria-modal="true">${html}</div>`;
   root.classList.add('open');
-  const close = () => { root.classList.remove('open'); root.innerHTML = ''; document.removeEventListener('keydown', onKey, true); onClose && onClose(); };
-  const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+  let done = false;
+  const close = () => { if (done) return; done = true; root.classList.remove('open'); root.innerHTML = ''; document.removeEventListener('keydown', onKey, true); window.removeEventListener('hashchange', close); onClose && onClose(); };
+  const onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('.po')) { e.stopPropagation(); close(); } };
   document.addEventListener('keydown', onKey, true);
+  // mudar de página fecha a janela (antes ficava aberta por cima da página nova)
+  window.addEventListener('hashchange', close);
   root.querySelector('.modal-back').addEventListener('click', close);
   root.querySelectorAll('[data-close]').forEach((b) => b !== root.querySelector('.modal-back') && b.addEventListener('click', close));
   const first = root.querySelector('input, select, textarea, button:not([data-close])');
@@ -273,6 +284,63 @@ export function confirmBox(text, okLabel = 'Confirmar') {
     const m = modal(`<h2>${esc(text)}</h2><div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn danger" data-ok>${esc(okLabel)}</button></div>`, { onClose: () => res(false) });
     m.el.querySelector('[data-ok]').addEventListener('click', () => { res(true); m.close(); });
   });
+}
+
+// ---------- painel lateral: editar uma coisa sem tapar a página ----------
+// Abre da direita; a página fica à vista. Fecha com Esc, com o X, clicando fora ou mudando de página.
+// Uma janela (#modal) ou um popover podem abrir por cima dele.
+export function sidePanel({ label = '', onClose, cls = '' } = {}) {
+  const el = document.createElement('div'); el.className = 'sp-over';
+  el.innerHTML = `<div class="sp-back"></div><aside class="sp ${cls}" role="dialog" aria-modal="true" aria-label="${esc(label)}"><div class="sp-b"></div></aside>`;
+  document.body.append(el);
+  requestAnimationFrame(() => el.classList.add('in'));
+  let done = false;
+  const close = () => {
+    if (done) return; done = true;
+    document.removeEventListener('keydown', onKey, true); window.removeEventListener('hashchange', close);
+    document.querySelectorAll('.po').forEach((x) => x.__close?.());
+    el.classList.remove('in'); el.classList.add('out'); setTimeout(() => el.remove(), 160);
+    onClose && onClose();
+  };
+  const onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('#modal.open, .po, .pp-over')) { e.stopPropagation(); close(); } };
+  document.addEventListener('keydown', onKey, true);
+  window.addEventListener('hashchange', close);
+  // um clique fora que só serviu para fechar um popover não fecha o painel
+  el.querySelector('.sp-back').addEventListener('click', () => { if (Date.now() - pvShutAt > 450) close(); });
+  return { el, body: el.querySelector('.sp-b'), close, isOpen: () => !done };
+}
+
+// ---------- popover: um campo ou uma lista curta, colado ao botão que o abriu ----------
+let pvShutAt = 0;
+export function popover(anchor, html, { onClose, cls = '', width } = {}) {
+  document.querySelectorAll('.po').forEach((x) => x.__close?.());
+  const el = document.createElement('div'); el.className = `po ${cls}`; el.setAttribute('role', 'dialog');
+  if (width) el.style.width = `${width}px`;
+  el.innerHTML = html; document.body.append(el);
+  const place = () => {
+    const r = anchor.getBoundingClientRect(); const w = el.offsetWidth, h = el.offsetHeight;
+    let x = Math.min(Math.max(8, r.left), innerWidth - w - 8); let y = r.bottom + 8;
+    if (y + h > innerHeight - 8 && r.top - h - 8 > 8) y = r.top - h - 8;
+    el.style.left = `${x}px`; el.style.top = `${Math.max(8, y)}px`;
+  };
+  place();
+  anchor.setAttribute('aria-expanded', 'true');
+  let done = false;
+  const close = (refocus = false) => {
+    if (done) return; done = true; el.remove(); anchor.setAttribute('aria-expanded', 'false');
+    document.removeEventListener('pointerdown', out, true); document.removeEventListener('keydown', onKey, true); removeEventListener('resize', close);
+    if (refocus && anchor.isConnected) anchor.focus();
+    onClose && onClose();
+  };
+  el.__close = close;
+  const out = (e) => { if (!el.contains(e.target) && !anchor.contains(e.target)) { pvShutAt = Date.now(); close(); } };
+  const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(true); } };
+  setTimeout(() => document.addEventListener('pointerdown', out, true), 0);
+  document.addEventListener('keydown', onKey, true);
+  addEventListener('resize', close);
+  const first = el.querySelector('input:not([type=checkbox]), textarea, select, button');
+  first && setTimeout(() => first.focus(), 20);
+  return { el, close, place };
 }
 
 // ---------- sessão ----------
