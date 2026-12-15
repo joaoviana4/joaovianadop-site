@@ -4,6 +4,7 @@ import { pageButtons, sceneNums, bindSceneNums } from './pagenotes.js';
 import { offerActions } from './canvas.js';
 import { placeProps } from './sceneinfo.js';
 import { geoPanel } from './placegeo.js';
+import { collabDoc } from './collab.js';
 import { saveLater, sb, BUCKET, esc, toast, confirmBox, modal, ICON, signedUrls, signedUrl, uploadImage, onLeave } from './lib.js';
 import { locGroupBar, groupOf, groupedOrder } from './locgroup.js';
 import { entMode, entUrls, modeToggle, bindMode, entItems, photoField, bindPhoto, bindEdits, placePhotos, bindPlacePhotos } from './entview.js';
@@ -623,9 +624,12 @@ async function storyboard(main, p, f, base) {
 // Música, pre-vis e referências como ferramenta (para qualquer projeto ou departamento)
 export function mediaTool(box, p, tool) {
   const music = { ...(tool.data || {}) };
-  const saveNow = async () => { const { error } = await sb.from('boards').update({ data: music, updated_at: new Date().toISOString() }).eq('id', tool.id); if (error) { toast(error.message); return false; } tool.data = { ...music }; return true; };
+  const slots = () => ({ previs: box.querySelector('[data-slot=previs]'), song: box.querySelector('[data-slot=song]'), refs: box.querySelector('[data-slot=refs]') });
+  // várias pessoas na mesma ferramenta: as mudanças juntam-se (collab.js)
+  const cdoc = collabDoc({ id: tool.id, at: tool.updated_at || null, get: () => music, redraw: () => { if (box.querySelector('[data-slot=previs]')) mediaPanel(slots(), p, music, saveNow); }, root: box });
+  const saveNow = async () => { const ok = await cdoc.write(); if (ok) tool.data = { ...music }; return ok; };
   box.innerHTML = `<div data-lay><div data-blk="previs"><div data-slot="previs"></div></div><div data-blk="song"><div data-slot="song"></div></div><div data-blk="refs"><div data-slot="refs"></div></div></div>`;
-  mediaPanel({ previs: box.querySelector('[data-slot=previs]'), song: box.querySelector('[data-slot=song]'), refs: box.querySelector('[data-slot=refs]') }, p, music, saveNow);
+  mediaPanel(slots(), p, music, saveNow);
   mountLayout(box.querySelector('[data-lay]'), { project: p, key: 'tool-' + tool.id, title: 'ferramenta', blocks: [
     { id: 'previs', label: 'Pre-vis', pos: 'left' }, { id: 'song', label: 'A música', pos: 'right' }, { id: 'refs', label: 'Referências', pos: 'full' },
   ] });

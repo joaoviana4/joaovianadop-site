@@ -1,3 +1,4 @@
+import { merge3 } from './collab.js';
 import { sb, esc, toast, undoToast, modal, confirmBox, ICON, saveLater } from './lib.js';
 const BSTATES = [['curso', 'Em curso'], ['por_aprovar', 'Por aprovar'], ['aprovado', 'Aprovado'], ['rejeitado', 'Rejeitado']];
 import { exportPdf } from './pdf.js';
@@ -71,16 +72,38 @@ export async function budgetPage(main, p) {
   // senão a segunda parecia "outra pessoa mudou o orçamento" e a janela deixava de guardar
   let chain = Promise.resolve();
   function write(patch) { const r = chain.then(() => writeNow(patch)); chain = r.catch(() => false); return r; }
-  async function writeNow(patch) {
+  // Outra pessoa gravou entretanto: em vez de parar, junta o que cada um mudou desde a última versão que ambos viram
+  // (linha a linha, célula a célula: collab.js) e volta a gravar. Só pára se não der para juntar.
+  let baseB = b ? JSON.parse(JSON.stringify(b)) : null;
+  async function pullRemote() {
+    if (p._pull) return p._pull();
+    const { data } = await sb.from('project_budgets').select('budget, updated_at').eq('project_id', p.id).maybeSingle();
+    return data ? { budget: data.budget, at: data.updated_at } : null;
+  }
+  async function absorbRemote(patch) {
+    if (!patch.budget) return null;
+    const r = await pullRemote(); if (!r || !r.budget) return null;
+    if (!p._store) p._budgetAt = r.at;
+    const merged = merge3(baseB, b, r.budget); b = merged; baseB = JSON.parse(JSON.stringify(r.budget));
+    lastR = (b?.rows || []).map((x) => x.id); lastC = (b?.cols || []).map((x) => x.id);
+    if (main.isConnected) draw();
+    return { ...patch, budget: JSON.parse(JSON.stringify(b)) };
+  }
+  async function writeNow(patch, tries = 0) {
     if (blocked) return false;
-    if (p._store) { const ok = await p._store(patch); if (ok === 'conflict') { blocked = true; conflict(); return false; } return ok; }
+    if (p._store) {
+      const ok = await p._store(patch);
+      if (ok === 'conflict') { const again = tries < 4 && await absorbRemote(patch); if (again) return writeNow(again, tries + 1); blocked = true; conflict(); return false; }
+      if (ok === true && patch.budget) baseB = JSON.parse(JSON.stringify(patch.budget));
+      return ok;
+    }
     const now = new Date().toISOString();
     let res;
     if (p._budgetAt) res = await sb.from('project_budgets').update({ ...patch, updated_at: now }).eq('project_id', p.id).eq('updated_at', p._budgetAt).select('updated_at');
     else res = await sb.from('project_budgets').insert({ project_id: p.id, ...patch, updated_at: now }).select('updated_at');
     if (res.error && !/duplicate/i.test(res.error.message)) { toast('Não foi possível guardar: ' + res.error.message); return false; }
-    if (res.error || !res.data?.length) { blocked = true; conflict(); return false; }
-    p._budgetAt = res.data[0].updated_at; return true;
+    if (res.error || !res.data?.length) { const again = tries < 4 && await absorbRemote(patch); if (again) return writeNow(again, tries + 1); blocked = true; conflict(); return false; }
+    p._budgetAt = res.data[0].updated_at; if (patch.budget) baseB = JSON.parse(JSON.stringify(patch.budget)); return true;
   }
   function conflict() {
     clearTimeout(saveT);
@@ -89,7 +112,7 @@ export async function budgetPage(main, p) {
     bar.querySelector('button').onclick = () => location.reload();
     main.prepend(bar);
   }
-  const later = saveLater(async () => { const snap = JSON.parse(JSON.stringify(b)); if (await write({ budget: snap })) p.budget = snap; }, 600);
+  const later = saveLater(async () => { const snap = JSON.parse(JSON.stringify(b)); if (await write({ budget: snap })) p.budget = JSON.parse(JSON.stringify(b)); }, 600);
   const save = (delay = 600) => (delay === 0 ? later.now() : later());
   // nome do orçamento e do valor geral: personalizáveis (ficam guardados com a tabela)
   p._renameBudget = (name) => { if (!b) b = baseBudget(); b.title = name; save(0); };
@@ -610,6 +633,8 @@ export function budgetTool(box, p, tool) {
       if (!rows?.length) return 'conflict';
       at = rows[0].updated_at; tool.data = data; return true;
     },
+    // a versão que está gravada (para juntar com a daqui quando outra pessoa gravou ao mesmo tempo)
+    _pull: async () => { const { data } = await sb.from('boards').select('data, updated_at').eq('id', tool.id).maybeSingle(); if (!data) return null; at = data.updated_at; tool.data = data.data || {}; return { budget: data.data?.budget || null, at }; },
   };
   box.innerHTML = '<div class="budget-wrap" data-b></div>';
   return budgetPage(box.querySelector('[data-b]'), q);

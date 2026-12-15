@@ -1,3 +1,4 @@
+import { collabDoc } from './collab.js';
 import { saveLater, sb, esc, toast, undoToast, modal, ICON, fmtDate, todayISO, daysUntil } from './lib.js';
 import { loadPeople, editTask } from './tasks.js';
 import { shootDays } from './shootdays.js';
@@ -70,10 +71,9 @@ export function tableTool(main, p, tool) {
   let lastR = (data.rows || []).map((r) => r.id), lastC = (data.columns || []).map((c) => c.id);
   const hist = makeHistory({ get: () => data, set: (v) => { data = v; lastR = data.rows.map((r) => r.id); lastC = data.columns.map((c) => c.id); }, after: () => { draw(); save(); }, notify: toast });
   const snap = (l) => hist.push(l);
-  const save = debounce(async () => {
-    const { error } = await sb.from('boards').update({ data, updated_at: new Date().toISOString() }).eq('id', tool.id);
-    if (error) toast('Não foi possível guardar: ' + error.message);
-  });
+  // várias pessoas na mesma tabela: cada gravação junta-se com a dos outros (collab.js)
+  const cdoc = collabDoc({ id: tool.id, at: tool.updated_at || null, get: () => data, redraw: () => draw(), root: main });
+  const save = debounce(() => cdoc.write());
   // fórmulas como no Excel: colunas A, B, C… e linhas 1, 2, 3…
   const sheet = () => makeSheet({ rows: data.rows.length, cols: data.columns.length, raw: (r, c) => { const col = data.columns[c]; const v = data.rows[r]?.cells?.[col.id]; return col.type === 'check' ? !!v : v; } });
   let SH = null;
@@ -215,7 +215,8 @@ export async function timelineTool(main, p, tool) {
   const [{ data: tasks }, people, sdays] = await Promise.all([sb.from('tasks').select('*').eq('project_id', p.id), loadPeople(), shootDays(p).catch(() => [])]);
   const shoot = sdays.filter((x) => x.date);
   const st = { tasks: tasks || [], people, projects: new Map([[p.id, p]]) };
-  const save = debounce(() => sb.from('boards').update({ data, updated_at: new Date().toISOString() }).eq('id', tool.id).then(({ error }) => error && toast('Não foi possível guardar: ' + error.message)));
+  const cdoc = collabDoc({ id: tool.id, at: tool.updated_at || null, get: () => data, redraw: () => draw(), root: main });
+  const save = debounce(() => cdoc.write());
   const draw = () => {
     const dated = st.tasks.filter((t) => t.due);
     const items = (data.items ||= []);

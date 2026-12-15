@@ -399,8 +399,10 @@ export async function loadProfile() {
   const { data: { session } } = await sb.auth.getSession();
   state.user = session?.user || null;
   if (!state.user) { state.profile = null; return null; }
-  const [{ data }] = await Promise.all([sb.from('profiles').select('*').eq('id', state.user.id).single(), loadComms()]);
+  const [{ data }, , cc] = await Promise.all([sb.from('profiles').select('*').eq('id', state.user.id).single(), loadComms(), sb.rpc('can_create_projects').then((r) => r, () => ({ data: false }))]);
   state.profile = data;
+  // quem pode criar projetos: o administrador e quem ele juntou à lista (tabela project_creators)
+  state.canCreate = data?.role === 'admin' || cc?.data === true;
     return data;
 }
 // as minhas comunidades, com o meu papel e permissões em cada uma

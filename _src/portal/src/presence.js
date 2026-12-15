@@ -1,8 +1,8 @@
 import { sb, state, esc, initials, ICON, avImg } from './lib.js';
 
 // Quem está onde, em tempo real (Supabase Realtime Presence), por projeto.
-// · Páginas e ferramentas: só uma janela pode editar de cada vez. Quem chega depois vê em modo de leitura,
-//   com o nome de quem está a editar, e pode editar logo que essa pessoa sai.
+// · Páginas e ferramentas: várias pessoas ao mesmo tempo (as mudanças juntam-se: collab.js); aparece quem está.
+//   Textos corridos (tratamento, guião): uma janela de cada vez; quem chega depois vê em modo de leitura.
 // · Boards: várias pessoas ao mesmo tempo, mas cada cartão só pode ser mexido por uma de cada vez.
 // Cada separador conta como uma presença (duas janelas tuas também não se pisam).
 
@@ -61,8 +61,9 @@ export const whoLabel = (x) => (x.uid === state.user?.id ? 'Tu, noutra janela' :
 
 // ---------- bloquear uma página / ferramenta ----------
 // root: o elemento com o conteúdo editável. reopen: volta a abrir a página (com dados frescos).
-export function lockPage(key, root, { reopen } = {}) {
+export function lockPage(key, root, { reopen, exclusive = false } = {}) {
   if (!room) return { destroy() {} };
+  if (!exclusive) return sharePage(key);
   const banner = document.createElement('div');
   banner.className = 'lock-banner'; banner.hidden = true;
   document.body.append(banner);
@@ -135,6 +136,27 @@ export function lockPage(key, root, { reopen } = {}) {
       if (room?.me.holds === key || room?.me.page === key) update({ holds: null, page: null, since: null });
     },
   };
+}
+
+// ---------- várias pessoas na mesma página ----------
+// Desde dez 2026 as tabelas e ferramentas juntam o que cada pessoa muda (collab.js), por isso já não se bloqueia:
+// só se mostra quem também está aqui. O bloqueio (lockPage com exclusive) ficou para textos corridos (tratamento, guião).
+function sharePage(key) {
+  const chip = document.createElement('div'); chip.className = 'here-chip'; chip.hidden = true; chip.setAttribute('role', 'status');
+  document.body.append(chip);
+  update({ page: key, holds: null, since: Date.now() });
+  const av = (x) => `<span class="avatar sm" style="--c:${esc(x.color)}${avImg(x)}" title="${esc(whoLabel(x))}">${esc(initials(x.name))}</span>`;
+  const render = (list) => {
+    const seen = new Map();
+    list.filter((x) => x.page === key).forEach((x) => { const k = x.uid === state.user?.id ? `eu:${x.tab}` : x.uid; if (!seen.has(k)) seen.set(k, x); });
+    const ppl = [...seen.values()];
+    chip.hidden = !ppl.length; if (!ppl.length) { chip.innerHTML = ''; return; }
+    const first = (x) => (x.uid === state.user?.id ? 'Tu, noutra janela' : String(x.name).split(' ')[0]);
+    const names = ppl.length === 1 ? `${first(ppl[0])} também está aqui` : ppl.length === 2 ? `${first(ppl[0])} e ${first(ppl[1])} também estão aqui` : `${ppl.length} pessoas também estão aqui`;
+    chip.innerHTML = `<span class="av-stack">${ppl.slice(0, 4).map(av).join('')}</span><span>${esc(names)}</span>`;
+  };
+  const off = onPresence(render);
+  return { destroy() { off(); chip.remove(); if (room?.me.page === key) update({ page: null, holds: null, since: null }); } };
 }
 
 // ---------- boards: cartões em uso ----------

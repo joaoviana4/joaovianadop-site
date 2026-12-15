@@ -1,3 +1,4 @@
+import { collabDoc } from './collab.js';
 import { sb, esc, toast, undoToast, modal, dueInfo, initials, ICON, DB_SCHEMA, avImg, taskPeople, whoChips } from './lib.js';
 import { loadPeople, editTask } from './tasks.js';
 import { TOPIC_COLORS } from './brainstorm.js';
@@ -11,11 +12,10 @@ const rid = () => (crypto.randomUUID ? crypto.randomUUID() : 'c' + Math.random()
 export async function topicsTool(box, p, tool) {
   const canEdit = p.canEdit !== false;
   const st = { cols: Array.isArray(tool.data?.cols) ? tool.data.cols : [], tasks: [], people: [], showDone: {}, dead: false };
-  const save = async () => {
-    tool.data = { ...(tool.data || {}), cols: st.cols };
-    const { error } = await sb.from('boards').update({ data: tool.data }).eq('id', tool.id);
-    if (error) toast(error.message);
-  };
+  // várias pessoas nas mesmas colunas de temas: as mudanças juntam-se (collab.js); as tarefas são linhas à parte
+  const docData = () => { tool.data = { ...(tool.data || {}), cols: st.cols }; return tool.data; };
+  const cdoc = collabDoc({ id: tool.id, at: tool.updated_at || null, get: docData, redraw: () => draw(), root: box });
+  const save = async () => { docData(); await cdoc.write(); };
   async function load() {
     const ids = st.cols.map((c) => c.id);
     const [{ data }, people] = await Promise.all([

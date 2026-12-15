@@ -1,4 +1,5 @@
-import { saveLater, sb, esc, toast, undoToast, modal, ICON, signedUrls, uploadImage, dueInfo, isFolded, setFolded } from './lib.js';
+import { saveLater, sb, esc, toast, undoToast, modal, ICON, signedUrls, uploadImage, dueInfo, isFolded, setFolded, DB_SCHEMA } from './lib.js';
+import { collabDoc, redrawKeepingFocus, same } from './collab.js';
 import { editTask, loadPeople } from './tasks.js';
 
 // Brainstorm (ferramenta "estrutura", feita para a etapa Brainstorm).
@@ -49,7 +50,9 @@ export async function estruturaTool(home, p, tool, opts = {}) {
   const secs = () => (Array.isArray(tool.data?.sections) ? tool.data.sections : []);
   const secOf = (c) => { const id = c.data.scene.section; return id && secs().some((x) => x.id === id) ? id : null; };
   const group = (arr) => [...arr.filter((c) => !secOf(c)), ...secs().flatMap((x) => arr.filter((c) => secOf(c) === x.id))];
-  const saveTool = saveLater(() => sb.from('boards').update({ data: tool.data }).eq('id', tool.id).then(({ error }) => error && toast('Não foi possível guardar: ' + error.message)), 500);
+  // secções e o resto da ferramenta: várias pessoas ao mesmo tempo, as mudanças juntam-se (collab.js)
+  const cdoc = collabDoc({ id: tool.id, at: tool.updated_at || null, get: () => tool.data || (tool.data = {}), redraw: () => draw(), root: box });
+  const saveTool = saveLater(() => cdoc.write(), 500);
   const setSecs = (list) => { tool.data = { ...(tool.data || {}), sections: list }; saveTool(); };
   const num = (col) => (isSb(col) ? '' : String(active().indexOf(col) + 1));
   const shotLabel = (col, m) => `${num(col)}.${cardsOf(col).filter(isShot).indexOf(m) + 1}`;
@@ -121,13 +124,40 @@ export async function estruturaTool(home, p, tool, opts = {}) {
     if (st.dead) return;
     st.items = items || []; st.chars = chars || []; st.real = real || []; st.realShots = shots || []; st.kids = (kids || []).filter((k) => k.id !== st.bid);
     if (!tool.data?.seeded && canEdit) { // a primeira vez, começa com as cenas que já existem no guião
-      tool.data = { ...(tool.data || {}), seeded: true }; sb.from('boards').update({ data: tool.data }).eq('id', tool.id).then(() => {});
+      tool.data = { ...(tool.data || {}), seeded: true }; saveTool();
       if (!scenes().length && st.real.length) await importReal(st.real);
     }
     await loadTasks();
     await loadUrls();
     st.loaded = true;
     draw();
+    live();
+  }
+  // o que outras pessoas mudam nas cenas, cartões e questões aparece aqui sem recarregar
+  // (as nossas próprias gravações também chegam pelo Realtime: essas ignoram-se, já cá estão)
+  let rt = null, rtT = null, rtQ = null;
+  const strip = (x) => { const r = { ...(x || {}) }; delete r.updated_at; delete r.created_at; return r; };
+  function live() {
+    if (rt || !st.bid) return;
+    rt = sb.channel(`es-${st.bid}-${Math.random().toString(36).slice(2, 8)}`)
+      .on('postgres_changes', { event: '*', schema: DB_SCHEMA, table: 'board_items', filter: `board_id=eq.${st.bid}` }, (pl) => {
+        const row = pl.new && pl.new.id ? pl.new : pl.old; if (!row?.id) return;
+        const mine = st.items.find((x) => x.id === row.id);
+        if (pl.eventType === 'DELETE' ? !mine : mine && same(strip(mine), strip(pl.new))) return;
+        clearTimeout(rtT); rtT = setTimeout(refreshItems, 500);
+      })
+      .on('postgres_changes', { event: '*', schema: DB_SCHEMA, table: 'tasks', filter: `project_id=eq.${p.id}` }, (pl) => {
+        const row = pl.new && pl.new.id ? pl.new : pl.old; if (row?.entity_type && row.entity_type !== 'bscene') return;
+        const mine = st.tasks.find((x) => x.id === row?.id);
+        if (pl.eventType !== 'DELETE' && mine && same(strip(mine), strip(pl.new))) return;
+        clearTimeout(rtQ); rtQ = setTimeout(async () => { if (st.dead) return; await loadTasks(); redrawKeepingFocus(box, draw); }, 500);
+      })
+      .subscribe();
+  }
+  async function refreshItems() {
+    if (st.dead) return;
+    const { data } = await sb.from('board_items').select('*').eq('board_id', st.bid); if (st.dead || !data) return;
+    st.items = data; await loadUrls(); redrawKeepingFocus(box, draw);
   }
   async function loadTasks() {
     const ids = scenes().map((c) => c.id);
@@ -718,7 +748,7 @@ export async function estruturaTool(home, p, tool, opts = {}) {
   box.innerHTML = '<p class="muted">A carregar…</p>';
   // quem saiu em ecrã inteiro volta a encontrar o Brainstorm em ecrã inteiro, logo desde o início (sem piscar)
   try { if (localStorage.getItem(FKEY) === '1') setFs(true); } catch { /* nada */ }
-  const obs = new MutationObserver(() => { if (!document.body.contains(home)) { st.dead = true; fsHost?.remove(); document.removeEventListener('paste', onPaste); document.removeEventListener('keydown', onKey); document.removeEventListener('pointerdown', onDocDown, true); document.body.classList.remove('es-fs-on'); obs.disconnect(); } });
+  const obs = new MutationObserver(() => { if (!document.body.contains(home)) { st.dead = true; if (rt) sb.removeChannel(rt); fsHost?.remove(); document.removeEventListener('paste', onPaste); document.removeEventListener('keydown', onKey); document.removeEventListener('pointerdown', onDocDown, true); document.body.classList.remove('es-fs-on'); obs.disconnect(); } });
   obs.observe(document.body, { childList: true, subtree: true });
   await load();
 }

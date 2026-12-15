@@ -1,3 +1,4 @@
+import { collabDoc } from './collab.js';
 import { sb, esc, toast, modal, confirmBox, ICON } from './lib.js';
 import { newLightmapData } from './lmdata.js';
 import { loadGear, addGearModal, gearName, specLine, lensFocals, MOD_KINDS, FABRICS, CATALOG, loadCatalog } from './gear.js';
@@ -46,7 +47,9 @@ export function lightmapTool(main, p, tool, opts = {}) {
   let gear = [];
   loadCatalog().then(() => { if (popKind) drawPop(); });
   let saveT;
-  const save = () => { clearTimeout(saveT); saveT = setTimeout(async () => { const { error } = await sb.from('boards').update({ data, updated_at: new Date().toISOString() }).eq('id', tool.id); if (error) toast(error.message); }, 500); };
+  // várias pessoas no mesmo mapa de luz: as mudanças juntam-se (collab.js)
+  const cdoc = collabDoc({ id: tool.id, at: tool.updated_at || null, get: () => data, redraw: () => draw(), root: main });
+  const save = () => { clearTimeout(saveT); saveT = setTimeout(() => cdoc.write(), 500); };
   const G = (id) => gear.find((g) => g.id === id);
   const hist = makeHistory({ get: () => data.items, set: (v) => { data.items = v; if (!data.items.some((x) => x.id === st.sel)) st.sel = null; }, after: () => { draw(); save(); }, notify: (m) => toast(m) });
 

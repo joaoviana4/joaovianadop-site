@@ -539,9 +539,9 @@ function coverColor(id) {
 const BASE_DEPTS = [{ id: 'criativo', name: 'Criativo', color: '#7C5CFF' }, { id: 'producao', name: 'Produção', color: '#F08A24' }, { id: 'imagem', name: 'Imagem', color: '#2FB67C' }, { id: 'pos', name: 'Pós-produção', color: '#E3B341' }, { id: 'digital', name: 'Digital', color: '#2AA8C9' }, { id: 'cliente', name: 'Cliente', color: '#E5579B' }];
 const DEPT_COLORS = ['#7C5CFF', '#F08A24', '#2FB67C', '#E3B341', '#2AA8C9', '#E5579B', '#1F8A8A', '#E5484D', '#8A8A99'];
 // por agora só a conta de administrador da plataforma cria projetos (também garantido na base de dados)
-const canCreate = () => isPlatformAdmin();
+const canCreate = () => isPlatformAdmin() || !!state.canCreate;
 async function newProject(opts = {}) {
-  if (!canCreate()) return toast('Por agora só o João cria projetos. Pede-lhe para te convidar.');
+  if (!canCreate()) return toast('A tua conta ainda não cria projetos. Pede ao João para te dar acesso.');
   const parent = opts.parent && opts.parent.id ? opts.parent : null;
   // o projeto fica na comunidade onde estou (ou na da pasta); fora de comunidades é pessoal
   const commId = parent ? parent.community_id || null : opts.comm?.id || CID();
@@ -1314,7 +1314,7 @@ async function projectPage(projectId, page, sub) {
   import('./miniplayer.js').then((m) => m.miniPlayer(p, { page, sub, base: projBase(p) })).catch(() => {});
   // páginas de trabalho: só uma janela edita de cada vez (as outras ficam só a ver)
   if (['orcamento', 'seguimento', 'decors', 'elenco', 'personagens', 'aderecos', 'cenas', 'guiao', 'planificacao', 'detalhes', 'shotlist', 'storyboard', 'financas', 'plano', 'equipamento', 'figurino', 'tratamento'].includes(page)) {
-    const lk = lockPage(`${p.id}:${page}:${sub || ''}`, main, { reopen: () => route() });
+    const lk = lockPage(`${p.id}:${page}:${sub || ''}`, main, { reopen: () => route(), exclusive: ['tratamento', 'guiao'].includes(page) });
     onCleanup(() => lk.destroy());
   }
   // cada página é um board (grelha com encaixe), com a página em si como elemento e o que se colar de outras

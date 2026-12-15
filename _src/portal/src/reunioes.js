@@ -1,5 +1,6 @@
 import { saveLater, sb, esc, toast, undoToast, modal, ICON, isFolded, setFolded, avImg, initials, sidePanel, popover } from './lib.js';
 import { loadPeople } from './tasks.js';
+import { collabDoc, redrawKeepingFocus } from './collab.js';
 
 // Reuniões (ferramenta "meetings"): cada reunião é uma coluna — Reunião 1, Reunião 2… — com a data, as questões a falar
 // e, depois de feita, o que se decidiu em cada uma (a ata). Prepara-se e escreve-se a ata num painel lateral,
@@ -32,7 +33,9 @@ export async function reunioesTool(box, p, tool) {
   const st = { data: { meetings: [], ...(tool.data || {}) }, people: [], tab: {}, openCount: null };
   if (!Array.isArray(st.data.meetings)) st.data.meetings = [];
   const M = () => st.data.meetings;
-  const saveNow = async () => { tool.data = st.data; const { error } = await sb.from('boards').update({ data: st.data }).eq('id', tool.id); if (error) toast('Não foi possível guardar: ' + error.message); };
+  // várias pessoas na mesma reunião (ex.: durante a própria reunião): as mudanças juntam-se e aparecem aos outros (collab.js)
+  const cdoc = collabDoc({ id: tool.id, at: tool.updated_at || null, get: () => st.data, redraw: () => draw(), root: box, onRemote: () => st.onRemote?.() });
+  const saveNow = async () => { tool.data = st.data; await cdoc.write(); };
   const save = saveLater(saveNow, 600);
   const nameOf = (m) => m.title || `Reunião ${M().indexOf(m) + 1}`;
   const numOf = (m) => `Reunião ${M().indexOf(m) + 1}`;
@@ -220,7 +223,8 @@ export async function reunioesTool(box, p, tool) {
     st.openCount = null;
     let tab = st.tab[m.id] || (m.items.some(answered) || (m.date && m.date < today()) ? 'ata' : 'prep');
     let showNotes = !!(m.notes || '').trim();
-    const sp = sidePanel({ label: nameOf(m), onClose: () => { save.now(); draw(); } });
+    const sp = sidePanel({ label: nameOf(m), onClose: () => { st.onRemote = null; save.now(); draw(); } });
+    st.onRemote = () => { if (!sp.isOpen()) return; if (!M().includes(m)) { sp.close(); return toast('Esta reunião foi apagada por outra pessoa.'); } redrawKeepingFocus(sp.body, () => render()); };
     const ro = canEdit ? '' : 'readonly';
     const dis = canEdit ? '' : 'disabled';
     const grow = (t) => { t.style.height = 'auto'; t.style.height = `${t.scrollHeight}px`; };

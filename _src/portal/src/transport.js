@@ -1,3 +1,4 @@
+import { collabDoc } from './collab.js';
 import { bindTimes } from './timepick.js';
 import { saveLater, sb, esc, toast, undoToast, modal, ICON } from './lib.js';
 import { projectContacts, phoneFor } from './contacts.js';
@@ -34,7 +35,8 @@ export async function transportTool(main, p, tool) {
   const key = `bg-tr-day:${tool.id}`;
   let cur = 0; try { cur = Math.min(all.sheets.length - 1, Math.max(0, Number(localStorage.getItem(key)) || 0)); } catch { /* nada */ }
   let d = all.sheets[cur];
-  const save = debounce(async () => { const { error } = await sb.from('boards').update({ data: all, updated_at: new Date().toISOString() }).eq('id', tool.id); if (error) toast('Não foi possível guardar: ' + error.message); else tool.data = all; });
+  const cdoc = collabDoc({ id: tool.id, at: tool.updated_at || null, get: () => all, redraw: () => { d = all.sheets[cur] || all.sheets[0]; draw(); }, root: main });
+  const save = debounce(async () => { if (await cdoc.write()) tool.data = all; });
 
   // sugestões: elenco, equipa, décors
   const [{ data: chars }, { data: locs }, { data: team }] = await Promise.all([

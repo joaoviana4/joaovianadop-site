@@ -1,4 +1,5 @@
 import { selPhase } from './phases.js';
+import { collabDoc } from './collab.js';
 import { saveLater, sb, esc, toast, undoToast, modal, ICON, signedUrl, signedUrls } from './lib.js';
 import { projectContacts, nameWithPhone } from './contacts.js';
 import { placeAddr } from './placegeo.js';
@@ -180,7 +181,7 @@ function studioHtml(d) {
 
 // Uma ferramenta guarda todos os dias de rodagem: { sheets: [folha do dia 1, dia 2, …] }.
 // (as folhas antigas, de um só dia, passam a ser o dia 1)
-const wrap = (data, p) => { const w = data?.sheets?.length ? data : { sheets: [data?.rows ? data : newCallsheet(p, 1)] }; w.sheets.forEach((sh, i) => { if (!sh.day) sh.day = String(i + 1); if (!sh.days) sh.days = String(w.sheets.length); sh.more = sh.more || {}; sh.vehicles = sh.vehicles || []; sh.deptNotes = sh.deptNotes || []; }); return w; };
+const wrap = (data, p) => { const w = data?.sheets?.length ? data : { sheets: [data?.rows ? data : newCallsheet(p, 1)] }; w.sheets.forEach((sh, i) => { if (!sh.id) sh.id = `dia-${i}`; if (!sh.day) sh.day = String(i + 1); if (!sh.days) sh.days = String(w.sheets.length); sh.more = sh.more || {}; sh.vehicles = sh.vehicles || []; sh.deptNotes = sh.deptNotes || []; }); return w; };
 // ícone da meteorologia a partir do texto ("Nublado · chuva 35%" → ☁️)
 export function wxIcon(t) {
   const x = String(t || '').toLowerCase(); if (!x.trim()) return '';
@@ -314,7 +315,9 @@ export function callsheetTool(main, p, tool, { edit = false } = {}) {
   // o que a folha preenche sozinha ao abrir (morada do décor, hospital, tempo) grava-se marcado como automático:
   // não aparece na Atividade. Se pelo meio houver uma alteração à mão, conta.
   let manual = false;
-  const saveNow = debounce(async () => { all.sheets[cur] = d; const auto = !manual; manual = false; let q = sb.from('boards').update({ data: all, updated_at: new Date().toISOString() }).eq('id', tool.id); if (auto) q = q.setHeader('x-client-info', 'portal-auto'); const { error } = await q; if (error) toast('Não foi possível guardar: ' + error.message); else tool.data = all; });
+  // várias pessoas na mesma folha de serviço: as mudanças juntam-se (collab.js); os dias têm id para isso
+  const cdoc = collabDoc({ id: tool.id, at: tool.updated_at || null, get: () => all, redraw: () => { d = all.sheets[cur] || all.sheets[0]; draw(); }, root: main });
+  const saveNow = debounce(async () => { all.sheets[cur] = d; const auto = !manual; manual = false; if (await cdoc.write({ auto })) tool.data = all; });
   const save = (...a) => { manual = true; return saveNow(...a); };
   save.now = (...a) => { manual = true; return saveNow.now(...a); };
   const saveAuto = () => saveNow();
@@ -335,6 +338,7 @@ export function callsheetTool(main, p, tool, { edit = false } = {}) {
   };
   const addDay = (blank, date = null) => {
     const copy = blank ? newCallsheet(p, 1) : JSON.parse(JSON.stringify(d));
+    copy.id = `dia-${uid()}`;
     if (!blank) { copy.rows = copy.rows.filter((r) => r.kind === 'band'); copy.cast = []; copy.weather = { text: '', min: '', max: '' }; }
     copy.accent = d.accent; copy.title = d.title; copy.footer = d.footer;
     const last = all.sheets[all.sheets.length - 1]?.date;

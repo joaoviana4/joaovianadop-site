@@ -1,4 +1,5 @@
-import { sb, esc, toast, undoToast, modal, ICON, todayISO, DB_SCHEMA, whoChips } from './lib.js';
+import { collabDoc } from './collab.js';
+import { sb, esc, undoToast, modal, ICON, todayISO, DB_SCHEMA, whoChips } from './lib.js';
 import { loadPeople, editTask } from './tasks.js';
 import { shootDays } from './shootdays.js';
 
@@ -25,16 +26,9 @@ export async function calendarTool(box, p, tool) {
   try { Object.assign(st.show, JSON.parse(localStorage.getItem(`portal-cal-${tool.id}`) || '{}')); } catch { /* nada */ }
   const today = todayISO();
   st.month = (localStorage.getItem(`portal-calm-${tool.id}`) || today).slice(0, 7);
-  let at = tool.updated_at || null;
-  const save = async () => {
-    const now = new Date().toISOString();
-    let qb = sb.from('boards').update({ data, updated_at: now }).eq('id', tool.id); if (at) qb = qb.eq('updated_at', at);
-    const { data: rows, error } = await qb.select('updated_at');
-    if (error) return toast('Não foi possível guardar: ' + error.message);
-    if (!rows?.length) { toast('Outra pessoa mudou o calendário ao mesmo tempo. Recarreguei a versão dela; volta a fazer a tua mudança.'); return reloadData(); }
-    at = rows[0].updated_at; tool.data = data;
-  };
-  async function reloadData() { const { data: b } = await sb.from('boards').select('data, updated_at').eq('id', tool.id).single(); if (b) { data.events = b.data?.events || []; at = b.updated_at; draw(); } }
+  // várias pessoas no mesmo calendário: as mudanças juntam-se (collab.js)
+  const cdoc = collabDoc({ id: tool.id, at: tool.updated_at || null, get: () => data, redraw: () => draw(), root: box });
+  const save = async () => { await cdoc.write(); tool.data = data; };
   async function load() {
     const [{ data: tasks }, people, sd] = await Promise.all([sb.from('tasks').select('*').eq('project_id', p.id).not('due', 'is', null), loadPeople(), shootDays(p).catch(() => [])]);
     if (st.dead) return;
@@ -159,7 +153,6 @@ export async function calendarTool(box, p, tool) {
   const reload = () => { clearTimeout(ch._t); ch._t = setTimeout(load, 600); };
   const ch = sb.channel('cal-' + tool.id + Math.random().toString(36).slice(2))
     .on('postgres_changes', { event: '*', schema: DB_SCHEMA, table: 'tasks', filter: `project_id=eq.${p.id}` }, reload)
-    .on('postgres_changes', { event: 'UPDATE', schema: DB_SCHEMA, table: 'boards', filter: `id=eq.${tool.id}` }, (x) => { if (x.new?.updated_at && x.new.updated_at !== at) reloadData(); })
     .subscribe();
   const obs = new MutationObserver(() => { if (!document.body.contains(box)) { st.dead = true; sb.removeChannel(ch); window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); obs.disconnect(); } });
   obs.observe(document.body, { childList: true, subtree: true });

@@ -1,4 +1,5 @@
-import { saveLater, sb, esc, toast, undoToast, ICON, modal } from './lib.js';
+import { collabDoc } from './collab.js';
+import { saveLater, esc, toast, undoToast, ICON, modal } from './lib.js';
 import { COUNTRIES, CONTINENTS, findCountry } from './countries.js';
 import { fullscreenButton } from './layout.js';
 
@@ -23,7 +24,8 @@ export function distributionTool(main, p, tool) {
   const data = { ...newDistribution(), ...(tool.data || {}) };
   data.links ||= []; data.rows ||= [];
   const st = { sort: 'deadline', q: '', filter: 'all' };
-  const save = debounce(async () => { const { error } = await sb.from('boards').update({ data, updated_at: new Date().toISOString() }).eq('id', tool.id); if (error) toast('Não foi possível guardar: ' + error.message); else tool.data = data; });
+  const cdoc = collabDoc({ id: tool.id, at: tool.updated_at || null, get: () => data, redraw: () => draw(), root: main });
+  const save = debounce(async () => { if (await cdoc.write()) tool.data = data; });
 
   const draw = () => {
     const rows = data.rows.filter((r) => (st.filter === 'all' || r.status === st.filter || (st.filter === 'open' && r.submission !== 'done')) && (!st.q || norm(`${r.name} ${r.country} ${r.continent} ${r.type}`).includes(norm(st.q))));
