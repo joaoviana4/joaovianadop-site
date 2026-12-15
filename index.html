@@ -1425,7 +1425,7 @@
       });
       const narrow = window.innerWidth <= 760, th = (window.innerHeight - (narrow ? 48 : 60)) / 5, tw = th * (narrow ? 4 / 3 : 1.6) + (narrow ? 8 : 10);
       const k = Math.max(2, Math.floor(window.innerWidth / tw) - (narrow ? 0 : 0));   // a link tile at most every k tiles, so one is always on screen
-      const tile = (p, f) => `<a class="htile" href="#/work/${p.slug}" aria-label="${esc(p.title)}"><img src="assets/stills/${p.slug}/s/${f}" alt="" loading="eager" decoding="async"></a>`;
+      const tile = (p, f) => `<a class="htile" href="#/work/${p.slug}" aria-label="${esc(p.title)}"><img src="assets/stills/${p.slug}/s/${f.replace(/\.jpg$/i, ".webp")}" alt="" loading="eager" decoding="async" onerror="this.onerror=null;this.src=this.src.replace(/\.webp$/,'.jpg')"></a>`;   // WebP (≈30% lighter); falls back to the .jpg
       const link = (href, label) => `<a class="htile link" href="${href}"><span class="lt">${label}</span><span class="grain" aria-hidden="true"></span></a>`;
       rows.innerHTML = rowsP.map((list, r) => {
         let items = list.flatMap(p => p.stills.map(f => tile(p, f)));

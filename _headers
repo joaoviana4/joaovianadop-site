@@ -56,3 +56,39 @@
   Cache-Control: no-cache
 /nazare/index.html
   Cache-Control: no-cache
+
+# --- segurança (todas as páginas) ---
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+
+# as apps com conta e as páginas privadas não podem ser abertas dentro de outro site (proteção contra clickjacking)
+/studio/*
+  X-Frame-Options: SAMEORIGIN
+  Content-Security-Policy: frame-ancestors 'self'
+/bygrain/*
+  X-Frame-Options: SAMEORIGIN
+  Content-Security-Policy: frame-ancestors 'self'
+/studio-classico/*
+  X-Frame-Options: SAMEORIGIN
+  Content-Security-Policy: frame-ancestors 'self'
+  X-Robots-Tag: noindex, nofollow
+/gear/*
+  X-Frame-Options: SAMEORIGIN
+  Content-Security-Policy: frame-ancestors 'self'
+
+# o Studio antigo (só para consulta): sempre a versão atual, fora dos motores de busca
+/studio-classico/
+  Cache-Control: no-cache
+/studio-classico/index.html
+  Cache-Control: no-cache
+/studio-classico/sw.js
+  Cache-Control: no-cache
+
+# --- imagens: o browser guarda-as 1 dia sem perguntar nada ao servidor; depois mostra a que tem e confirma em segundo plano ---
+/assets/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+/nazare/img/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+/nazare/th/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
