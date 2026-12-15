@@ -74,7 +74,7 @@ export async function childrenSection(box, p, kids, { base, canBudget, onNew, ca
   const kid = (id) => kids.find((k) => k.id === id);
   box.querySelectorAll('[data-ren]').forEach((b) => b.addEventListener('click', () => {
     const k = kid(b.dataset.ren);
-    const m = modal(`<h2>Mudar o nome</h2><form class="stack"><div class="field"><label for="kn">Nome do projeto</label><input id="kn" value="${esc(k.name)}" required maxlength="120"></div><div class="row end"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn primary">Guardar</button></div></form>`);
+    const m = modal(`<h2>Mudar o nome</h2><form class="stack"><div class="field"><label for="kn">Nome do projeto</label><input id="kn" value="${esc(k.name)}" required maxlength="120"></div><div class="row end"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn primary">Guardar</button></div></form>`, { anchor: 'auto' });
     const inp = m.el.querySelector('#kn'); inp.focus(); inp.select();
     m.el.querySelector('form').addEventListener('submit', async (e) => {
       e.preventDefault(); const name = inp.value.trim(); if (!name) return;

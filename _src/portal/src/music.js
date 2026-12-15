@@ -130,7 +130,7 @@ export async function mediaPanel(slots, p, music, saveNow) {
   const set = async (patch) => { Object.assign(music, patch); if (await saveNow()) redraw(); };
   box.querySelector('[data-pv-form]')?.addEventListener('submit', (e) => { e.preventDefault(); set({ previs_url: normUrl(e.target.u.value) || null }); });
   box.querySelector('[data-pv-edit]')?.addEventListener('click', () => {
-    const m = modal(`<h2>Link do pre-vis</h2><form class="stack"><div class="field"><label for="pvu">Link do YouTube</label><input id="pvu" type="url" value="${esc(music.previs_url || '')}"></div><div class="row between"><button type="button" class="btn ghost danger-text" data-clear>Tirar o pre-vis</button><div class="row"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn primary">Guardar</button></div></div></form>`);
+    const m = modal(`<h2>Link do pre-vis</h2><form class="stack"><div class="field"><label for="pvu">Link do YouTube</label><input id="pvu" type="url" value="${esc(music.previs_url || '')}"></div><div class="row between"><button type="button" class="btn ghost danger-text" data-clear>Tirar o pre-vis</button><div class="row"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn primary">Guardar</button></div></div></form>`, { anchor: 'auto' });
     m.el.querySelector('form').addEventListener('submit', (e) => { e.preventDefault(); m.close(); set({ previs_url: normUrl(m.el.querySelector('#pvu').value) || null }); });
     m.el.querySelector('[data-clear]').addEventListener('click', () => { m.close(); set({ previs_url: null }); });
   });
@@ -428,7 +428,7 @@ async function entityList(main, p, f, kind, base) {
   });
   main.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => {
     const k = b.dataset.add;
-    const m = modal(`<h2>${k === 'place' ? 'Novo décor' : k === 'extra' ? 'Novo figurante' : 'Novo ator ou atriz'}</h2><form class="stack"><div class="field"><label for="nm">Nome</label><input id="nm" required></div><div class="row end"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn primary">Criar</button></div></form>`);
+    const m = modal(`<h2>${k === 'place' ? 'Novo décor' : k === 'extra' ? 'Novo figurante' : 'Novo ator ou atriz'}</h2><form class="stack"><div class="field"><label for="nm">Nome</label><input id="nm" required></div><div class="row end"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn primary">Criar</button></div></form>`, { anchor: 'auto' });
     m.el.querySelector('form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const table = k === 'place' ? 'locations' : 'characters'; const list = k === 'place' ? f.locations : f.characters;
@@ -562,7 +562,7 @@ async function storyboard(main, p, f, base) {
   // juntar secções e planos daqui, sem ter de ir ao seguimento
   main.querySelectorAll('[data-addsec]').forEach((b) => b.addEventListener('click', () => {
     const m = modal(`<h2>Nova secção</h2><form class="stack"><div class="field"><label for="sbn">Nome</label><input id="sbn" placeholder="ex: Intro, Refrão, Cena 1" required autocomplete="off"></div>
-      <div class="row end"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn primary">Criar</button></div></form>`);
+      <div class="row end"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn primary">Criar</button></div></form>`, { anchor: 'auto' });
     m.el.querySelector('form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const n = f.scenes.reduce((mx, x) => Math.max(mx, Number(x.number) || 0), 0) + 1;

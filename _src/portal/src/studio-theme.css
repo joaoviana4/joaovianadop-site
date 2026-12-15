@@ -1182,3 +1182,22 @@ button.es-num:hover { filter: brightness(1.12); }
 }
 /* dentro das Definições, um "Feito" sozinho não faz falta: as mudanças já ficam guardadas */
 .modal.hosted .row.end:has(> [data-close]:only-child) { display: none; }
+
+/* ---------- janelas de um campo só: abrem coladas ao botão, sem escurecer a página ---------- */
+#modal.anchored { display: block; padding: 0; }
+#modal.anchored .modal-back { background: transparent; animation: none; }
+.modal.anchored { position: fixed; width: 340px; max-width: calc(100vw - 16px); padding: 16px; gap: 12px; border-radius: 16px; animation: po-in .14s ease; }
+[data-theme="dark"] .modal.anchored { background: #2c2c31; }
+.modal.anchored h2 { font-size: 13px; font-weight: 700; letter-spacing: .02em; color: var(--muted); }
+.modal.anchored .stack { gap: 10px; }
+.modal.anchored .field label { font-size: 12px; }
+.modal.anchored :where(input, select, textarea) { min-height: 40px; }
+[data-theme="dark"] .modal.anchored :where(input:not([type=checkbox]):not([type=radio]), select, textarea) { background: #3a3a40; }
+.modal.anchored .row.end [data-close].btn.ghost { display: none; }
+.modal.anchored .row.end::before { content: 'Enter guarda · Esc fecha'; margin-right: auto; align-self: center; font-size: 12px; color: var(--muted); }
+.modal.anchored .btn { min-height: 36px; padding: 0 16px; font-size: 13.5px; }
+.modal.anchored p.muted { margin: 0; font-size: 12.5px; }
+/* a conta como menu */
+.acct-pop .acct-card { display: flex; align-items: center; gap: 12px; padding: 10px 12px 8px; }
+.acct-pop .acct-card strong { font-size: 15px; }
+a.po-it { text-decoration: none; }

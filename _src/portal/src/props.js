@@ -329,7 +329,7 @@ async function propPage(main, p, f, id, base, cleanup) {
   document.addEventListener('paste', onPaste); onLeave(() => document.removeEventListener('paste', onPaste));
   cleanup(() => document.removeEventListener('paste', onPaste));
   main.querySelector('[data-addlink]').addEventListener('click', () => {
-    const m = modal(`<h2>Link para produto</h2><form class="stack"><div class="field"><label for="lu">Endereço</label><input id="lu" type="url" required placeholder="https://"></div><div class="field"><label for="lt">Nome (opcional)</label><input id="lt"></div><div class="row end"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn primary">Juntar</button></div></form>`);
+    const m = modal(`<h2>Link para produto</h2><form class="stack"><div class="field"><label for="lu">Endereço</label><input id="lu" type="url" required placeholder="https://"></div><div class="field"><label for="lt">Nome (opcional)</label><input id="lt"></div><div class="row end"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn primary">Juntar</button></div></form>`, { anchor: 'auto' });
     m.el.querySelector('form').addEventListener('submit', (e) => { e.preventDefault(); let u = m.el.querySelector('#lu').value.trim(); if (!/^https?:\/\//.test(u)) u = 'https://' + u; x.refs = [...(x.refs || []), { kind: 'link', url: u, title: m.el.querySelector('#lt').value.trim() }]; m.close(); saveRefs(); });
   });
   main.querySelectorAll('[data-rmimg]').forEach((b) => b.addEventListener('click', () => { const r = imgs[+b.dataset.rmimg]; x.refs = x.refs.filter((y) => y !== r); saveRefs(); }));

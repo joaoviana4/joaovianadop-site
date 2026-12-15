@@ -273,13 +273,25 @@ function hostedModal(h, html, { onClose } = {}) {
   el.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', close));
   return { el, close };
 }
-export function modal(html, { wide = false, onClose } = {}) {
+// o último botão tocado: as janelas de um campo só (anchor: 'auto') abrem coladas a ele, em vez de ao centro
+let lastHit = null, lastHitAt = 0;
+if (typeof document !== 'undefined') ['pointerdown', 'click'].forEach((ev) => document.addEventListener(ev, (e) => { const b = e.target.closest?.('button, a, [role="button"], label'); if (b && !b.closest('#modal')) { lastHit = b; lastHitAt = Date.now(); } }, true));
+function placeNear(box, anchor) {
+  const r = anchor.getBoundingClientRect(); const w = box.offsetWidth, h = box.offsetHeight;
+  const x = Math.min(Math.max(8, r.left), innerWidth - w - 8);
+  let y = r.bottom + 8; if (y + h > innerHeight - 8) y = r.top - h - 8 > 8 ? r.top - h - 8 : Math.max(8, innerHeight - h - 8);
+  box.style.left = `${x}px`; box.style.top = `${y}px`;
+}
+export function modal(html, { wide = false, onClose, anchor = null } = {}) {
   if (hostEl) { const h = hostEl; const fresh = Date.now() - hostAt < 5000; hostEl = null; if (fresh && h.isConnected) return hostedModal(h, html, { onClose }); }
   const root = $('#modal');
-  root.innerHTML = `<div class="modal-back" data-close></div><div class="modal ${wide ? 'wide' : ''}" role="dialog" aria-modal="true">${html}</div>`;
-  root.classList.add('open');
+  let near = anchor === 'auto' ? (Date.now() - lastHitAt < 1500 && lastHit?.isConnected ? lastHit : null) : anchor;
+  if (near && (innerWidth < 600 || !near.getClientRects().length)) near = null;
+  root.innerHTML = `<div class="modal-back" data-close></div><div class="modal ${wide ? 'wide' : ''} ${near ? 'anchored' : ''}" role="dialog" aria-modal="true">${html}</div>`;
+  root.classList.add('open'); root.classList.toggle('anchored', !!near);
+  if (near) placeNear(root.querySelector('.modal'), near);
   let done = false;
-  const close = () => { if (done) return; done = true; root.classList.remove('open'); root.innerHTML = ''; document.removeEventListener('keydown', onKey, true); window.removeEventListener('hashchange', close); onClose && onClose(); };
+  const close = () => { if (done) return; done = true; root.classList.remove('open', 'anchored'); root.innerHTML = ''; document.removeEventListener('keydown', onKey, true); window.removeEventListener('hashchange', close); onClose && onClose(); if (near?.isConnected) near.focus({ preventScroll: true }); };
   const onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('.po')) { e.stopPropagation(); close(); } };
   document.addEventListener('keydown', onKey, true);
   // mudar de página fecha a janela (antes ficava aberta por cima da página nova)
@@ -343,14 +355,14 @@ export function bulletize(t) {
 
 // ---------- popover: um campo ou uma lista curta, colado ao botão que o abriu ----------
 let pvShutAt = 0;
-export function popover(anchor, html, { onClose, cls = '', width } = {}) {
+export function popover(anchor, html, { onClose, cls = '', width, align = 'start' } = {}) {
   document.querySelectorAll('.po').forEach((x) => x.__close?.());
   const el = document.createElement('div'); el.className = `po ${cls}`; el.setAttribute('role', 'dialog');
   if (width) el.style.width = `${width}px`;
   el.innerHTML = html; document.body.append(el);
   const place = () => {
     const r = anchor.getBoundingClientRect(); const w = el.offsetWidth, h = el.offsetHeight;
-    let x = Math.min(Math.max(8, r.left), innerWidth - w - 8); let y = r.bottom + 8;
+    let x = Math.min(Math.max(8, align === 'end' ? r.right - w : r.left), innerWidth - w - 8); let y = r.bottom + 8;
     if (y + h > innerHeight - 8 && r.top - h - 8 > 8) y = r.top - h - 8;
     el.style.left = `${x}px`; el.style.top = `${Math.max(8, y)}px`;
   };

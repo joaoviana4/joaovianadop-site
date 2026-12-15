@@ -404,7 +404,7 @@ async function personagens(main, p, f, sub, base, cleanup) {
 }
 
 function addNamed(table, title, p, list, after) {
-  const m = modal(`<h2>${title}</h2><form class="stack"><div class="field"><label for="nm">Nome</label><input id="nm" required></div><div class="row end"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn primary">Criar</button></div></form>`);
+  const m = modal(`<h2>${title}</h2><form class="stack"><div class="field"><label for="nm">Nome</label><input id="nm" required></div><div class="row end"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn primary">Criar</button></div></form>`, { anchor: 'auto' });
   m.el.querySelector('form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const { data, error } = await sb.from(table).insert({ project_id: p.id, name: m.el.querySelector('#nm').value.trim().toUpperCase(), position: list.length }).select().single();

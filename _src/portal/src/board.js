@@ -568,7 +568,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     if (kind === 'board') return boardMenu();
     if ((kind === 'video' || kind === 'audio') && !opts.fresh) return pickMedia(kind);
     if (kind === 'video') {
-      const m = modal(`<h2>Pre-vis ou vídeo</h2><p class="muted small">Toca dentro do board.</p><form class="stack"><div class="field"><label for="vurl">Link do YouTube</label><input id="vurl" type="url" placeholder="https://youtu.be/…" required></div><div class="field"><label for="vtit">Nome</label><input id="vtit" value="Pre-vis"></div><div class="row end"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn primary">Juntar</button></div></form>`);
+      const m = modal(`<h2>Pre-vis ou vídeo</h2><p class="muted small">Toca dentro do board.</p><form class="stack"><div class="field"><label for="vurl">Link do YouTube</label><input id="vurl" type="url" placeholder="https://youtu.be/…" required></div><div class="field"><label for="vtit">Nome</label><input id="vtit" value="Pre-vis"></div><div class="row end"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn primary">Juntar</button></div></form>`, { anchor: 'auto' });
       m.el.querySelector('form').addEventListener('submit', (e) => { e.preventDefault(); let u = m.el.querySelector('#vurl').value.trim(); if (!/^https?:\/\//.test(u)) u = 'https://' + u; if (!ytId(u)) return toast('Esse link não parece ser do YouTube.'); create('video', null, { url: u, title: m.el.querySelector('#vtit').value.trim() }); m.close(); });
       return;
     }
@@ -588,7 +588,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
       inp.click(); return;
     }
     if (kind === 'link') {
-      const m = modal(`<h2>Juntar ligação</h2><form class="stack"><div class="field"><label for="lurl">Endereço</label><input id="lurl" type="url" placeholder="https://" required></div><div class="field"><label for="ltit">Nome (opcional)</label><input id="ltit"></div><div class="row end"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn primary">Juntar</button></div></form>`);
+      const m = modal(`<h2>Juntar ligação</h2><form class="stack"><div class="field"><label for="lurl">Endereço</label><input id="lurl" type="url" placeholder="https://" required></div><div class="field"><label for="ltit">Nome (opcional)</label><input id="ltit"></div><div class="row end"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn primary">Juntar</button></div></form>`, { anchor: 'auto' });
       m.el.querySelector('form').addEventListener('submit', (e) => { e.preventDefault(); let u = m.el.querySelector('#lurl').value.trim(); if (!u) return; if (!/^https?:\/\//.test(u)) u = 'https://' + u; create('link', null, { url: u, title: m.el.querySelector('#ltit').value.trim() }, ytId(u) ? [300, 230] : undefined); m.close(); });
       return;
     }
@@ -915,7 +915,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   }
 
   function editCaption(it) {
-    const m = modal(`<h2>Legenda da imagem</h2><form class="stack"><div class="field"><label for="cap">Legenda</label><input id="cap" value="${esc(it.data?.caption || '')}"></div><div class="row end"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn primary">Guardar</button></div></form>`);
+    const m = modal(`<h2>Legenda da imagem</h2><form class="stack"><div class="field"><label for="cap">Legenda</label><input id="cap" value="${esc(it.data?.caption || '')}"></div><div class="row end"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn primary">Guardar</button></div></form>`, { anchor: 'auto' });
     m.el.querySelector('form').addEventListener('submit', (e) => { e.preventDefault(); mark(it); it.data = { ...it.data, caption: m.el.querySelector('#cap').value.trim() }; save(it, ['data']); cardEl(it); m.close(); });
   }
 

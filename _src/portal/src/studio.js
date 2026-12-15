@@ -3,7 +3,7 @@ import { settleSaves, navStart, daysUntil, runLeave, avImg, taskPeople, isMyTask
 import { loadHidden, hideProject, unhideProject } from './lib.js';
 import { loadComms, commById, setCtx, CID, isPlatformAdmin, PERMS } from './lib.js';
 import { activityButton, bindActivity, activityPage } from './activity.js';
-import { hostNextModal, IS_STUDIO, sb, BUCKET, state, esc, $, loadProfile, isStaff, isAdmin, toast, modal, confirmBox, ICON, LOGO, KINDS, ROLES, phaseOf, greeting, initials, signedUrls, knownUrl, uploadImage, callFn, authPw, MIN_PW, fmtDate, dueInfo, todayISO, registerSW, isInstalled, installApp, BASE, PROJECT_COLS, hasPerm, leadsOf } from './lib.js';
+import { hostNextModal, popover, IS_STUDIO, sb, BUCKET, state, esc, $, loadProfile, isStaff, isAdmin, toast, modal, confirmBox, ICON, LOGO, KINDS, ROLES, phaseOf, greeting, initials, signedUrls, knownUrl, uploadImage, callFn, authPw, MIN_PW, fmtDate, dueInfo, todayISO, registerSW, isInstalled, installApp, BASE, PROJECT_COLS, hasPerm, leadsOf } from './lib.js';
 import { renderAuth } from './auth.js';
 import { visField, bindVis, readVis } from './vis.js';
 import { onWrite, setWriteGuard } from './undo.js';
@@ -171,24 +171,25 @@ function header(active) {
   </header>`;
 }
 function bindHeader(root) {
-  root.querySelector('[data-acct]')?.addEventListener('click', accountMenu);
+  root.querySelector('[data-acct]')?.addEventListener('click', (e) => accountMenu(e.currentTarget));
   bindActivity(root);
   if (IS_STUDIO) root.querySelector('[data-look]')?.addEventListener('click', async () => (await import('./appearance.js')).appearanceMenu());
 }
-function accountMenu() {
+// a conta: um menu colado ao botão (antes abria uma janela ao centro)
+function accountMenu(anchor = document.querySelector('[data-acct]')) {
   const p = state.profile;
-  const m = modal(`
+  const m = popover(anchor, `<div class="acct-pop" role="menu" aria-label="A tua conta">
     <div class="acct-card"><span class="avatar lg" style="--c:${esc(p.color)}${avImg(p)}">${esc(initials(p.display_name))}</span>
-      <div><strong>${esc(p.display_name)}</strong><div class="muted">${esc(p.username ? '@' + p.username : p.email)}</div></div></div>
-    <div class="menu-list">
-      <button type="button" data-a="photo">${ICON.image} Foto de perfil</button>
-      <button type="button" data-a="name">${ICON.team} O meu nome e telefone</button>
-      <button type="button" data-a="pw">${ICON.info} Mudar palavra-passe</button>
-      <a href="${BASE}tasks/" target="_blank" rel="noopener">${ICON.task} Abrir a app de tarefas (telemóvel)</a>
-      ${isInstalled() ? '' : `<button type="button" data-a="install">${ICON.open} Instalar no computador</button>`}
-      <button type="button" data-a="out">${ICON.logout} Sair</button>
-    </div>
-    <div class="row end"><button class="btn ghost" data-close>Fechar</button></div>`);
+      <div><strong>${esc(p.display_name)}</strong><div class="muted small">${esc(p.username ? '@' + p.username : p.email)}</div></div></div>
+    <div class="po-sep"></div>
+    <button type="button" class="po-it" role="menuitem" data-a="photo">${ICON.image}Foto de perfil</button>
+    <button type="button" class="po-it" role="menuitem" data-a="name">${ICON.team}O meu nome e telefone</button>
+    <button type="button" class="po-it" role="menuitem" data-a="pw">${ICON.lock}Mudar palavra-passe</button>
+    <a class="po-it" role="menuitem" href="${BASE}tasks/" target="_blank" rel="noopener">${ICON.task}Abrir a app de tarefas (telemóvel)</a>
+    ${isInstalled() ? '' : `<button type="button" class="po-it" role="menuitem" data-a="install">${ICON.open}Instalar no computador</button>`}
+    <div class="po-sep"></div>
+    <button type="button" class="po-it" role="menuitem" data-a="out">${ICON.logout}Sair</button>
+  </div>`, { width: 300, align: 'end' });
   m.el.querySelector('[data-a=out]').addEventListener('click', async () => { m.close(); await sb.auth.signOut(); });
   m.el.querySelector('[data-a=install]')?.addEventListener('click', async () => {
     const r = await installApp(); m.close();

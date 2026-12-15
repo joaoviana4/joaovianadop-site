@@ -640,7 +640,7 @@ export async function estruturaTool(home, p, tool, opts = {}) {
     const m = modal(`<h2>Novo board livre</h2><form class="stack">
       <div class="field"><label for="esb">Nome</label><input id="esb" name="t" value="${esc(sug)}" required></div>
       <p class="muted small">Um board livre, como no Milanote, para pensar uma personagem, as intenções, o mundo do filme… Aparece como separador ao lado das cenas.</p>
-      <div class="row end"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn primary">Criar</button></div></form>`);
+      <div class="row end"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn primary">Criar</button></div></form>`, { anchor: 'auto' });
     m.el.querySelector('form').addEventListener('submit', async (e) => {
       e.preventDefault(); const title = e.target.t.value.trim(); if (!title) return;
       const { data: row, error } = await sb.from('boards').insert({ project_id: p.id, parent_id: tool.id, title, kind: 'board', position: st.kids.length + 1, data: {} }).select().single();
