@@ -1116,3 +1116,32 @@ button.es-num:hover { filter: brightness(1.12); }
 [data-theme="dark"] .po .po-chip, [data-theme="dark"] .po-form input { background: #3a3a40; }
 .po-it:disabled { opacity: .45; cursor: default; }
 @media (max-width: 560px) { .tkp .mtp-pills { padding-left: 0; } }
+
+/* ---------- Nova ferramenta: lista com procura; o nome e o Criar abrem por baixo da escolhida ---------- */
+.modal.nt-modal { max-width: 600px; }
+.nt-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.nt-head h2 { font-size: 22px; }
+.nt-x { width: 36px; height: 36px; border-radius: 999px; background: var(--panel2); }
+.nt-x svg { width: 16px; height: 16px; }
+.nt-modal .tool-q { height: 44px; min-height: 0; border-radius: 999px; padding: 0 18px; border-color: transparent; }
+.nt-modal .tool-rec-h { margin: 6px 0 0; }
+.nt-modal .tool-kinds { display: flex; flex-direction: column; gap: 2px; }
+.nt-modal .tool-k span.tool-row { display: grid; grid-template-columns: 38px 1fr; grid-template-rows: auto auto; column-gap: 14px; row-gap: 1px; align-items: center; padding: 9px 10px; border: 0; border-radius: 14px; text-align: left; font-size: 15px; background: none; color: var(--text); cursor: pointer; }
+.nt-modal .tool-row .tool-ic { grid-row: 1 / 3; width: 38px; height: 38px; border-radius: 11px; background: var(--panel2); color: var(--text); display: grid; place-items: center; }
+.nt-modal .tool-row .tool-ic svg { width: 18px; height: 18px; }
+.nt-modal .tool-row b { font-weight: 650; align-self: end; line-height: 1.25; }
+.nt-modal .tool-row small { font-size: 12.5px; color: var(--muted); align-self: start; line-height: 1.35; }
+.nt-modal .tool-k:hover span.tool-row { background: var(--hover); }
+.nt-modal .tool-k input:checked + span.tool-row { background: var(--panel2); color: var(--text); border-radius: 14px 14px 0 0; }
+.nt-modal .tool-k input:checked + span.tool-row .tool-ic { background: var(--blue); color: #fff; }
+.nt-modal .tool-k input:focus-visible + span.tool-row { outline: 2px solid var(--blue); outline-offset: -2px; }
+.tool-det { display: flex; flex-direction: column; gap: 12px; padding: 4px 14px 16px 62px; margin: -2px 0 4px; background: var(--panel2); border-radius: 0 0 14px 14px; }
+.tool-det[hidden] { display: none; }
+.tool-det :where(input:not([type=radio]):not([type=checkbox]), select) { background: var(--panel) !important; border-color: transparent !important; }
+.tool-det fieldset { border-color: var(--line); }
+.tool-det-go { display: flex; justify-content: flex-end; }
+.nt-modal .tool-pg { border-style: solid; border-color: transparent; background: var(--panel2); }
+.nt-modal .tool-pg:hover { color: var(--text); background: color-mix(in srgb, var(--text) 10%, var(--panel2)); }
+.nt-modal .tool-pages { padding-top: 14px; border-top: 1px solid var(--line); }
+.nt-modal .tool-pages > p { font-size: 11.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+@media (max-width: 560px) { .tool-det { padding-left: 14px; } }

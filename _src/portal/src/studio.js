@@ -1047,6 +1047,8 @@ function bindProjectNav(root, p) {
 const TOOL_HINTS = { board: 'moodboard quadro referencias cartoes imagens', table: 'folha lista contactos entregas elenco', timeline: 'calendario datas prazos plano', lightmap: 'luz iluminacao planta', budget: 'custos dinheiro valores', media: 'musica previs video audio', callsheet: 'folha de servico dia de rodagem horarios', transport: 'carros viagens boleias', distribution: 'festivais mostras submissoes premios trailer filme links', topics: 'brainstorm colunas temas questoes a resolver milanote tarefas', calendar: 'calendario agenda datas eventos prazos deadlines reunioes notas mes', estrutura: 'brainstorm cenas estrutura ordem planos personagens mapa milanote colunas', meetings: 'reunioes reuniao meeting meetings ata atas agenda questoes decisoes presentes' };
 // ferramentas e páginas mais próprias de cada departamento (aparecem primeiro em "Nova ferramenta")
 // cada ferramenta: [tipo, nome sugerido, modelo de tabela]; páginas: chaves de MODULES
+// uma linha a dizer para que serve cada ferramenta (em "Nova ferramenta")
+const TOOL_DESC = { board: 'Imagens, notas e referências soltas, como no Milanote', table: 'Listas: contactos, entregas, elenco', timeline: 'Datas e prazos numa linha do tempo', lightmap: 'A planta da luz de cada plano', budget: 'Custos e valores do projeto', media: 'A música ou o pre-vis, com os planos por secção', callsheet: 'O dia de rodagem: horários, equipa, décors', transport: 'Carros, viagens e boleias de cada dia', distribution: 'Festivais, mostras e submissões', topics: 'Questões e tarefas em colunas, por tema', estrutura: 'As cenas em colunas, por ordem, com planos e personagens', meetings: 'As questões a falar e a ata de cada reunião', calendar: 'O mês, com eventos, prazos e notas' };
 const TPL_NAMES = { blank: 'Tabela', deliverables: 'Entregas', props: 'Adereços por cena', cast: 'Elenco', contacts: 'Contactos' };
 const tplNamesOf = (t) => TPL_NAMES[t] || 'Tabela';
 const DEPT_TOOLS = [
@@ -1066,13 +1068,13 @@ function newBoard(p, groupId = '', kind = 'board') {
   const recTools = rec ? rec.tools.filter(([k]) => TOOL_KINDS[k]) : [];
   const recPages = rec ? rec.pages.filter((k) => MODULES[k] && (hasMod(p, k) || addableModules(p).includes(k))) : [];
   const hasRec = !!(recTools.length || recPages.length);
-  const kindRadio = (k, label, extra = '', checked = false, hint = '') => `<label class="tool-k" data-q="${esc(`${label} ${TOOL_KINDS[k].label} ${TOOL_HINTS[k] || ''} ${hint}`)}"><input type="radio" name="kind" value="${k}" ${extra} ${checked ? 'checked' : ''}><span>${TOOL_KINDS[k].icon}${esc(label)}</span></label>`;
+  const kindRadio = (k, label, extra = '', checked = false, hint = '') => `<label class="tool-k" data-q="${esc(`${label} ${TOOL_KINDS[k].label} ${TOOL_HINTS[k] || ''} ${hint}`)}"><input type="radio" name="kind" value="${k}" ${extra} ${checked ? 'checked' : ''}><span class="tool-row"><i class="tool-ic">${TOOL_KINDS[k].icon}</i><b>${esc(label)}</b><small>${esc(TOOL_DESC[k] || '')}</small></span></label>`;
   const pageBtn = (k) => hasMod(p, k) ? `<button type="button" class="tool-pg on" data-openmod="${k}" data-q="${esc(`${modLabel(p, k)} ${MODULES[k].desc}`)}" title="Já existe neste projeto: abrir">${ICON[MODULES[k].icon] || ''}<span>${esc(modLabel(p, k))}</span><small>abrir</small></button>`
     : `<button type="button" class="tool-pg" data-addmod="${k}" data-q="${esc(`${modLabel(p, k)} ${MODULES[k].desc}`)}" title="${esc(MODULES[k].desc)}">${ICON[MODULES[k].icon] || ''}<span>${esc(modLabel(p, k))}</span></button>`;
   const otherPages = addableModules(p).filter((k) => !recPages.includes(k));
   // os adereços têm uma única página por projeto (Arte › Adereços), por isso não há modelo de tabela de adereços
   const tpls = [['blank', 'Em branco'], ['contacts', 'Folha de contactos (equipa e elenco)'], ['deliverables', 'Entregas (peças, formatos, plataformas)'], ['cast', fic ? 'Elenco' : 'Atores e figurantes']];
-  const m = modal(`<h2>Nova ferramenta</h2>
+  const m = modal(`<div class="nt-head"><h2>Nova ferramenta</h2><button type="button" class="icon-btn nt-x" data-close aria-label="Fechar" title="Fechar (Esc)">${ICON.close}</button></div>
     <form class="stack">
       <input type="search" class="tool-q" data-toolq placeholder="Procurar ferramenta ou página…" aria-label="Procurar ferramenta" autocomplete="off">
       ${hasRec ? `<div class="tool-rec" data-trec><p class="tool-rec-h"><i style="background:${esc(dept.color || 'var(--blue)')}"></i>Para ${esc(dept.name)}</p>
@@ -1080,17 +1082,20 @@ function newBoard(p, groupId = '', kind = 'board') {
         ${recPages.length ? `<div class="tool-pl">${recPages.map(pageBtn).join('')}</div>` : ''}</div>
         <button type="button" class="tool-more" data-tmore aria-expanded="false"><span>Outras ferramentas</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>` : ''}
       <div class="tool-others" data-tothers ${hasRec ? 'hidden' : ''}>
-        <div class="tool-kinds" role="radiogroup" aria-label="Ferramenta">${Object.keys(TOOL_KINDS).map((k) => kindRadio(k, TOOL_KINDS[k].label, '', !hasRec && k === kind)).join('')}</div>
+        ${hasRec ? '' : '<p class="tool-rec-h">Ferramentas</p>'}<div class="tool-kinds" role="radiogroup" aria-label="Ferramenta">${Object.keys(TOOL_KINDS).map((k) => kindRadio(k, TOOL_KINDS[k].label, '', !hasRec && k === kind)).join('')}</div>
         ${otherPages.length ? `<div class="tool-pages" data-tpages><p class="small muted">Ou junta uma página ao projeto</p><div class="tool-pl">${otherPages.map(pageBtn).join('')}</div></div>` : ''}
       </div>
       <p class="small muted" data-toolnone hidden>Nada com esse nome.</p>
+      <div class="tool-det" data-tdet>
       <div class="field"><label for="bn">Nome</label><input id="bn" name="title" placeholder="ex: Moodboard, Storyboard, Plano de rodagem" required></div>
       <div class="field" data-tplf hidden><label for="bt">Modelo</label><select id="bt" name="tpl">${tpls.map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
       <div class="field"><label for="bg">Departamento</label><select id="bg" name="group_id"><option value="">Nenhum</option>${(p.departments || []).map((d) => `<option value="${esc(d.id)}" ${d.id === groupId ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}${groupId && FIXED_DEPTS[groupId] && !deptOf(p, groupId) ? `<option value="${groupId}" selected>${FIXED_DEPTS[groupId].name}</option>` : ''}</select></div>
       <p class="small muted" data-propsnote hidden>Os adereços têm uma página única por projeto, em Arte. ${hasMod(p, 'aderecos') ? `<a href="${projBase(p)}/aderecos">Abrir Adereços</a>` : '<button type="button" class="link-btn" data-addprops>Juntar a página de Adereços</button>'}</p>
       <div data-vis></div>
-      <div class="row end"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn primary">Criar e abrir</button></div>
+      <div class="tool-det-go"><button class="btn primary">Criar e abrir</button></div>
+      </div>
     </form>`);
+  m.el.classList.add('nt-modal');
   const form = m.el.querySelector('form');
   visField([]).then((h) => { const v = m.el.querySelector('[data-vis]'); if (v) { v.innerHTML = h; bindVis(form); } });
   const propsNote = () => { const g = form.elements.group_id.value; const arte = deptOf(p, 'arte'); m.el.querySelector('[data-propsnote]').hidden = !(g && (g === 'arte' || g === arte?.id)) && !/^\s*adere/i.test(form.elements.title.value); };
@@ -1106,7 +1111,8 @@ function newBoard(p, groupId = '', kind = 'board') {
     const tp = m.el.querySelector('[data-tpages]'); if (tp) tp.hidden = !!q && !tp.querySelector('.tool-pg:not([hidden])');
     m.el.querySelector('[data-toolnone]').hidden = n > 0;
     const vis = [...m.el.querySelectorAll('.tool-k:not([hidden]) input')];
-    if (q && vis.length && !vis.some((i) => i.checked)) { vis[0].checked = true; sync(); }
+    if (q && vis.length && !vis.some((i) => i.checked)) vis[0].checked = true;
+    sync();
   });
   tq.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); const k = m.el.querySelector('.tool-k:not([hidden]) input'); if (k) { k.checked = true; sync(); form.elements.title.focus(); } else m.el.querySelector('.tool-pg:not([hidden])')?.click(); } });
   setTimeout(() => tq.focus(), 30);
@@ -1114,8 +1120,11 @@ function newBoard(p, groupId = '', kind = 'board') {
   m.el.querySelectorAll('[data-openmod]').forEach((b) => b.addEventListener('click', () => { m.close(); go(`${projBase(p)}/${modPath(p, b.dataset.openmod)}`); }));
   m.el.querySelectorAll('[data-addmod]').forEach((b) => b.addEventListener('click', async () => { const k = b.dataset.addmod; await ensureModules(p, [k]); m.close(); go(`${projBase(p)}/${modPath(p, k)}`); }));
   const ttl = form.elements.title;
+  const det = m.el.querySelector('[data-tdet]');
   const sync = () => {
     const r = form.querySelector('[name=kind]:checked'); const k = r?.value || 'board';
+    // o nome, o departamento e o Criar abrem por baixo da ferramenta escolhida
+    const row = r?.closest('.tool-k'); if (row && row.nextElementSibling !== det) row.after(det); det.hidden = !row || row.hidden;
     m.el.querySelector('[data-tplf]').hidden = k !== 'table';
     if (r?.dataset.tpl) form.elements.tpl.value = r.dataset.tpl;
     if (!ttl.dataset.touched) ttl.value = r?.dataset.title || (k === 'board' ? '' : k === 'table' ? (tplNamesOf(form.elements.tpl.value)) : TOOL_KINDS[k].label);
@@ -1123,7 +1132,7 @@ function newBoard(p, groupId = '', kind = 'board') {
     if (k === 'lightmap') { if (!img && !sel.querySelector('option[value="imagem"]')) sel.insertAdjacentHTML('beforeend', '<option value="imagem">Imagem</option>'); sel.value = img?.id || 'imagem'; sel.disabled = true; } else sel.disabled = false;
   };
   ttl.addEventListener('input', () => (ttl.dataset.touched = '1'));
-  form.querySelectorAll('[name=kind]').forEach((r) => r.addEventListener('change', sync)); sync();
+  form.querySelectorAll('[name=kind]').forEach((r) => r.addEventListener('change', () => { sync(); setTimeout(() => det.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 0); })); sync();
   const tplNames = TPL_NAMES;
   form.elements.tpl.addEventListener('change', () => { if (!ttl.dataset.touched) ttl.value = tplNames[form.elements.tpl.value]; });
   form.addEventListener('submit', async (e) => {
