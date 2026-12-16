@@ -1472,3 +1472,12 @@ a.po-it { text-decoration: none; }
 .es-cols > .es-secb.focus { margin-right: 26px; }
 .es-cols > .es-secb.focus.folded { margin-right: 0; }
 .es-addbtn { padding-left: 9px; padding-right: 9px; }
+.es-mapc .es-sgl { display: inline-flex; align-items: center; gap: 7px; padding: 3px 4px 3px 4px; }
+.es-mapc .es-sgn { font-size: 10.5px; font-weight: 700; color: var(--muted); background: var(--hover); border-radius: 999px; padding: 1px 6px; letter-spacing: 0; }
+.es-mapc .es-sgrp { padding: 4px 8px; }
+/* secção fechada ou vazia não deixa um espaço em branco do tamanho das colunas */
+.es-secb { grid-template-columns: minmax(0, 1fr); }
+.es-secb.folded { grid-template-columns: minmax(0, 0fr); }
+.es-cols > .es-secb.focus:not(:has(.es-col)) { margin-right: 0; }
+/* sem "íman" nas colunas: o zoom fica preso ao rato em vez de saltar para a coluna mais próxima */
+.es-cols { scroll-snap-type: none; }

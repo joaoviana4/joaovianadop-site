@@ -271,8 +271,8 @@ export async function estruturaTool(home, p, tool, opts = {}) {
         ${canEdit ? `<button type="button" class="es-tab add" data-esnewb>${ICON.plus}Board livre</button>` : ''}
       </nav>
       <div class="es-line">
-        <div class="es-map es-mapc" role="list" aria-label="Ordem das cenas">${active().filter((c) => !secOf(c)).map(sq).join('')}${secs().map((x) => `<div class="es-sgrp ${focusId() === x.id ? 'on' : ''}" data-secdrop="${x.id}"><button type="button" class="es-sgl" data-secgo="${x.id}" data-seclbl="${x.id}" title="Trabalhar nesta secção (fica à esquerda)">${esc(x.title || 'Secção')}</button>${active().filter((c) => secOf(c) === x.id).map(sq).join('') || '<span class="es-sbe">vazia</span>'}</div>`).join('')}
-          ${standby().length ? `<div class="es-sb" data-sbzone title="Cenas em standby: sem número, ficam de fora do filme"><span class="es-sbl">Standby</span>${standby().map(sq).join('')}</div>` : ''}</div>
+        <div class="es-map es-mapc" aria-label="Secções">${secs().map((x) => `<div class="es-sgrp ${focusId() === x.id ? 'on' : ''}" data-secdrop="${x.id}"><button type="button" class="es-sgl" data-secgo="${x.id}" title="Trabalhar nesta secção (fica à esquerda)"><span data-seclbl="${x.id}">${esc(x.title || 'Secção')}</span><b class="es-sgn">${active().filter((c) => secOf(c) === x.id).length}</b></button></div>`).join('')}
+          ${standby().length ? `<div class="es-sb" data-sbzone title="Cenas em standby: sem número, ficam de fora do filme"><span class="es-sbl">Standby · ${standby().length}</span></div>` : ''}</div>
         <div class="es-acts">
           <div class="es-zoom" role="group" aria-label="Zoom"><button type="button" data-zoom="-1" aria-label="Afastar">${ICON.minus}</button><button type="button" data-zoom="0" class="es-zpct" title="Voltar a 100%">${Math.round(st.zoom * 100)}%</button><button type="button" data-zoom="1" aria-label="Aproximar">${ICON.plus}</button></div>
           <button type="button" class="btn ghost sm es-fsbtn" data-fs aria-pressed="${st.fs}" title="${st.fs ? 'Sair do ecrã inteiro (Esc)' : 'Ver em ecrã inteiro'}">${ICON.fit}${st.fs ? 'Sair do ecrã inteiro' : 'Ecrã inteiro'}</button>
@@ -321,9 +321,22 @@ export async function estruturaTool(home, p, tool, opts = {}) {
   }
   // as caixas de texto crescem com o texto (sem barra de deslocamento)
   function grow(t) { if (!t.isConnected) return; t.style.height = 'auto'; t.style.height = `${t.scrollHeight + 2}px`; }
-  function setZoom(z) {
+  // zoom à volta de um ponto (o rato, ou o centro do que se vê): o que está debaixo dele fica no mesmo sítio
+  function setZoom(z, at) {
+    const old = st.zoom;
     st.zoom = Math.round(Math.min(1.5, Math.max(0.3, z)) * 100) / 100; try { localStorage.setItem(ZKEY, String(st.zoom)); } catch { /* nada */ }
+    const cols = box.querySelector('.es-cols'); const r = cols?.getBoundingClientRect();
+    let pt = at; if (!pt && r) pt = { x: r.left + (Math.min(r.right, innerWidth) - r.left) / 2, y: (Math.max(r.top, 0) + Math.min(r.bottom, innerHeight)) / 2 };
+    // a coluna (ou a barra da secção) debaixo do ponto, e onde o ponto está dentro dela
+    let el = pt ? document.elementFromPoint(pt.x, pt.y) : null; el = el && cols?.contains(el) ? (el.closest('.es-col') || [...cols.children].find((c) => c.contains(el))) : null;
+    const r0 = el?.getBoundingClientRect(); const fx = r0 ? (pt.x - r0.left) / (r0.width || 1) : 0, fy = r0 ? (pt.y - r0.top) / (r0.height || 1) : 0;
     const es = box.querySelector('.es'); if (es) es.style.setProperty('--esz', st.zoom);
+    if (el && old !== st.zoom) {
+      const r1 = el.getBoundingClientRect();
+      cols.scrollLeft += r1.left + fx * r1.width - pt.x;
+      const dy = r1.top + fy * r1.height - pt.y;
+      if (cols.scrollHeight > cols.clientHeight + 2) cols.scrollTop += dy; else if (!st.fs) window.scrollBy(0, dy);
+    }
     const pc = box.querySelector('.es-zpct'); if (pc) pc.textContent = Math.round(st.zoom * 100) + '%';
   }
   const FKEY = `es-fs:${tool.id}`;
@@ -416,7 +429,7 @@ export async function estruturaTool(home, p, tool, opts = {}) {
     });
     box.querySelector('[data-fs]')?.addEventListener('click', () => setFs(!st.fs));
     box.querySelectorAll('[data-zoom]').forEach((b) => b.addEventListener('click', () => setZoom(+b.dataset.zoom ? st.zoom + 0.1 * +b.dataset.zoom : 1)));
-    box.querySelector('.es-cols')?.addEventListener('wheel', (e) => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); setZoom(st.zoom * (e.deltaY < 0 ? 1.08 : 1 / 1.08)); }, { passive: false });
+    box.querySelector('.es-cols')?.addEventListener('wheel', (e) => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); setZoom(st.zoom * (e.deltaY < 0 ? 1.08 : 1 / 1.08), { x: e.clientX, y: e.clientY }); }, { passive: false });
     box.querySelectorAll('[data-showrole]').forEach((b) => b.addEventListener('click', () => { const c = colOf(b); st.showRole[c.id + b.dataset.showrole] = true; draw(); box.querySelector(`[data-sc="${c.id}"] [data-role="${b.dataset.showrole}"]`)?.focus(); }));
     box.querySelector('[data-esnewb]')?.addEventListener('click', newBoard);
     box.querySelector('[data-reset]')?.addEventListener('click', () => {
