@@ -261,9 +261,12 @@ export async function estruturaTool(home, p, tool, opts = {}) {
         ${canEdit ? `<button type="button" class="es-tab add" data-esnewb>${ICON.plus}Board livre</button>` : ''}
       </nav>
       <div class="es-line">
-        <div class="es-map" role="list" aria-label="Ordem das cenas">${active().filter((c) => !secOf(c)).map(sq).join('')}${secs().map((x) => `<div class="es-sgrp" data-secdrop="${x.id}"><span class="es-sgl" data-seclbl="${x.id}">${esc(x.title || 'Secção')}</span>${active().filter((c) => secOf(c) === x.id).map(sq).join('') || '<span class="es-sbe">vazia</span>'}</div>`).join('')}
-          ${canEdit ? `<button type="button" class="es-sq add" data-addscene aria-label="Nova cena">${ICON.plus}</button>` : ''}
-          ${standby().length ? `<div class="es-sb" data-sbzone title="Cenas em standby: sem número, ficam de fora do filme"><span class="es-sbl">Standby</span>${standby().map(sq).join('')}</div>` : ''}</div>
+        <div class="es-map es-mapsec" aria-label="Ir para uma secção">${(() => {
+          // só as secções, numa linha: clicar leva até elas (as cenas mudam de lugar arrastando as colunas)
+          const chip = (key, label, n) => `<button type="button" class="es-schip" data-secgo="${esc(key)}"><span data-seclbl="${esc(key)}">${esc(label)}</span><b>${n}</b></button>`;
+          const loose = active().filter((c) => !secOf(c));
+          return [loose.length ? chip('_loose', 'Sem secção', loose.length) : '', ...secs().map((x) => chip(x.id, x.title || 'Secção', active().filter((c) => secOf(c) === x.id).length)), standby().length ? chip('_sb', 'Standby', standby().length) : ''].join('');
+        })()}</div>
         <div class="es-acts">
           <div class="es-zoom" role="group" aria-label="Zoom"><button type="button" data-zoom="-1" aria-label="Afastar">${ICON.minus}</button><button type="button" data-zoom="0" class="es-zpct" title="Voltar a 100%">${Math.round(st.zoom * 100)}%</button><button type="button" data-zoom="1" aria-label="Aproximar">${ICON.plus}</button></div>
           <button type="button" class="btn ghost sm es-fsbtn" data-fs aria-pressed="${st.fs}" title="${st.fs ? 'Sair do ecrã inteiro (Esc)' : 'Ver em ecrã inteiro'}">${ICON.fit}${st.fs ? 'Sair do ecrã inteiro' : 'Ecrã inteiro'}</button>
@@ -397,6 +400,14 @@ export async function estruturaTool(home, p, tool, opts = {}) {
   }
   function bind() {
     box.querySelectorAll('[data-addscene]').forEach((b) => b.addEventListener('click', () => addScene()));
+    // atalhos das secções: abre a secção (se estiver fechada) e leva até ela
+    box.querySelectorAll('[data-secgo]').forEach((b) => b.addEventListener('click', () => {
+      const k = b.dataset.secgo; let el = null;
+      if (k === '_loose') el = box.querySelector('.es-cols > .es-col');
+      else if (k === '_sb') el = [...box.querySelectorAll('.es-cols > .es-col')].pop();
+      else { if (isFolded(`sec:${k}`)) secFold(k, false); el = box.querySelector(`.es-sec[data-secdrop="${k}"]`); }
+      el?.scrollIntoView({ behavior: 'smooth', inline: 'start', block: 'nearest' });
+    }));
     box.querySelector('[data-fs]')?.addEventListener('click', () => setFs(!st.fs));
     box.querySelectorAll('[data-zoom]').forEach((b) => b.addEventListener('click', () => setZoom(+b.dataset.zoom ? st.zoom + 0.1 * +b.dataset.zoom : 1)));
     box.querySelector('.es-cols')?.addEventListener('wheel', (e) => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); setZoom(st.zoom * (e.deltaY < 0 ? 1.08 : 1 / 1.08)); }, { passive: false });

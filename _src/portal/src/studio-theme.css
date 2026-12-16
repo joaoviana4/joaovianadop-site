@@ -1455,3 +1455,8 @@ a.po-it { text-decoration: none; }
 .cal-ep-chk input { margin-top: 2px; }
 .mcp-ep { display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; cursor: pointer; }
 .mcp-ep input { width: 18px; height: 18px; margin: 1px 0 0; flex: none; }
+/* Brainstorm: só as secções no topo, numa linha (clicar leva até elas) */
+.es-mapsec { flex: 0 1 auto; flex-wrap: nowrap; overflow-x: auto; gap: 6px; align-items: center; scrollbar-width: none; }
+.es-schip { display: inline-flex; align-items: center; gap: 7px; flex: none; padding: 5px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.es-schip:hover { background: var(--hover); }
+.es-schip b { font-size: 11px; font-weight: 700; color: var(--muted); background: var(--hover); border-radius: 999px; padding: 1px 7px; }
