@@ -1,4 +1,4 @@
-import { sb, esc, toast, undoToast, modal, ICON, dueInfo, fmtDate, initials, daysUntil, todayISO, state, avImg, signedUrls, whoChips, taskPeople } from './lib.js';
+import { sb, esc, toast, undoToast, modal, ICON, dueInfo, fmtDate, initials, daysUntil, todayISO, state, avImg, signedUrls, whoChips, taskPeople, isMyTask } from './lib.js';
 import { loadPeople } from './tasks.js';
 import { PROP_STATUS } from './propstatus.js';
 import { trackHtml, musicStats } from './music.js';
@@ -186,10 +186,6 @@ export async function mountSituation(box, p, base, { onChange, onBlocks } = {}) 
   const draw = () => {
     const qOpen = st.questions.filter((q) => !q.resolved_at);
     const qDone = st.questions.filter((q) => q.resolved_at);
-    // tarefas abertas agrupadas por pessoa (quem tem mais atrasadas primeiro)
-    const groups = new Map();
-    open.forEach((t) => { const k = t.assignee_id || ''; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(t); });
-    const order = [...groups.entries()].sort(([a, x], [b, y]) => (a === '') - (b === '') || y.filter((t) => late.includes(t)).length - x.filter((t) => late.includes(t)).length || y.length - x.length);
     const doneN = all.length - open.length, sh = shoot && shoot.total ? shoot : null;
     // o resumo da rodagem é da etapa Produção (ou de "todas" quando o projeto já está a filmar)
     const ph = selPhase(p), inProd = ph === 'prod' || (ph === 'all' && currentPhase(p) === 'prod');
@@ -212,13 +208,14 @@ export async function mountSituation(box, p, base, { onChange, onBlocks } = {}) 
       <div data-blk="music"><section class="panel ov-music"><div class="row between"><h2 class="h3">Seguimento</h2><a class="small" href="${base}/seguimento">Abrir</a></div>${ms && ms.scenes.length ? trackHtml(ms.scenes, p.music?.duration, { base, compact: true }) : '<p class="muted small">Ainda não há secções no seguimento.</p>'}</section></div>
 
         <div data-blk="who"><section class="panel ov-who">
-          <div class="row between"><h2 class="h3">Tarefas</h2><a class="small" href="${base}/tarefas">Todas as tarefas</a></div>
-          ${order.length ? `<ul class="ov-people">${order.map(([uid, list]) => { const who = people.find((x) => x.id === uid); const l = list.filter((t) => late.includes(t)).length; const sorted = [...list].sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999'));
-            return `<li class="${uid ? '' : 'nobody'}">
-              <div class="ovp-h">${av(who)}<strong>${uid ? esc(who?.display_name || 'Alguém') : 'Sem responsável'}</strong><span class="muted small">${plural(list.length, 'por fazer', 'por fazer')}</span>${l ? `<span class="due due-late">${plural(l, 'atrasada', 'atrasadas')}</span>` : ''}</div>
-              <ul class="ovp-t">${sorted.slice(0, 3).map((t) => { const du = dueInfo(t.due, t.status); const d = deptOf(t.department); return `<li><a href="${base}/tarefas">${d ? `<i class="dot" style="--g:${esc(d.color)}"></i>` : '<i class="dot"></i>'}<span>${esc(t.title)}</span><span class="due due-${du.tone}">${esc(du.label)}</span></a></li>`; }).join('')}${sorted.length > 3 ? `<li class="muted small">e mais ${sorted.length - 3}…</li>` : ''}</ul>
-            </li>`; }).join('')}</ul>`
-          : `<div class="empty-box sm"><p>${all.length ? 'Está tudo feito.' : 'Ainda não há tarefas.'}</p><a class="btn ghost" href="${base}/tarefas">${ICON.plus} Distribuir tarefas</a></div>`}
+          ${(() => {
+            // só as minhas tarefas (as minhas e as de toda a equipa); o resto vê-se em "Todas as tarefas"
+            const me = state.user?.id; const mine = open.filter((t) => isMyTask(t, me)).sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999'));
+            const lateMine = mine.filter((t) => late.includes(t)).length; const others = open.length - mine.length;
+            return `<div class="row between"><div class="row ovm-h"><h2 class="h3">As minhas tarefas</h2>${mine.length ? `<b class="pn-n">${mine.length}</b>` : ''}${lateMine ? `<span class="due due-late">${plural(lateMine, 'atrasada', 'atrasadas')}</span>` : ''}</div><a class="small" href="${base}/tarefas">Todas as tarefas${others ? ` (+${others} da equipa)` : ''}</a></div>
+            ${mine.length ? `<ul class="ovp-t ovm-t">${mine.slice(0, 6).map((t) => { const du = dueInfo(t.due, t.status); const d = deptOf(t.department); return `<li><a href="${base}/tarefas">${d ? `<i class="dot" style="--g:${esc(d.color)}"></i>` : '<i class="dot"></i>'}<span>${esc(t.title)}</span>${t.for_all ? '<span class="muted small">toda a equipa</span>' : ''}${t.due ? `<span class="due due-${du.tone}">${esc(du.label)}</span>` : ''}</a></li>`; }).join('')}${mine.length > 6 ? `<li><a class="muted small" href="${base}/tarefas">e mais ${mine.length - 6}…</a></li>` : ''}</ul>`
+              : `<div class="empty-box sm"><p>${open.length ? 'Não tens tarefas abertas.' : all.length ? 'Está tudo feito.' : 'Ainda não há tarefas.'}</p><a class="btn ghost" href="${base}/tarefas">${open.length ? 'Ver as da equipa' : `${ICON.plus} Distribuir tarefas`}</a></div>`}`;
+          })()}
         </section></div>
 
         <div data-blk="crono"><section class="panel"><h2 class="h3">Cronograma</h2>${timelineHtml(p, phases, tl?.[0]?.data?.items || [])}</section></div>
@@ -240,7 +237,7 @@ export async function mountSituation(box, p, base, { onChange, onBlocks } = {}) 
     const defsStd = [
       { id: 'prog', label: 'Progresso da rodagem', w: 12, icon: ICON.check }, { id: 'mapa', label: 'Mapa de rodagem', w: 12, icon: ICON.calendar },
       { id: 'kpis', label: 'Números do projeto', w: 12, icon: ICON.list }, { id: 'music', label: 'Seguimento', w: 12, icon: ICON.music, off: !(ms && ms.scenes.length) },
-      { id: 'who', label: 'Tarefas', w: 7, icon: ICON.team }, { id: 'crono', label: 'Cronograma', w: 5, x: 7, icon: ICON.calendar }, { id: 'depts', label: 'Por departamento', w: 5, x: 7, icon: ICON.board, off: !all.some((t) => t.department) },
+      { id: 'who', label: 'As minhas tarefas', w: 7, icon: ICON.team }, { id: 'crono', label: 'Cronograma', w: 5, x: 7, icon: ICON.calendar }, { id: 'depts', label: 'Por departamento', w: 5, x: 7, icon: ICON.board, off: !all.some((t) => t.department) },
       { id: 'props', label: 'Adereços em falta', w: 5, x: 7, icon: ICON.prop, off: !withProps },
     ];
     const root = box.querySelector('[data-lay]');

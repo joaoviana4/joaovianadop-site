@@ -1430,3 +1430,8 @@ a.po-it { text-decoration: none; }
 .cal-bar.k-avail:not([data-ev]), .cal-chip.k-avail:not([data-ev]) { cursor: default; opacity: .85; }
 /* a barra do projeto rola sozinha: ao chegar ao fim não arrasta a página atrás (nem para baixo, nem para cima) */
 @media (min-width: 861px) { .proj-nav { overscroll-behavior: contain; scrollbar-width: thin; } }
+/* visão geral: as minhas tarefas */
+.ovm-t { margin: 8px 0 0; }
+.ovm-h { gap: 8px; align-items: center; }
+.ovm-h .h3 { margin: 0; }
+.ovm-h .due { padding: 2px 8px; font-size: 11px; }
