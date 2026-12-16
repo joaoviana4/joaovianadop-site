@@ -42,4 +42,8 @@ const qx = d0.x + 30, qy = d0.y + 30; await pg.mouse.move(qx, qy);
 for (let i = 0; i < 6; i++) { await pg.evaluate(([x, y]) => { const el = document.elementFromPoint(x, y); el.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, ctrlKey: true, clientX: x, clientY: y, bubbles: true, cancelable: true })); }, [qx, qy]); await pg.waitForTimeout(80); }
 await pg.waitForTimeout(300); const d1 = await c8.boundingBox();
 console.log('zoom in no canto da Pessoa 5: o rato está a', Math.round((qx - d0.x) / d0.width * 100), '% da coluna antes e a', Math.round((qx - d1.x) / d1.width * 100), '% depois | zoom', await pg.locator('.es-zpct').innerText());
+// com a secção grande (Pessoas) à esquerda, as outras vêm logo a seguir às suas colunas
+await pg.click('[data-secgo="s3"]'); await pg.waitForTimeout(800);
+const g2 = await pg.evaluate(() => { const k = [...document.querySelectorAll('.es-cols > *')]; const out = []; for (let i = 1; i < k.length; i++) out.push(Math.round(k[i].getBoundingClientRect().left - k[i - 1].getBoundingClientRect().right)); return out; });
+console.log('espaços entre blocos (px):', JSON.stringify(g2));
 console.log('erros na página:', JSON.stringify(errs)); await b.close();

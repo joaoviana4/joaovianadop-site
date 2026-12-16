@@ -1469,7 +1469,7 @@ a.po-it { text-decoration: none; }
 .es-mapc .es-sq span { font-size: 11.5px; min-width: 0; }
 .es-mapc .es-sbe { font-size: 11px; }
 /* a secção de trabalho fica à esquerda, com um espaço antes das outras */
-.es-cols > .es-secb.focus { margin-right: 26px; }
+.es-cols > .es-secb.focus { margin-right: 10px; }
 .es-cols > .es-secb.focus.folded { margin-right: 0; }
 .es-addbtn { padding-left: 9px; padding-right: 9px; }
 .es-mapc .es-sgl { display: inline-flex; align-items: center; gap: 7px; padding: 3px 4px 3px 4px; }
