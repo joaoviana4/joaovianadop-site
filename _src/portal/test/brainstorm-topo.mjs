@@ -15,4 +15,8 @@ const pg = await page(B + `#/p/${P}/f/${T}`); await pg.waitForTimeout(4500);
 console.log('topo:', JSON.stringify(await pg.locator('.es-schip').allInnerTexts()), '| quadrados antigos:', await pg.locator('.es-sq').count());
 await pg.click('[data-secgo="s2"]'); await pg.waitForTimeout(800);
 await pg.screenshot({ path: '/tmp/claude-0/-home-claude/c2fbca1d-172b-5f5f-ac6e-fec2fd59d6ca/scratchpad/t/bs.png', clip: { x: 280, y: 120, width: 1160, height: 330 } });
+const w = await pg.evaluate(() => [...document.querySelectorAll('.es-secbi .es-col')].map((c) => Math.round(c.getBoundingClientRect().width)));
+console.log('larguras das colunas (todas iguais, sem cortes):', JSON.stringify([...new Set(w)]));
+const clip = await pg.evaluate(() => [...document.querySelectorAll('.es-secbi')].map((b) => b.scrollWidth - b.clientWidth));
+console.log('conteúdo escondido por secção (px):', JSON.stringify(clip));
 console.log('erros na página:', JSON.stringify(errs)); await b.close();

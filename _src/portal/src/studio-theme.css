@@ -1460,3 +1460,5 @@ a.po-it { text-decoration: none; }
 .es-schip { display: inline-flex; align-items: center; gap: 7px; flex: none; padding: 5px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .es-schip:hover { background: var(--hover); }
 .es-schip b { font-size: 11px; font-weight: 700; color: var(--muted); background: var(--hover); border-radius: 999px; padding: 1px 7px; }
+/* Brainstorm: as secções não encolhem para caber no ecrã (cortavam as colunas a meio); a faixa rola na horizontal */
+.es-cols > .es-secb, .es-cols > .es-sec, .es-cols > .es-col, .es-cols > .es-newcol { flex-shrink: 0; }
