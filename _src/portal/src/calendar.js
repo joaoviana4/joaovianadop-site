@@ -2,7 +2,7 @@ import { collabDoc } from './collab.js';
 import { sb, esc, undoToast, modal, ICON, todayISO, DB_SCHEMA, whoChips } from './lib.js';
 import { loadPeople, editTask } from './tasks.js';
 import { shootDays } from './shootdays.js';
-import { availBoard, teamOf, freeHtml } from './avail.js';
+import { availBoard, teamOf, freeHtml, isEpoca, epocaRange } from './avail.js';
 
 // Calendário do projeto: um mês de cada vez, com
 // - os prazos das tarefas do projeto (clicar abre a tarefa),
@@ -53,7 +53,7 @@ export async function calendarTool(box, p, tool, opts = {}) {
     if (AV) { data.events.filter((e) => !st.only || (e.who || []).includes(st.only)).forEach((e) => avEntry(e, true)); return { bars, dots }; }
     if (st.show.avail && st.av) st.av.filter((e) => (e.who || []).length).forEach((e) => avEntry(e, false));
     if (st.show.phases && p._tlPhases) Object.entries(p._tlPhases).forEach(([k, r]) => { if (Array.isArray(r) && r[0] && r[1] && r[1] >= from && r[0] <= to) bars.push({ k: 'phase', a: r[0], b: r[1], title: PHASE[k]?.[0] || k, color: PHASE[k]?.[1] || '#8A8A99' }); });
-    if (st.show.events) data.events.forEach((e) => { const b = e.end || e.start; if (b >= from && e.start <= to) (b > e.start ? bars : dots).push({ k: 'event', a: e.start, b, title: e.title, color: e.color || COLORS[0], id: e.id, notes: e.notes }); });
+    if (st.show.events) data.events.forEach((e) => { if (!AV && isEpoca(e)) return; const b = e.end || e.start; if (b >= from && e.start <= to) (b > e.start ? bars : dots).push({ k: 'event', a: e.start, b, title: e.title, color: e.color || COLORS[0], id: e.id, notes: e.notes }); });
     if (st.show.shoot) {
       const days = [...st.shoot].sort((x, y) => x.date.localeCompare(y.date)); let cur = null; const runs = [];
       days.forEach((x) => { if (cur && add(cur.b, 1) >= x.date) { cur.b = x.date; cur.n.push(x.day); } else { cur = { a: x.date, b: x.date, n: [x.day] }; runs.push(cur); } });
@@ -101,11 +101,21 @@ export async function calendarTool(box, p, tool, opts = {}) {
         <div class="row cal-acts">${AV ? '' : `<button type="button" class="btn ghost" data-gcal title="Ver estas datas no Google Calendar, no iPhone ou no Outlook">${ICON.calendar} No teu calendário</button>`}
         ${canEdit ? `<button type="button" class="btn primary" data-new>${ICON.plus} ${AV ? 'Marcar indisponibilidade' : 'Novo evento'}</button>` : ''}</div>
       </div>
+      ${epocasHtml(y, m)}
       <div class="cal-grid"><div class="cal-wd">${WD.map((d) => `<span>${d}</span>`).join('')}</div>${Array.from({ length: weeks }, (_, w) => weekHtml(w)).join('')}</div>
       ${canEdit ? `<p class="muted small cal-hint">${AV ? 'Clica num dia (ou arrasta por vários) para marcar quando não estás disponível.' : 'Clica num dia para juntar um evento ou uma nota; arrasta por vários dias para um intervalo.'}</p>` : ''}
     </div>`;
   }
 
+  // épocas do mês (eventos longos): uma faixa por cima da grelha, em vez de ocuparem os dias
+  function epocasHtml(y, m) {
+    if (AV || !st.show.events) return '';
+    const a = `${y}-${String(m).padStart(2, '0')}-01`, b = iso(new Date(y, m, 0));
+    const list = data.events.filter((e) => isEpoca(e) && (e.end || e.start) >= a && e.start <= b);
+    if (!list.length) return '';
+    const now = today >= a && today <= b;
+    return `<div class="cal-ep"><span class="cal-ep-h">${now ? 'Estamos em' : 'Neste mês'}</span>${list.map((e) => `<button type="button" class="cal-ep-i" style="--c:${esc(e.color || COLORS[0])}" data-ev="${e.id}" title="${esc(e.notes || '')}"><i></i><b>${esc(e.title)}</b><span>${esc(epocaRange(e))}</span></button>`).join('')}</div>`;
+  }
   function eventModal(ev, preset = {}) {
     if (AV) return availModal(ev, preset);
     const isNew = !ev; ev = ev || { id: uid(), title: '', start: preset.start || today, end: preset.end || preset.start || today, color: COLORS[0], notes: '' };
@@ -114,6 +124,7 @@ export async function calendarTool(box, p, tool, opts = {}) {
       <div class="grid2"><div class="field"><label for="ce-s">De</label><input id="ce-s" name="start" type="date" value="${esc(ev.start)}" required></div><div class="field"><label for="ce-e">Até</label><input id="ce-e" name="end" type="date" value="${esc(ev.end || ev.start)}"></div></div>
       ${st.members.length ? '<div class="field avw-box" data-avwho></div>' : ''}
       <div class="field"><span class="label">Cor</span><div class="look-sw">${COLORS.map((c) => `<label class="look-c ${c === ev.color ? 'on' : ''}" style="--c:${c}"><input type="radio" name="color" value="${c}" ${c === ev.color ? 'checked' : ''} class="vh">&nbsp;</label>`).join('')}</div></div>
+      <label class="row cal-ep-chk"><input type="checkbox" name="epoca" ${!isNew && isEpoca(ev) ? 'checked' : ''}> <span>É uma época (ex.: ondas gigantes): aparece no topo do calendário, não nos dias</span></label>
       <div class="field"><label for="ce-n">Notas</label><textarea id="ce-n" name="notes" rows="4">${esc(ev.notes || '')}</textarea></div>
       <div class="row between">${!isNew && canEdit ? `<button type="button" class="btn ghost danger-text" data-del>${ICON.trash} Apagar</button>` : '<span></span>'}<div class="row"><button type="button" class="btn ghost" data-close>Cancelar</button>${canEdit ? `<button class="btn primary">${isNew ? 'Juntar' : 'Guardar'}</button>` : ''}</div></div>
     </form>`);
@@ -127,7 +138,7 @@ export async function calendarTool(box, p, tool, opts = {}) {
     m.el.querySelector('form').addEventListener('submit', async (x) => {
       x.preventDefault(); const f = Object.fromEntries(new FormData(x.target));
       const title = String(f.title).trim(); if (!title || !f.start) return;
-      const next = { ...ev, title, start: f.start, end: f.end && f.end > f.start ? f.end : f.start, color: f.color || ev.color, notes: String(f.notes || '').trim() };
+      const next = { ...ev, title, start: f.start, end: f.end && f.end > f.start ? f.end : f.start, color: f.color || ev.color, notes: String(f.notes || '').trim(), epoca: f.epoca === 'on' };
       const i = data.events.findIndex((z) => z.id === ev.id); if (i >= 0) data.events[i] = next; else data.events.push(next);
       m.close(); st.month = next.start.slice(0, 7); draw(); await save();
     });
@@ -165,7 +176,7 @@ export async function calendarTool(box, p, tool, opts = {}) {
     });
   }
   function dayModal(d) {
-    const { bars, dots } = entries(d, d); const all = [...bars, ...dots];
+    const { bars, dots } = entries(d, d); const all = [...(AV ? [] : data.events.filter((e) => isEpoca(e) && (e.end || e.start) >= d && e.start <= d).map((e) => ({ title: `Época: ${e.title}`, color: e.color }))), ...bars, ...dots];
     const m = modal(`<h2>${dt(d).toLocaleDateString('pt-PT', { weekday: 'long', day: 'numeric', month: 'long' })}</h2>
       <ul class="cal-daylist">${all.map((x) => `<li><i style="background:${esc(x.color || 'var(--blue)')}"></i>${esc(x.title)}${x.k === 'task' ? ' <span class="muted small">· prazo</span>' : ''}</li>`).join('')}</ul>
       ${!AV && st.members.length ? `<div class="avw-box">${freeHtml(st.av, st.members, d, d, `#/p/${p.id}`)}</div>` : ''}

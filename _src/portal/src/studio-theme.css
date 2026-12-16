@@ -1444,3 +1444,14 @@ a.po-it { text-decoration: none; }
 .mcp-b .avw-box .avw-sum, .mcp-b .avw-box .avw, .mcp-b .avw-box .avw * { text-transform: none; letter-spacing: normal; font-size: 13px; }
 .mcp-b .avw-box .avw-sum { font-weight: 650; color: var(--text); }
 .mcp-b .avw-box .avw li b { color: var(--text); font-weight: 600; }
+/* épocas (eventos longos) no topo do calendário, no computador e no telemóvel */
+.cal-ep, .mc-ep { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 10px; }
+.cal-ep-h, .mc-ep-h { font-size: 12px; font-weight: 650; color: var(--muted); margin-right: 2px; }
+.cal-ep-i, .mc-ep-i { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border: 1px solid color-mix(in srgb, var(--c) 45%, var(--line)); border-radius: 999px; background: color-mix(in srgb, var(--c) 12%, transparent); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; max-width: 100%; }
+.cal-ep-i i, .mc-ep-i i { width: 8px; height: 8px; border-radius: 50%; background: var(--c); flex: none; }
+.cal-ep-i b, .mc-ep-i b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal-ep-i span, .mc-ep-i span { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.cal-ep-chk { gap: 8px; align-items: flex-start; font-size: 13px; cursor: pointer; }
+.cal-ep-chk input { margin-top: 2px; }
+.mcp-ep { display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; cursor: pointer; }
+.mcp-ep input { width: 18px; height: 18px; margin: 1px 0 0; flex: none; }

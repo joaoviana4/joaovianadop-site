@@ -56,6 +56,11 @@ export function freeHtml(events, members, a, b, base) {
     <ul class="avw">${rows.sort((x, y) => order[x.st] - order[y.st]).map((r) => `<li class="avw-${r.st}"><i style="--c:${esc(r.m.color)}"></i><b>${esc(r.m.name)}</b><span>${r.st === 'ok' ? 'disponível' : r.st === 'out' ? 'indisponível' : 'só parte do dia'}${r.mine.length ? ` · ${r.mine.map((e) => `${esc(e.title || (e.state === 'part' ? 'parte do dia' : 'fora'))} (${span(e)})`).join('; ')}` : ''}</span></li>`).join('')}</ul>`;
 }
 
+// Épocas: eventos longos (ex.: ondas gigantes, época balnear) não ocupam os dias do calendário; aparecem no topo
+// ("Estamos em…"). Um evento pode ser marcado à mão (epoca: true/false); sem isso, conta como época a partir de 4 semanas.
+export const isEpoca = (e) => (typeof e?.epoca === 'boolean' ? e.epoca : !!e?.start && (new Date((e.end || e.start) + 'T12:00:00') - new Date(e.start + 'T12:00:00')) / 864e5 >= 27);
+export const epocaRange = (e) => `${fmt(e.start)} – ${fmt(e.end || e.start)}`;
+
 // a página das disponibilidades (dentro de Equipa e disponibilidades)
 export async function availPage(box, p) {
   box.innerHTML = '<p class="muted">A carregar…</p>';

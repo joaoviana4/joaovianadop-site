@@ -7,7 +7,7 @@
 // em "Indisponível", e ao juntar ou abrir um evento aparece quem está disponível nessas datas.
 import { sb, esc, ICON, toast, undoToast, sidePanel, popover, growArea, todayISO, BASE, state } from './lib.js';
 import { collabDoc } from './collab.js';
-import { availBoard, colorTeam, freeHtml } from './avail.js';
+import { availBoard, colorTeam, freeHtml, isEpoca, epocaRange } from './avail.js';
 
 const COLORS = ['#2B7FFF', '#E5484D', '#E3B341', '#2FB67C', '#9B6CFF', '#F08A24', '#E05FA8', '#8A8A99'];
 const SHOOT = '#F08A24';
@@ -65,6 +65,7 @@ const visibleCals = () => cs.cals.filter((c) => inProj(c.project_id) && !cs.hide
 function itemsBetween(from, to) {
   const by = new Map(); const put = (d, x) => { if (d < from || d > to) return; if (!by.has(d)) by.set(d, []); by.get(d).push(x); };
   visibleCals().forEach((cal) => cal.data.events.forEach((ev) => {
+    if (isEpoca(ev)) return; // épocas (eventos longos) aparecem no topo, não nos dias
     const end = ev.end && ev.end > ev.start ? ev.end : ev.start; if (!ev.start || end < from || ev.start > to) return;
     for (let d = ev.start > from ? ev.start : from; d <= end && d <= to; d = add(d, 1)) put(d, { k: 'event', ev, cal, color: ev.color || COLORS[0], first: d === ev.start });
   }));
@@ -103,6 +104,13 @@ function itemHtml(x, day) {
   const meta = [cal.title, cs.proj === 'all' && new Set(cs.cals.map((c) => c.project_id)).size > 1 ? env.pname(env.st.projects.get(cal.project_id)) : '', r ? (day && day !== ev.start ? `continua · ${r}` : r) : ''].filter(Boolean).join(' · ');
   return `<li class="mc-it" style="--c:${esc(x.color)}"><button type="button" class="mc-it-b" data-mev="${esc(ev.id)}" data-mcal="${cal.id}"><span class="mc-bar"></span><span class="mc-it-tx"><span class="mc-it-t">${esc(ev.title || 'Sem título')}</span><span class="mc-it-m">${esc(meta)}</span>${ev.notes ? `<span class="mc-it-n">${esc(ev.notes)}</span>` : ''}</span></button></li>`;
 }
+// épocas (ex.: ondas gigantes, época balnear) que cobrem um dia ou um intervalo: uma faixa em cima, não nos dias
+function epocasHtml(from, to) {
+  const list = []; visibleCals().forEach((cal) => cal.data.events.forEach((ev) => { if (isEpoca(ev) && ev.start && (ev.end || ev.start) >= from && ev.start <= to) list.push({ ev, cal }); }));
+  if (!list.length) return '';
+  const now = from <= todayISO() && to >= todayISO();
+  return `<div class="mc-ep"><span class="mc-ep-h">${from === to ? (now ? 'Estamos em' : 'Neste dia') : 'Nestas semanas'}</span>${list.map(({ ev, cal }) => `<button type="button" class="mc-ep-i" style="--c:${esc(ev.color || COLORS[0])}" data-mev="${esc(ev.id)}" data-mcal="${cal.id}"><i></i><b>${esc(ev.title || 'Época')}</b><span>${esc(epocaRange(ev))}</span></button>`).join('')}</div>`;
+}
 const listHtml = (list, day) => `<ul class="mc-list">${list.map((x) => itemHtml(x, day)).join('')}</ul>`;
 
 function monthHtml() {
@@ -116,7 +124,7 @@ function monthHtml() {
     cells += `<button type="button" class="mc-d${out ? ' out' : ''}${d === today ? ' today' : ''}${d === cs.day ? ' sel' : ''}" data-mday="${d}" aria-label="${esc(dayTitle(d))}${list.length ? `, ${list.length} ${list.length === 1 ? 'coisa' : 'coisas'}` : ''}" aria-pressed="${d === cs.day}"><span class="mc-n">${+d.slice(8)}</span><span class="mc-dots">${dots}</span></button>`;
   }
   const dayList = by.get(cs.day) || itemsBetween(cs.day, cs.day).get(cs.day) || [];
-  return `<div class="mc-grid" data-mgrid><div class="mc-wd">${WD.map((w) => `<span>${w}</span>`).join('')}</div><div class="mc-days">${cells}</div></div>
+  return `${epocasHtml(cs.day, cs.day)}<div class="mc-grid" data-mgrid><div class="mc-wd">${WD.map((w) => `<span>${w}</span>`).join('')}</div><div class="mc-days">${cells}</div></div>
     <section class="mc-day"><div class="mc-day-h"><h2>${esc(dayTitle(cs.day))}</h2><div class="mc-quick"><button type="button" class="mc-q" data-madd="event">${ICON.calendar} Evento</button><button type="button" class="mc-q" data-madd="task">${ICON.task} Tarefa</button>${cs.team.size ? `<button type="button" class="mc-q" data-madd="avail">${ICON.team} Indisponível</button>` : ''}</div></div>
     ${dayList.length ? listHtml(dayList, cs.day) : '<p class="mc-empty">Nada marcado para este dia.</p>'}</section>`;
 }
@@ -124,9 +132,9 @@ function monthHtml() {
 function agendaHtml() {
   const today = todayISO(); const from = cs.month === today.slice(0, 7) ? today : cs.month + '-01'; const to = add(from, 59);
   const by = itemsBetween(from, to); const days = [...by.keys()].sort();
-  if (!days.length) return `<p class="mc-empty big">Nada marcado de ${esc(short(from))} a ${esc(short(to))}.</p>`;
+  if (!days.length) return `${epocasHtml(from, to)}<p class="mc-empty big">Nada marcado de ${esc(short(from))} a ${esc(short(to))}.</p>`;
   let lastM = '';
-  return `<div class="mc-agenda">${days.map((d) => { const m = d.slice(0, 7); const mh = m !== lastM ? `<h3 class="mc-ag-m">${MONTHS[+m.slice(5) - 1]} ${m.slice(0, 4)}</h3>` : ''; lastM = m;
+  return `${epocasHtml(from, to)}<div class="mc-agenda">${days.map((d) => { const m = d.slice(0, 7); const mh = m !== lastM ? `<h3 class="mc-ag-m">${MONTHS[+m.slice(5) - 1]} ${m.slice(0, 4)}</h3>` : ''; lastM = m;
     const x = dt(d); return `${mh}<section class="mc-ag-d${d === today ? ' today' : ''}"><button type="button" class="mc-ag-date" data-mday="${d}" data-mgo aria-label="Ver ${esc(dayTitle(d))} no mês"><b>${x.getDate()}</b><span>${WD[(x.getDay() + 6) % 7]}</span></button>${listHtml(by.get(d), d)}</section>`; }).join('')}</div>`;
 }
 
@@ -223,6 +231,7 @@ function openEvent({ cal = null, ev = null, day = todayISO() }) {
       <div class="mcp-row"><label class="mcp-f"><span>De</span><input type="date" data-ms value="${esc(v.start)}" ${can ? '' : 'disabled'}></label><label class="mcp-f"><span>Até</span><input type="date" data-me value="${esc(v.end || v.start)}" ${can ? '' : 'disabled'}></label></div>
       ${can ? `<div class="mcp-quick"><button type="button" class="mc-chip" data-mlen="0">Só um dia</button><button type="button" class="mc-chip" data-mlen="1">2 dias</button><button type="button" class="mc-chip" data-mlen="2">3 dias</button><button type="button" class="mc-chip" data-mlen="6">Uma semana</button></div>` : ''}
       <div class="mcp-f"><span>Cor</span><div class="mcp-sw" role="radiogroup" aria-label="Cor">${COLORS.map((c) => `<button type="button" role="radio" class="mcp-c" style="--c:${c}" data-mcol="${c}" aria-checked="${c === v.color}" aria-label="Cor ${c}" ${can ? '' : 'disabled'}></button>`).join('')}</div></div>
+      <label class="mcp-ep"><input type="checkbox" data-mep ${!isNew && isEpoca(v) ? 'checked' : ''} ${can ? '' : 'disabled'}><span>É uma época (ex.: ondas gigantes): aparece no topo, não nos dias</span></label>
       <div class="mcp-f avw-box" data-mfree hidden></div>
       <label class="mcp-f"><span>Notas</span><textarea data-mn rows="2" placeholder="Detalhes, morada, quem vai…" ${can ? '' : 'readonly'}>${esc(v.notes || '')}</textarea></label>
       ${isNew ? '<button type="button" class="btn primary mcp-save" data-msave>Juntar ao calendário</button>' : can ? '<p class="mtp-hint">As mudanças ficam guardadas sozinhas.</p>' : '<p class="mtp-hint">Só podes ver este calendário.</p>'}
@@ -238,6 +247,7 @@ function openEvent({ cal = null, ev = null, day = todayISO() }) {
   t.addEventListener('input', () => { v.title = t.value.trim(); changed(); });
   t.addEventListener('keydown', (x) => { if (x.key === 'Enter') { x.preventDefault(); if (isNew) save(); else t.blur(); } });
   n.addEventListener('input', () => { v.notes = n.value.trim(); changed(); });
+  $$('[data-mep]')?.addEventListener('change', (x) => { v.epoca = x.target.checked; changed(); });
   s.addEventListener('change', () => { if (!s.value) return; const len = Math.round((dt(v.end || v.start) - dt(v.start)) / 864e5); v.start = s.value; v.end = add(s.value, Math.max(0, len)); e.value = v.end; changed(); });
   e.addEventListener('change', () => { v.end = e.value && e.value >= v.start ? e.value : v.start; e.value = v.end; changed(); });
   sp.body.querySelectorAll('[data-mlen]').forEach((b) => b.addEventListener('click', () => { v.end = add(v.start, +b.dataset.mlen); e.value = v.end; changed(); }));
