@@ -1360,3 +1360,36 @@ a.po-it { text-decoration: none; }
 .m-push.has-problem { border-color: color-mix(in srgb, #E3B341 55%, transparent); background: color-mix(in srgb, #E3B341 12%, var(--panel)); }
 .m-push p b { font-weight: 700; }
 .m-push .btn[disabled] { opacity: .7; }
+
+/* ---------- barra das ferramentas: departamentos e pastas que abrem e fecham (toolfolders.js) ---------- */
+.pn-gh { padding-left: 4px; }
+.pn-gt { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; border: 0; background: none; color: inherit; font: inherit; padding: 4px 6px; border-radius: 7px; cursor: pointer; text-align: left; }
+.pn-gt:hover { background: var(--hover); color: var(--text); }
+.pn-gt > svg { width: 13px; height: 13px; flex: none; transition: transform .16s ease; transform: rotate(90deg); opacity: .7; }
+.pn-gt[aria-expanded="false"] > svg { transform: none; }
+.pn-gt i { width: 9px; height: 9px; border-radius: 3px; background: var(--g); flex: 0 0 auto; }
+.pn-gt span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pn-n { font-size: 11px; font-weight: 700; color: var(--muted); background: var(--hover); border-radius: 999px; padding: 1px 7px; }
+.pn-ft > svg:first-child { width: 12px !important; height: 12px !important; flex: none; transition: transform .16s ease; transform: rotate(90deg); opacity: .6; margin-left: -16px; }
+.pn-ft[aria-expanded="false"] > svg:first-child { transform: none; }
+.pn-ft { width: 100%; text-align: left; font: inherit; }
+.pn-ft .pn-n { margin-left: auto; }
+.pn-fh .side-a { padding-right: 34px; }
+.side-row.in-f .side-a { padding-left: 44px; }
+.pn-fempty { margin: 0 0 4px 46px; font-size: 12px; color: var(--muted); }
+.side-row[draggable="true"] { cursor: grab; }
+.side-row.dragging { opacity: .45; }
+.tool-dragging [data-fdrop], .tool-dragging [data-gdrop] { border-radius: 8px; outline: 1px dashed transparent; }
+.tool-dragging [data-fdrop] .side-a, .tool-dragging [data-gdrop] .pn-gt { outline: 1px dashed color-mix(in srgb, var(--text) 25%, transparent); outline-offset: -2px; }
+.drop-on .side-a, .drop-on .pn-gt { background: color-mix(in srgb, var(--accent, #2B7FFF) 18%, transparent) !important; outline-color: var(--accent, #2B7FFF) !important; }
+/* menus pequenos (+ do departamento, ⋯ da pasta, mover para pasta) */
+.tf-po { padding: 6px; }
+.tf-pick { display: flex; flex-direction: column; gap: 2px; min-width: 220px; }
+.tf-pick button { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border: 0; border-radius: 7px; background: none; color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.tf-pick button:hover, .tf-pick button:focus-visible { background: var(--hover); }
+.tf-pick button[aria-current] { color: var(--muted); }
+.tf-pick button.danger-text { color: var(--late, #e5484d); }
+.tf-pick svg { width: 16px; height: 16px; flex: none; }
+.tf-h, .tf-note { margin: 4px 10px 6px; font-size: 12px; color: var(--muted); }
+.tf-h { font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
+.tf-note { margin-top: 6px; max-width: 220px; line-height: 1.4; }

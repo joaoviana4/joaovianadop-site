@@ -10,6 +10,7 @@ import { onWrite, setWriteGuard } from './undo.js';
 import { applyHero, heroEditor, heroTitle } from './herobanner.js';
 import { aheadNotice, bindAhead, aheadOf, stageOptions, projectStrip, bindStrip, phaseBar, bindPhaseBar, shows, modKey, toolKey, selPhase, setSelPhase, phaseLabel, phasesOf, setToolPhase, stagesOn, stagesMenu } from './phases.js';
 import { projectSearch } from './psearch.js';
+import { groupHtml, bindToolNav, folderPicker } from './toolfolders.js';
 import { projectLookModal, commLookModal, coverLayer } from './projlook.js';
 import { mountCommHub } from './commhub.js';
 import { exportProject } from './export.js';
@@ -902,10 +903,10 @@ async function loadProject(id, { fresh = false } = {}) {
 const bootQ = (id) => sb.rpc('project_boot', { p: id }, { get: true });
 export function warmProject(id) { if (!projCache.get(id)) bootQ(id).then(() => {}, () => {}); }
 async function loadProjectNow(id) {
-  let p, fin, grant, nScripts, boards, canEdit, tl, padmin = false;
+  let p, fin, grant, nScripts, boards, canEdit, tl, padmin = false, folders = null;
   const { data: bt, error: be } = await bootQ(id);
   if (!be && bt) {
-    ({ project: p, fin, grant, nScripts, boards, canEdit, tl, padmin = false } = bt);
+    ({ project: p, fin, grant, nScripts, boards, canEdit, tl, padmin = false, folders } = bt);
     tl = tl ? [tl] : [];
   } else {
     let pr, gr;
@@ -915,11 +916,12 @@ async function loadProjectNow(id) {
       sb.from('project_budgets').select('value, budget, updated_at, approved_at, status').eq('project_id', id).maybeSingle(),
       sb.from('budget_access').select('user_id').eq('project_id', id).eq('user_id', state.user.id).maybeSingle(),
       sb.from('scripts').select('id', { count: 'exact', head: true }).eq('project_id', id).neq('kind', 'tratamento'),
-      sb.from('boards').select('id, parent_id, title, group_id, position, created_at, kind, visible_to, created_by').eq('project_id', id).order('position').order('created_at'),
+      sb.from('boards').select('id, parent_id, title, group_id, position, created_at, kind, visible_to, created_by, folder_id').eq('project_id', id).order('position').order('created_at'),
       sb.rpc('can_edit_project', { p: id }),
       sb.from('boards').select('id, phases:data->phases').eq('project_id', id).eq('kind', 'timeline').order('position').limit(1),
     ]);
     p = pr; grant = !!gr;
+    folders = (await sb.from('tool_folders').select('id, group_id, name, position, created_at').eq('project_id', id).order('position').order('created_at')).data || [];
     if (p) padmin = !!(await sb.rpc('is_project_admin', { p: id })).data;
   }
   if (!p || p.deleted_at) return null;
@@ -937,6 +939,7 @@ async function loadProjectNow(id) {
   p._approvedAt = p.canBudget ? fin?.approved_at ?? null : null;
   p._budgetStatus = p.canBudget ? fin?.status || (fin?.approved_at ? 'aprovado' : 'curso') : null;
   p._boards = boards || [];
+  p._folders = folders || [];
   if (p.parent_id) { let par = Array.isArray(p.parent) ? p.parent[0] : p.parent; if (par === undefined || (par && !par.id)) ({ data: par } = await sb.from('projects').select('id, name, kind, deleted_at').eq('id', p.parent_id).maybeSingle()); p._parent = par && !par.deleted_at ? par : null; }
   delete p.parent;
   return p;
@@ -998,11 +1001,20 @@ function projectNav(p, active) {
     <div class="pn-online" data-online></div>
     ${pages.map(([k, l, ic]) => `<a class="side-a" href="${base}${k === 'geral' ? '' : '/' + k}" ${active === k ? 'aria-current="page"' : ''}>${ic}<span>${l}</span></a>`).join('')}
     <div class="pn-sec"><span>Ferramentas</span>${p.canEdit !== false ? `<button type="button" class="icon-btn sm" data-newboard="" aria-label="Nova ferramenta">${ICON.plus}</button>` : ''}</div>
-    ${boardGroups(p).map((g) => ({ ...g, pages: p.is_central ? g.pages || [] : (g.pages || []).filter((k) => shows(p, modKey(k))), boards: p.is_central ? g.boards : g.boards.filter((b) => shows(p, toolKey(b), b.kind)) })).filter((g) => ph === 'all' || g.pages.length || g.boards.length).map((g) => `<div class="pn-group" style="--g:${esc(g.color)}">
-      <div class="pn-gh"><i></i><span>${esc(g.name)}</span>${g.id && p.canEdit !== false ? `<button type="button" class="icon-btn sm" data-newboard="${esc(g.id)}" aria-label="Novo board em ${esc(g.name)}">${ICON.plus}</button>` : ''}</div>
-      ${(g.pages || []).map((k) => `<a class="side-a sub" href="${base}/${k}" ${active === k ? 'aria-current="page"' : ''}>${ICON[pageMeta(k).icon]}<span>${esc(pageMeta(k).label)}</span></a>`).join('')}
-      ${g.boards.map((b) => `<div class="side-row"><a class="side-a sub" href="${toolHref(p, b)}" ${active === b.id ? 'aria-current="page"' : ''}>${(TOOL_KINDS[b.kind] || TOOL_KINDS.board).icon}<span>${esc(b.title)}</span>${b.visible_to?.length ? `<i class="vis-lock" title="Só algumas pessoas veem">${ICON.lock}</i>` : ''}</a>${p.canEdit !== false ? `<button type="button" class="side-more" data-smore="${b.id}" aria-label="Mais opções de ${esc(b.title)}" title="Mudar o nome ou apagar">${ICON.dots}</button>` : ''}</div>`).join('')}
-    </div>`).join('')}`;
+    <div class="pn-tools" data-pntools>${toolsHtml(p, active)}</div>`;
+}
+// as ferramentas da barra, por departamento (com pastas; departamentos e pastas abrem e fecham — toolfolders.js)
+function toolsHtml(p, active) {
+  const base = projBase(p); const ph = p.is_central ? 'all' : selPhase(p); const edit = p.canEdit !== false;
+  const pagesHtml = (ks) => ks.map((k) => `<a class="side-a sub" href="${base}/${k}" ${active === k ? 'aria-current="page"' : ''}>${ICON[pageMeta(k).icon]}<span>${esc(pageMeta(k).label)}</span></a>`).join('');
+  const toolRow = (b, inFolder = false) => `<div class="side-row ${inFolder ? 'in-f' : ''}" data-stool="${b.id}" draggable="${edit}"><a class="side-a sub" href="${toolHref(p, b)}" draggable="false" ${active === b.id ? 'aria-current="page"' : ''}>${(TOOL_KINDS[b.kind] || TOOL_KINDS.board).icon}<span>${esc(b.title)}</span>${b.visible_to?.length ? `<i class="vis-lock" title="Só algumas pessoas veem">${ICON.lock}</i>` : ''}</a>${edit ? `<button type="button" class="side-more" data-smore="${b.id}" aria-label="Mais opções de ${esc(b.title)}" title="Mudar o nome, mover para uma pasta ou apagar">${ICON.dots}</button>` : ''}</div>`;
+  return boardGroups(p).map((g) => ({ ...g, pages: p.is_central ? g.pages || [] : (g.pages || []).filter((k) => shows(p, modKey(k))), boards: p.is_central ? g.boards : g.boards.filter((b) => shows(p, toolKey(b), b.kind)) }))
+    .filter((g) => ph === 'all' || g.pages.length || g.boards.length)
+    .map((g) => groupHtml(p, g, { active, ph, edit, toolRow, pagesHtml })).join('');
+}
+function redrawTools(p) {
+  const box = document.querySelector('[data-pntools]'); if (!box || navState.p !== p) return;
+  box.innerHTML = toolsHtml(p, navState.active); bindTools(box, p);
 }
 const navState = { p: null, active: null };
 // quando as páginas mudam (à mão ou sozinhas), o menu atualiza-se logo
@@ -1029,13 +1041,17 @@ function bindProjectNav(root, p) {
   root.querySelector('[data-mods]')?.addEventListener('click', () => projectSettings(p, { section: 'paginas', after: () => { if (root.isConnected) route(); } }));
   if (!p.is_central) bindStrip(root, p, { onChange: () => route(), onPhase: () => go(projBase(p)), items: () => phaseItems(p) });
   root.querySelectorAll('[data-newboard]').forEach((b) => b.addEventListener('click', () => newBoard(p, b.dataset.newboard)));
-  // ⋯ ao lado de cada ferramenta: mudar o nome e o departamento, ou apagar
+  const tb = root.querySelector('[data-pntools]') || (root.matches?.('[data-pntools]') ? root : null); if (tb) bindTools(tb, p);
+}
+function bindTools(root, p) {
+  bindToolNav(root, p, { redraw: () => redrawTools(p), newBoard });
+  // ⋯ ao lado de cada ferramenta: mudar o nome e o departamento, mover para uma pasta, ou apagar
   root.querySelectorAll('[data-smore]').forEach((btn) => btn.addEventListener('click', (e) => {
     e.preventDefault(); e.stopPropagation();
     const b = p._boards.find((x) => x.id === btn.dataset.smore); if (!b) return;
     document.querySelector('.side-pop')?.remove();
     const pop = document.createElement('div'); pop.className = 'side-pop'; pop.setAttribute('role', 'menu');
-    pop.innerHTML = `<button type="button" role="menuitem" data-a="opt">${ICON.edit} Nome e departamento</button><button type="button" role="menuitem" class="danger-text" data-a="del">${ICON.trash} Apagar ferramenta</button>`;
+    pop.innerHTML = `<button type="button" role="menuitem" data-a="opt">${ICON.edit} Nome e departamento</button><button type="button" role="menuitem" data-a="fold">${ICON.board} Mover para pasta…</button><button type="button" role="menuitem" class="danger-text" data-a="del">${ICON.trash} Apagar ferramenta</button>`;
     document.body.append(pop);
     const r = btn.getBoundingClientRect();
     pop.style.top = `${Math.min(window.innerHeight - pop.offsetHeight - 8, r.bottom + 4)}px`; pop.style.left = `${Math.min(window.innerWidth - pop.offsetWidth - 8, r.left)}px`;
@@ -1046,6 +1062,7 @@ function bindProjectNav(root, p) {
     const after = () => route();
     pop.querySelector('[data-a="opt"]').addEventListener('click', () => { close(); boardOptions(p, b, after); });
     pop.querySelector('[data-a="del"]').addEventListener('click', () => { close(); deleteTool(p, b, after); });
+    pop.querySelector('[data-a="fold"]').addEventListener('click', () => { close(); folderPicker(p, b, btn, () => redrawTools(p)); });
     pop.querySelector('button').focus();
   }));
 }
@@ -1251,7 +1268,9 @@ function boardOptions(p, b, after) {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.target));
     const vis = canVis && e.target.querySelector('[name=vis]') ? { visible_to: readVis(e.target) } : {};
-    const { error } = await sb.from('boards').update({ title: f.title.trim(), ...(b.kind === 'lightmap' ? {} : { group_id: f.group_id || null }), ...vis }).eq('id', b.id);
+    // mudou de departamento: sai da pasta (as pastas são de um departamento)
+    const moved = b.kind !== 'lightmap' && (f.group_id || null) !== (b.group_id || null);
+    const { error } = await sb.from('boards').update({ title: f.title.trim(), ...(b.kind === 'lightmap' ? {} : { group_id: f.group_id || null }), ...(moved ? { folder_id: null } : {}), ...vis }).eq('id', b.id);
     if (error) return toast(error.message);
     m.close(); after();
   });
