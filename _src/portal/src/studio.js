@@ -991,7 +991,6 @@ const pageMeta = (k) => (k === 'mapas' ? { label: 'Mapas de luz', icon: 'bulb' }
 function projectNav(p, active) {
   const base = projBase(p);
   navState.p = p; navState.active = active;
-  const ph = p.is_central ? 'all' : selPhase(p);
   const mods = p.is_central ? [['tarefas', 'Tarefas', ICON.task]] : modulesOf(p).filter((k) => (k !== 'orcamento' || p.canBudget) && k !== 'equipamento' && k !== 'aderecos' && k !== 'figurino' && shows(p, modKey(k))).map((k) => [modPath(p, k), modLabel(p, k), ICON[MODULES[k].icon]]);
   const pages = [['geral', 'Visão geral', ICON.home], ...(p.is_central && isStaff() ? [['financas', 'Finanças', ICON.money]] : []), ...mods, ['atividade', 'Atividade', ICON.bell], ['equipa', p.is_central ? 'Equipa' : 'Equipa e convites', ICON.team], ...(isStaff() ? [['detalhes', 'Detalhes', ICON.info]] : [])];
   return `
