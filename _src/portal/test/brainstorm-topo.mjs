@@ -12,7 +12,7 @@ const db = { profiles: [{ id: UID, display_name: 'Ana Teste', role: 'admin', col
 const rpc = { project_boot: (a, d) => ({ project: d.projects[0], fin: null, grant: false, nScripts: 0, canEdit: true, tl: null, folders: [], boards: d.boards.map((b) => ({ id: b.id, kind: b.kind, title: b.title, position: 0, parent_id: b.parent_id, group_id: b.group_id, folder_id: null, created_at: now })) }), can_edit_project: () => true, can_create_projects: () => true };
 const { b, page, errs } = await launch(db, { rpc });
 const pg = await page(B + `#/p/${P}/f/${T}`); await pg.waitForTimeout(4500);
-const first = () => pg.evaluate(() => document.querySelector('.es-cols > .es-sec .es-secname')?.value);
+const first = () => pg.evaluate(() => document.querySelector('.es-colsz > .es-sec .es-secname')?.value);
 console.log('topo:', JSON.stringify(await pg.locator('.es-sgl').allInnerTexts()), '| cenas no topo:', await pg.locator('.es-mapc .es-sq').count(), '| à esquerda:', await first());
 console.log('botões:', JSON.stringify(await pg.locator('.es-acts button, .es-acts a').allInnerTexts()), '| quadrado Nova cena:', await pg.locator('.es-newcol').count());
 await pg.click('[data-secgo="s3"]'); await pg.waitForTimeout(800);
@@ -21,7 +21,7 @@ await pg.click('[data-esadd]'); await pg.waitForTimeout(300);
 console.log('menu do +:', JSON.stringify(await pg.locator('.tf-pick button').allInnerTexts()));
 await pg.keyboard.press('Escape');
 await pg.click('[data-secgo="s2"]'); await pg.waitForTimeout(800);
-const geo = await pg.evaluate(() => [...document.querySelectorAll('.es-cols > *')].map((e) => `${e.className.split(' ')[0]}:${Math.round(e.getBoundingClientRect().left)}-${Math.round(e.getBoundingClientRect().right)}`));
+const geo = await pg.evaluate(() => [...document.querySelectorAll('.es-colsz > *')].map((e) => `${e.className.split(' ')[0]}:${Math.round(e.getBoundingClientRect().left)}-${Math.round(e.getBoundingClientRect().right)}`));
 console.log('com o Ato I (vazio) escolhido:', JSON.stringify(geo));
 await pg.screenshot({ path: '/tmp/claude-0/-home-claude/c2fbca1d-172b-5f5f-ac6e-fec2fd59d6ca/scratchpad/t/bs.png', clip: { x: 280, y: 120, width: 1160, height: 560 } });
 // fechar a secção Pessoas não pode deixar um espaço em branco
@@ -44,6 +44,6 @@ await pg.waitForTimeout(300); const d1 = await c8.boundingBox();
 console.log('zoom in no canto da Pessoa 5: o rato está a', Math.round((qx - d0.x) / d0.width * 100), '% da coluna antes e a', Math.round((qx - d1.x) / d1.width * 100), '% depois | zoom', await pg.locator('.es-zpct').innerText());
 // com a secção grande (Pessoas) à esquerda, as outras vêm logo a seguir às suas colunas
 await pg.click('[data-secgo="s3"]'); await pg.waitForTimeout(800);
-const g2 = await pg.evaluate(() => { const k = [...document.querySelectorAll('.es-cols > *')]; const out = []; for (let i = 1; i < k.length; i++) out.push(Math.round(k[i].getBoundingClientRect().left - k[i - 1].getBoundingClientRect().right)); return out; });
+const g2 = await pg.evaluate(() => { const k = [...document.querySelectorAll('.es-colsz > *')]; const out = []; for (let i = 1; i < k.length; i++) out.push(Math.round(k[i].getBoundingClientRect().left - k[i - 1].getBoundingClientRect().right)); return out; });
 console.log('espaços entre blocos (px):', JSON.stringify(g2));
 console.log('erros na página:', JSON.stringify(errs)); await b.close();

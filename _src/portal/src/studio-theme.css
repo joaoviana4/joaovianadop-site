@@ -761,7 +761,8 @@ input[type=date], input[type=time], input[type=datetime-local], input[type=month
 .es-zoom button:hover { background: var(--panel2); }
 .es-zoom svg, .es-fsbtn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; }
 .es-fsbtn { display: inline-flex; align-items: center; gap: 6px; }
-.es-cols > * { zoom: var(--esz, 1); }
+/* o zoom aplica-se a um só invólucro (as secções medem-se no mesmo zoom do que têm dentro; antes, nalguns browsers, ficavam com a largura sem zoom e abriam espaços enormes) */
+.es-colsz { display: flex; gap: 14px; align-items: flex-start; zoom: var(--esz, 1); width: max-content; min-width: 100%; }
 .es-fshost { position: fixed; inset: 0; z-index: 99; background: var(--bg); display: flex; }
 .es-fshost > .es { flex: 1; min-width: 0; }
 .es.fs { position: relative; inset: auto; z-index: auto; background: var(--bg); padding: 14px 20px 0; gap: 12px; }
@@ -1456,7 +1457,7 @@ a.po-it { text-decoration: none; }
 .mcp-ep { display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; cursor: pointer; }
 .mcp-ep input { width: 18px; height: 18px; margin: 1px 0 0; flex: none; }
 /* Brainstorm: as secções não encolhem para caber no ecrã (cortavam as colunas a meio); a faixa rola na horizontal */
-.es-cols > .es-secb, .es-cols > .es-sec, .es-cols > .es-col, .es-cols > .es-newcol { flex-shrink: 0; }
+.es-colsz > .es-secb, .es-colsz > .es-sec, .es-colsz > .es-col { flex-shrink: 0; }
 /* Brainstorm: topo compacto — as secções com as suas cenas numa linha (clicar no nome da secção põe-na à esquerda) */
 .es-mapc { flex: 1 1 auto; flex-wrap: nowrap; overflow-x: auto; align-items: stretch; gap: 8px; scrollbar-width: thin; padding-bottom: 2px; }
 .es-mapc .es-sgrp, .es-mapc .es-sb { flex: none; flex-wrap: nowrap; min-height: 0; padding: 4px 6px; gap: 4px; border-radius: 4px 10px 10px 4px; }
@@ -1469,8 +1470,8 @@ a.po-it { text-decoration: none; }
 .es-mapc .es-sq span { font-size: 11.5px; min-width: 0; }
 .es-mapc .es-sbe { font-size: 11px; }
 /* a secção de trabalho fica à esquerda, com um espaço antes das outras */
-.es-cols > .es-secb.focus { margin-right: 10px; }
-.es-cols > .es-secb.focus.folded { margin-right: 0; }
+.es-colsz > .es-secb.focus { margin-right: 10px; }
+.es-colsz > .es-secb.focus.folded { margin-right: 0; }
 .es-addbtn { padding-left: 9px; padding-right: 9px; }
 .es-mapc .es-sgl { display: inline-flex; align-items: center; gap: 7px; padding: 3px 4px 3px 4px; }
 .es-mapc .es-sgn { font-size: 10.5px; font-weight: 700; color: var(--muted); background: var(--hover); border-radius: 999px; padding: 1px 6px; letter-spacing: 0; }
@@ -1478,6 +1479,6 @@ a.po-it { text-decoration: none; }
 /* secção fechada ou vazia não deixa um espaço em branco do tamanho das colunas */
 .es-secb { grid-template-columns: minmax(0, 1fr); }
 .es-secb.folded { grid-template-columns: minmax(0, 0fr); }
-.es-cols > .es-secb.focus:not(:has(.es-col)) { margin-right: 0; }
+.es-colsz > .es-secb.focus:not(:has(.es-col)) { margin-right: 0; }
 /* sem "íman" nas colunas: o zoom fica preso ao rato em vez de saltar para a coluna mais próxima */
 .es-cols { scroll-snap-type: none; }
