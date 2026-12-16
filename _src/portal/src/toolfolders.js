@@ -26,17 +26,69 @@ export function groupHtml(p, g, { active, ph, edit, toolRow, pagesHtml }) {
   // fechado: fica só o que está aberto agora, para se saber onde se está
   if (shut) return `<div class="pn-group gshut" style="--g:${esc(g.color)}">${head}${pagesHtml((g.pages || []).filter((k) => k === active))}${g.boards.filter((b) => b.id === active).map((b) => toolRow(b)).join('')}</div>`;
   const folderHtml = (f) => {
-    const list = g.boards.filter((b) => b.folder_id === f.id);
+    const list = g.boards.filter((b) => b.folder_id === f.id).sort(byPos);
     // numa etapa, uma pasta cujas ferramentas são todas de outra etapa não aparece; uma pasta vazia aparece sempre
     if (ph !== 'all' && !list.length && p._boards.some((b) => b.folder_id === f.id)) return '';
     const closed = isFolded(fKey(f.id));
     return `<div class="pn-folder ${closed ? 'fshut' : ''}">
-      <div class="side-row pn-fh" ${edit ? `data-fdrop="${f.id}"` : ''}><button type="button" class="side-a sub pn-ft" data-ffold="${f.id}" aria-expanded="${!closed}" title="${closed ? 'Abrir' : 'Fechar'} a pasta">${ICON.chev}${FOLDER}<span>${esc(f.name)}</span><b class="pn-n">${list.length}</b></button>${edit ? `<button type="button" class="side-more" data-fmore="${f.id}" aria-label="Mais opções da pasta ${esc(f.name)}" title="Mudar o nome ou apagar a pasta">${ICON.dots}</button>` : ''}</div>
+      <div class="side-row pn-fh" ${edit ? `data-fdrop="${f.id}" data-tfdrag="${f.id}" draggable="true"` : ''}><button type="button" class="side-a sub pn-ft" data-ffold="${f.id}" aria-expanded="${!closed}" title="${closed ? 'Abrir' : 'Fechar'} a pasta">${ICON.chev}${FOLDER}<span>${esc(f.name)}</span><b class="pn-n">${list.length}</b></button>${edit ? `<button type="button" class="side-more" data-fmore="${f.id}" aria-label="Mais opções da pasta ${esc(f.name)}" title="Mudar o nome ou apagar a pasta">${ICON.dots}</button>` : ''}</div>
       ${(closed ? list.filter((b) => b.id === active) : list).map((b) => toolRow(b, true)).join('')}
       ${!closed && !list.length ? '<p class="pn-fempty">Arrasta ferramentas para aqui</p>' : ''}
     </div>`;
   };
-  return `<div class="pn-group" style="--g:${esc(g.color)}">${head}${pagesHtml(g.pages || [])}${fs.map(folderHtml).join('')}${loose.map((b) => toolRow(b)).join('')}</div>`;
+  // pastas e ferramentas soltas misturadas, pela ordem que a equipa lhes deu (arrastar)
+  const mixed = [...fs.map((f) => ({ f, position: f.position, created_at: f.created_at })), ...loose.map((b) => ({ b, position: b.position, created_at: b.created_at }))].sort(byPos);
+  return `<div class="pn-group" style="--g:${esc(g.color)}">${head}${pagesHtml(g.pages || [])}${mixed.map((x) => (x.f ? folderHtml(x.f) : toolRow(x.b))).join('')}</div>`;
+}
+// ordem: posição; em empate, pastas antes de ferramentas e depois a data
+function byPos(a, b) { return ((a.position ?? 0) - (b.position ?? 0)) || ((b.f ? 1 : 0) - (a.f ? 1 : 0)) || String(a.created_at).localeCompare(String(b.created_at)); }
+
+// tudo o que está num sítio (as soltas de um departamento, ou dentro de uma pasta), já ordenado — inclui o que a etapa esconde
+function slotItems(p, gid, folderId) {
+  const fids = new Set(folders(p).filter((f) => (f.group_id || '') === gid).map((f) => f.id));
+  const inGroup = (b) => (b.group_id || '') === gid;
+  if (folderId) return p._boards.filter((b) => b.folder_id === folderId && !b.parent_id).map((b) => ({ b, position: b.position, created_at: b.created_at })).sort(byPos);
+  return [
+    ...folders(p).filter((f) => (f.group_id || '') === gid).map((f) => ({ f, position: f.position, created_at: f.created_at })),
+    ...p._boards.filter((b) => inGroup(b) && !b.parent_id && (!b.folder_id || !fids.has(b.folder_id))).map((b) => ({ b, position: b.position, created_at: b.created_at })),
+  ].sort(byPos);
+}
+
+// pôr uma ferramenta ou pasta antes/depois de outra (ou no fim de um sítio) e gravar a nova ordem
+async function placeAt(p, drag, { gid, folderId, anchor, after }, redraw) {
+  const isF = drag.kind === 'f';
+  const obj = isF ? folders(p).find((x) => x.id === drag.id) : p._boards.find((x) => x.id === drag.id);
+  if (!obj) return;
+  if (isF && (folderId || (obj.group_id || '') !== gid)) { toast('As pastas só mudam de lugar dentro do seu departamento.'); return; }
+  if (anchor && anchor.id === obj.id) return;
+  const list = slotItems(p, gid, folderId).filter((x) => (x.f || x.b) !== obj);
+  let at = anchor ? list.findIndex((x) => (x.f || x.b).id === anchor.id) : -1;
+  at = at < 0 ? list.length : at + (after ? 1 : 0);
+  list.splice(at, 0, isF ? { f: obj } : { b: obj });
+  // guarda o antes, para voltar atrás se a gravação falhar
+  const before = new Map(list.map((x) => { const o = x.f || x.b; return [o, { position: o.position, folder_id: o.folder_id, group_id: o.group_id }]; }));
+  const prevFolder = isF ? null : (obj.folder_id || null);
+  const ups = [];
+  list.forEach((x, i) => {
+    const o = x.f || x.b; const patch = {};
+    if (o.position !== i) patch.position = i;
+    if (o === obj && !isF) {
+      if ((o.folder_id || null) !== (folderId || null)) patch.folder_id = folderId || null;
+      if ((o.group_id || '') !== gid) patch.group_id = gid || null;
+    }
+    if (!Object.keys(patch).length) return;
+    Object.assign(o, patch);
+    ups.push(sb.from(x.f ? 'tool_folders' : 'boards').update(patch).eq('id', o.id));
+  });
+  if (!ups.length) return;
+  redraw();
+  const res = await Promise.all(ups);
+  const err = res.find((r) => r.error)?.error;
+  if (err) { before.forEach((v, o) => Object.assign(o, v)); redraw(); toast('Não foi possível mudar a ordem: ' + err.message); return; }
+  if (!isF && prevFolder !== (folderId || null)) {
+    const f = folders(p).find((x) => x.id === folderId);
+    toast(f ? `«${obj.title}» está agora em ${f.name}.` : `«${obj.title}» saiu da pasta.`);
+  }
 }
 
 function askName(title, value, onOk, okLabel) {
@@ -116,19 +168,52 @@ export function bindToolNav(root, p, { redraw, newBoard }) {
       });
     });
   }));
-  // arrastar uma ferramenta para uma pasta ou para o nome de um departamento
-  let dragId = null;
-  root.querySelectorAll('[data-stool][draggable="true"]').forEach((row) => {
-    row.addEventListener('dragstart', (e) => { dragId = row.dataset.stool; e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', row.textContent.trim()); } catch { /* nada */ } row.classList.add('dragging'); root.classList.add('tool-dragging'); });
-    row.addEventListener('dragend', () => { dragId = null; row.classList.remove('dragging'); root.classList.remove('tool-dragging'); root.querySelectorAll('.drop-on').forEach((x) => x.classList.remove('drop-on')); });
-  });
-  root.querySelectorAll('[data-fdrop], [data-gdrop]').forEach((t) => {
-    t.addEventListener('dragover', (e) => { if (!dragId) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; t.classList.add('drop-on'); });
-    t.addEventListener('dragleave', (e) => { if (!t.contains(e.relatedTarget)) t.classList.remove('drop-on'); });
+  // arrastar ferramentas e pastas: por cima/por baixo de outra muda a ordem; para dentro de uma pasta ou para o nome
+  // de um departamento muda de sítio
+  let drag = null; // { kind: 'b' | 'f', id }
+  const clear = () => root.querySelectorAll('.drop-on, .tf-insb, .tf-insa').forEach((x) => x.classList.remove('drop-on', 'tf-insb', 'tf-insa'));
+  const start = (row, kind, id) => (e) => {
+    e.stopPropagation();
+    drag = { kind, id }; e.dataTransfer.effectAllowed = 'move';
+    try { e.dataTransfer.setData('text/plain', row.textContent.trim()); } catch { /* nada */ }
+    row.classList.add('dragging'); root.classList.add('tool-dragging');
+  };
+  const end = (row) => () => { drag = null; row.classList.remove('dragging'); root.classList.remove('tool-dragging'); clear(); };
+  root.querySelectorAll('[data-stool][draggable="true"]').forEach((row) => { row.addEventListener('dragstart', start(row, 'b', row.dataset.stool)); row.addEventListener('dragend', end(row)); });
+  root.querySelectorAll('[data-tfdrag][draggable="true"]').forEach((row) => { row.addEventListener('dragstart', start(row, 'f', row.dataset.tfdrag)); row.addEventListener('dragend', end(row)); });
+  // onde cai: devolve { gid, folderId, anchor, after, into } ou null
+  const where = (t, e) => {
+    const r = t.getBoundingClientRect(); const y = (e.clientY - r.top) / (r.height || 1);
+    if (t.dataset.gdrop !== undefined) return { gid: t.dataset.gdrop || '', folderId: null, anchor: null, mark: 'drop-on' };
+    if (t.dataset.fdrop) {
+      const f = folders(p).find((x) => x.id === t.dataset.fdrop); if (!f) return null;
+      const gid = f.group_id || '';
+      if (drag.kind === 'f') return { gid, folderId: null, anchor: f, after: y > 0.5, mark: y > 0.5 ? 'tf-insa' : 'tf-insb' };
+      if (y < 0.3) return { gid, folderId: null, anchor: f, after: false, mark: 'tf-insb' };
+      return { gid, folderId: f.id, anchor: null, mark: 'drop-on' };
+    }
+    const b = p._boards.find((x) => x.id === t.dataset.stool); if (!b) return null;
+    const gid = b.group_id || '';
+    const inF = t.classList.contains('in-f') && b.folder_id && folders(p).some((f) => f.id === b.folder_id);
+    const after = y > 0.5;
+    if (drag.kind === 'f') {
+      // pasta largada sobre uma ferramenta de dentro de outra pasta: fica antes/depois dessa pasta
+      if (inF) { const f = folders(p).find((x) => x.id === b.folder_id); return { gid, folderId: null, anchor: f, after, mark: after ? 'tf-insa' : 'tf-insb' }; }
+      return { gid, folderId: null, anchor: b, after, mark: after ? 'tf-insa' : 'tf-insb' };
+    }
+    return { gid, folderId: inF ? b.folder_id : null, anchor: b, after, mark: after ? 'tf-insa' : 'tf-insb' };
+  };
+  root.querySelectorAll('[data-stool], [data-fdrop], [data-gdrop]').forEach((t) => {
+    t.addEventListener('dragover', (e) => {
+      if (!drag) return; const w = where(t, e); if (!w) return;
+      e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'move';
+      clear(); t.classList.add(w.mark);
+    });
+    t.addEventListener('dragleave', (e) => { if (!t.contains(e.relatedTarget)) t.classList.remove('drop-on', 'tf-insb', 'tf-insa'); });
     t.addEventListener('drop', (e) => {
-      if (!dragId) return; e.preventDefault(); t.classList.remove('drop-on');
-      const b = p._boards.find((x) => x.id === dragId); dragId = null; if (!b) return;
-      if (t.dataset.fdrop) { const f = folders(p).find((x) => x.id === t.dataset.fdrop); if (f) moveTool(p, b, { folder_id: f.id, group_id: f.group_id || null }, redraw); } else moveTool(p, b, { folder_id: null, group_id: t.dataset.gdrop || null }, redraw);
+      if (!drag) return; const w = where(t, e); const d = drag; drag = null; clear();
+      if (!w) return; e.preventDefault(); e.stopPropagation();
+      placeAt(p, d, w, redraw);
     });
   });
 }

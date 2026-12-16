@@ -1393,3 +1393,9 @@ a.po-it { text-decoration: none; }
 .tf-h, .tf-note { margin: 4px 10px 6px; font-size: 12px; color: var(--muted); }
 .tf-h { font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
 .tf-note { margin-top: 6px; max-width: 220px; line-height: 1.4; }
+/* barra das ferramentas: linha a mostrar onde a ferramenta ou pasta vai ficar ao arrastar */
+.side-row.tf-insb, .side-row.tf-insa { position: relative; }
+.side-row.tf-insb::before, .side-row.tf-insa::after { content: ''; position: absolute; left: 10px; right: 6px; height: 2px; border-radius: 2px; background: var(--accent, #2B7FFF); pointer-events: none; z-index: 2; }
+.side-row.tf-insb::before { top: -1px; }
+.side-row.tf-insa::after { bottom: -1px; }
+.side-row.pn-fh[draggable="true"] { cursor: grab; }
