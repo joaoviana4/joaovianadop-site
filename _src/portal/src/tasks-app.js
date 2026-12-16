@@ -1,5 +1,5 @@
 import './style.css';
-import { DB_SCHEMA, sb, state, esc, $, loadProfile, toast, ICON, LOGO, dueInfo, daysUntil, fmtDate, initials, registerSW, STATUS, BASE, pushState, enablePush, disablePush, isIOS, avImg, taskPeople, isMyTask, whoChips, waitForNetwork, storedSession } from './lib.js';
+import { DB_SCHEMA, sb, state, esc, $, loadProfile, toast, ICON, LOGO, dueInfo, daysUntil, fmtDate, initials, registerSW, STATUS, BASE, pushState, enablePush, disablePush, pushBlockedHelp, isIOS, avImg, taskPeople, isMyTask, whoChips, waitForNetwork, storedSession } from './lib.js';
 import { renderAuth } from './auth.js';
 import { loadPeople, deptOf, editTask, addTaskModal } from './tasks.js';
 import { initCal, calView, calAdd, refreshCal } from './mcal.js';
@@ -74,21 +74,26 @@ function shell() {
     const lbl = m.el.querySelector('[data-pushlbl]'); const ps = await pushState();
     lbl.textContent = ps === 'on' ? 'Desligar avisos de novas tarefas' : 'Ligar avisos de novas tarefas';
     m.el.querySelector('[data-pushtog]').addEventListener('click', async () => {
-      try { if ((await pushState()) === 'on') { await disablePush(); toast('Avisos desligados neste telemóvel.'); } else { await enablePush(); toast('Avisos ligados. Vais ser avisado quando alguém adicionar uma tarefa nos teus projetos.'); } } catch (err) { toast(err.message); }
+      lbl.textContent = 'A ligar…';
+      try { if ((await pushState()) === 'on') { await disablePush(); toast('Avisos desligados neste telemóvel.'); } else { await enablePush(); toast('Avisos ligados. Vais ser avisado quando alguém adicionar uma tarefa nos teus projetos.'); } } catch (err) { m.close(); drawPush(err.html || esc(err.message || '')); window.scrollTo(0, 0); return; }
       m.close(); drawPush();
     });
   });
 }
 
 // cartão no topo para ligar os avisos (só aparece enquanto não estão ligados)
-async function drawPush() {
+async function drawPush(problem = '') {
   const el = app.querySelector('[data-push]'); if (!el) return;
   const ps = await pushState();
   let dismissed = false; try { dismissed = localStorage.getItem('bg-push-hide') === '1'; } catch {}
-  if (ps === 'on' || ps === 'unsupported' || dismissed) { el.innerHTML = ''; return; }
-  el.innerHTML = `<div class="m-push"><span class="m-push-ic">${ICON.bell || '🔔'}</span><div><b>Avisos de novas tarefas</b><p>${ps === 'install' ? 'No iPhone, primeiro adiciona esta app ao ecrã principal: <b>Partilhar → Adicionar ao ecrã principal</b>. Depois abre-a pelo ícone e liga os avisos aqui.' : ps === 'denied' ? 'Os avisos estão bloqueados. Liga-os nas definições do telemóvel para esta app.' : 'Recebe um aviso no telemóvel sempre que alguém adiciona uma tarefa num projeto teu.'}</p>
-    <div class="row">${ps === 'off' ? '<button type="button" class="btn primary sm" data-pon>Ligar avisos</button>' : ''}<button type="button" class="link-btn" data-phide>Agora não</button></div></div></div>`;
-  el.querySelector('[data-pon]')?.addEventListener('click', async () => { try { await enablePush(); toast('Avisos ligados.'); } catch (err) { toast(err.message); } drawPush(); });
+  if (ps === 'on' || ps === 'unsupported' || (dismissed && !problem)) { el.innerHTML = ''; return; }
+  const text = problem || (ps === 'install' ? 'No iPhone, primeiro adiciona esta app ao ecrã principal: <b>Partilhar → Adicionar ao ecrã principal</b>. Depois abre-a pelo ícone e liga os avisos aqui.' : ps === 'denied' ? pushBlockedHelp() : 'Recebe um aviso no telemóvel sempre que alguém adiciona uma tarefa num projeto teu.');
+  el.innerHTML = `<div class="m-push ${problem ? 'has-problem' : ''}"><span class="m-push-ic">${ICON.bell || '🔔'}</span><div><b>Avisos de novas tarefas</b><p>${text}</p>
+    <div class="row">${ps === 'off' || ps === 'denied' ? `<button type="button" class="btn primary sm" data-pon>${problem || ps === 'denied' ? 'Tentar outra vez' : 'Ligar avisos'}</button>` : ''}<button type="button" class="link-btn" data-phide>Agora não</button></div></div></div>`;
+  el.querySelector('[data-pon]')?.addEventListener('click', async (e) => {
+    const b = e.currentTarget; b.disabled = true; b.textContent = 'A ligar…';
+    try { await enablePush(); toast('Avisos ligados.'); drawPush(); } catch (err) { drawPush(err.html || esc(err.message || 'Não foi possível ligar os avisos.')); }
+  });
   el.querySelector('[data-phide]').addEventListener('click', () => { try { localStorage.setItem('bg-push-hide', '1'); } catch {} drawPush(); });
 }
 

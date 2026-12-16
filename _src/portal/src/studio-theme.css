@@ -1356,3 +1356,7 @@ a.po-it { text-decoration: none; }
 /* os filtros do calendário preferem uma linha; os botões passam para baixo quando não cabem */
 .cal-tg { flex: 1 1 420px; }
 .cal-acts { margin-left: auto; }
+/* avisos: quando ligar falha, a explicação fica no cartão (não só num aviso que desaparece) */
+.m-push.has-problem { border-color: color-mix(in srgb, #E3B341 55%, transparent); background: color-mix(in srgb, #E3B341 12%, var(--panel)); }
+.m-push p b { font-weight: 700; }
+.m-push .btn[disabled] { opacity: .7; }

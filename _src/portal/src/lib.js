@@ -642,17 +642,49 @@ export async function pushState() {
   const reg = await navigator.serviceWorker.getRegistration(BASE); const sub = reg && (await reg.pushManager.getSubscription());
   return sub ? 'on' : 'off';
 }
-export async function enablePush() {
-  if (!pushSupported()) throw new Error(isIOS() ? 'Primeiro adiciona a app ao ecrã principal e abre-a a partir do ícone.' : 'Este browser não suporta avisos.');
-  const perm = await Notification.requestPermission();
-  if (perm !== 'granted') throw new Error('Os avisos foram bloqueados. Podes ligá-los nas definições do telemóvel.');
+// Ligar avisos: uma tentativa de cada vez (tocar várias vezes no botão não cria inscrições repetidas) e nunca fica
+// pendurada sem dizer nada: cada passo tem um tempo máximo e uma explicação do que fazer.
+const isAndroid = () => /android/i.test(navigator.userAgent);
+export const pushBlockedHelp = () => (isIOS()
+  ? 'Os avisos estão bloqueados. Abre <b>Definições → Notificações → PØRTAL</b> e liga «Permitir notificações».'
+  : isStandalone()
+    ? 'Os avisos estão bloqueados. Abre as <b>Definições do telemóvel → Apps → PØRTAL → Notificações</b> e liga-as. Depois volta aqui.'
+    : 'Os avisos estão bloqueados para este site. No Chrome, toca no <b>ícone ao lado do endereço</b> (cadeado ou ajustes) → <b>Permissões → Notificações → Permitir</b>. Depois carrega outra vez em «Ligar avisos».');
+const HIDDEN = 'O pedido de autorização não apareceu (às vezes o Chrome esconde-o num pequeno sino ao lado do endereço). Toca no ícone ao lado do endereço → Permissões → Notificações → Permitir, e carrega outra vez em «Ligar avisos».';
+class PushHelp extends Error { constructor(html) { super(html.replace(/<[^>]+>/g, '')); this.html = html; } }
+const within = (p, ms, msg) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new PushHelp(msg)), ms))]);
+const activated = (reg) => (reg.active ? Promise.resolve(reg) : new Promise((res) => {
+  const w = reg.installing || reg.waiting; if (!w) { navigator.serviceWorker.ready.then(res); return; }
+  w.addEventListener('statechange', () => { if (w.state === 'activated') res(reg); });
+}));
+let pushBusy = null;
+export function enablePush() { return pushBusy || (pushBusy = enablePushNow().finally(() => { pushBusy = null; })); }
+async function enablePushNow() {
+  if (!pushSupported()) throw new PushHelp(isIOS() ? 'Primeiro adiciona a app ao ecrã principal (<b>Partilhar → Adicionar ao ecrã principal</b>) e abre-a pelo ícone.' : 'Este browser não recebe avisos. No Android, abre a app no <b>Chrome</b>.');
+  let perm = Notification.permission;
+  if (perm === 'denied') throw new PushHelp(pushBlockedHelp());
+  if (perm !== 'granted') {
+    perm = await within(Notification.requestPermission(), 25000, HIDDEN);
+    if (perm === 'denied') throw new PushHelp(pushBlockedHelp());
+    if (perm !== 'granted') throw new PushHelp(HIDDEN);
+  }
   const reg = (await navigator.serviceWorker.getRegistration(BASE)) || (await navigator.serviceWorker.register(BASE + 'sw.js', { scope: BASE }));
-  await navigator.serviceWorker.ready;
-  const sub = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(VAPID_PUBLIC) }));
-  const j = sub.toJSON();
+  await within(activated(reg), 15000, 'A app ainda não acabou de se preparar no telemóvel. Fecha a página, volta a abri-la e tenta outra vez.');
+  let sub;
+  try {
+    sub = (await reg.pushManager.getSubscription()) || (await within(reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(VAPID_PUBLIC) }), 25000, 'O serviço de avisos do telemóvel não respondeu. Verifica a internet e tenta outra vez.'));
+  } catch (e) {
+    if (e instanceof PushHelp) throw e;
+    throw new PushHelp(isAndroid() ? 'Este browser não conseguiu ligar os avisos. Abre a app no <b>Chrome</b> (não no Samsung Internet, no Brave nem dentro do WhatsApp ou do Instagram) e tenta outra vez.' : 'Não foi possível ligar os avisos neste browser (' + esc(e.message || e.name) + ').');
+  }
+  const j = sub.toJSON(); const ua = navigator.userAgent.slice(0, 200);
+  // este aparelho fica só com uma inscrição: tira a mesma e as antigas deste browser
   await sb.from('push_subscriptions').delete().eq('endpoint', j.endpoint);
-  const { error } = await sb.from('push_subscriptions').insert({ endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, user_agent: navigator.userAgent.slice(0, 200) });
+  if (state.user) await sb.from('push_subscriptions').delete().eq('user_id', state.user.id).eq('user_agent', ua);
+  const { error } = await sb.from('push_subscriptions').insert({ endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, user_agent: ua });
   if (error) throw error;
+  // confirmação no próprio telemóvel: se isto aparece, os avisos chegam
+  try { await reg.showNotification('Avisos ligados', { body: 'Vais receber aqui um aviso quando alguém juntar uma tarefa nos teus projetos.', icon: BASE + 'icons/icon-192.png', badge: BASE + 'icons/icon-192.png', tag: 'portal-push-on' }); } catch { /* sem confirmação, não faz mal */ }
 }
 export async function disablePush() {
   const reg = await navigator.serviceWorker.getRegistration(BASE); const sub = reg && (await reg.pushManager.getSubscription());
