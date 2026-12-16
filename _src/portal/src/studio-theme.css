@@ -1455,10 +1455,20 @@ a.po-it { text-decoration: none; }
 .cal-ep-chk input { margin-top: 2px; }
 .mcp-ep { display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; cursor: pointer; }
 .mcp-ep input { width: 18px; height: 18px; margin: 1px 0 0; flex: none; }
-/* Brainstorm: só as secções no topo, numa linha (clicar leva até elas) */
-.es-mapsec { flex: 0 1 auto; flex-wrap: nowrap; overflow-x: auto; gap: 6px; align-items: center; scrollbar-width: none; }
-.es-schip { display: inline-flex; align-items: center; gap: 7px; flex: none; padding: 5px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
-.es-schip:hover { background: var(--hover); }
-.es-schip b { font-size: 11px; font-weight: 700; color: var(--muted); background: var(--hover); border-radius: 999px; padding: 1px 7px; }
 /* Brainstorm: as secções não encolhem para caber no ecrã (cortavam as colunas a meio); a faixa rola na horizontal */
 .es-cols > .es-secb, .es-cols > .es-sec, .es-cols > .es-col, .es-cols > .es-newcol { flex-shrink: 0; }
+/* Brainstorm: topo compacto — as secções com as suas cenas numa linha (clicar no nome da secção põe-na à esquerda) */
+.es-mapc { flex: 1 1 auto; flex-wrap: nowrap; overflow-x: auto; align-items: stretch; gap: 8px; scrollbar-width: thin; padding-bottom: 2px; }
+.es-mapc .es-sgrp, .es-mapc .es-sb { flex: none; flex-wrap: nowrap; min-height: 0; padding: 4px 6px; gap: 4px; border-radius: 4px 10px 10px 4px; }
+.es-mapc .es-sgrp.on { background: color-mix(in srgb, var(--blue) 18%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--blue) 45%, transparent); }
+.es-mapc .es-sgl { writing-mode: horizontal-tb; transform: none; max-height: none; max-width: 130px; border: 0; background: none; color: var(--text); font: inherit; font-size: 11px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; padding: 0 6px 0 2px; cursor: pointer; }
+.es-mapc .es-sgl:hover { color: var(--blue); }
+.es-mapc .es-sbl { writing-mode: horizontal-tb; transform: none; }
+.es-mapc .es-sq { width: auto; max-width: 128px; height: 30px; padding: 0 8px 0 7px; border-radius: 8px; border-top-width: 1px; border-left: 3px solid var(--sc); flex-direction: row; align-items: center; justify-content: flex-start; gap: 6px; }
+.es-mapc .es-sq b { font-size: 13px; }
+.es-mapc .es-sq span { font-size: 11.5px; min-width: 0; }
+.es-mapc .es-sbe { font-size: 11px; }
+/* a secção de trabalho fica à esquerda, com um espaço antes das outras */
+.es-cols > .es-secb.focus { margin-right: 26px; }
+.es-cols > .es-secb.focus.folded { margin-right: 0; }
+.es-addbtn { padding-left: 9px; padding-right: 9px; }
