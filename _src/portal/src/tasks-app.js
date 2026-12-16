@@ -2,6 +2,7 @@ import './style.css';
 import { DB_SCHEMA, sb, state, esc, $, loadProfile, toast, ICON, LOGO, dueInfo, daysUntil, fmtDate, initials, registerSW, STATUS, BASE, pushState, enablePush, disablePush, isIOS, avImg, taskPeople, isMyTask, whoChips, waitForNetwork, storedSession } from './lib.js';
 import { renderAuth } from './auth.js';
 import { loadPeople, deptOf, editTask, addTaskModal } from './tasks.js';
+import { initCal, calView, calAdd, refreshCal } from './mcal.js';
 
 // PØRTAL Tasks: a app do telemóvel. Cada conta vê as tarefas de todos os projetos a que tem acesso:
 // as suas (Para mim), todas (Todas) e a análise projeto a projeto (Projetos).
@@ -11,7 +12,7 @@ registerSW();
 const NEXT = { todo: 'doing', doing: 'done', done: 'todo' };
 const SICON = { todo: ICON.circle, doing: ICON.half, done: ICON.done };
 let savedView = 'mine'; try { savedView = localStorage.getItem('portal-tasks-view') || 'mine'; } catch {}
-const st = { tasks: [], projects: new Map(), people: [], showDone: false, ch: null, view: ['mine', 'all', 'projects'].includes(savedView) ? savedView : 'mine' };
+const st = { tasks: [], projects: new Map(), people: [], showDone: false, ch: null, view: ['mine', 'all', 'projects', 'cal'].includes(savedView) ? savedView : 'mine' };
 
 sb.auth.onAuthStateChange((ev) => {
   if (ev === 'PASSWORD_RECOVERY') renderAuth(app, { mobile: true, sub: 'tasks', onDone: boot }).show('newpw');
@@ -54,15 +55,15 @@ function shell() {
       </div>
       <div class="m-sum" data-sum>&nbsp;</div>
     </header>
-    <nav class="m-tabs" role="tablist" aria-label="Vistas"><button type="button" role="tab" data-view="mine">Para mim</button><button type="button" role="tab" data-view="all">Todas</button><button type="button" role="tab" data-view="projects">Projetos</button></nav>
+    <nav class="m-tabs" role="tablist" aria-label="Vistas"><button type="button" role="tab" data-view="mine">Para mim</button><button type="button" role="tab" data-view="all">Todas</button><button type="button" role="tab" data-view="projects">Projetos</button><button type="button" role="tab" data-view="cal">Calendário</button></nav>
     <div data-push></div>
     <main class="m-body" data-body><p class="muted">A carregar…</p></main>
     <button type="button" class="m-fab" data-add aria-label="Adicionar tarefa">${ICON.plus}</button>
   </div>`;
   app.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
-  app.querySelector('[data-add]').addEventListener('click', addTask);
+  app.querySelector('[data-add]').addEventListener('click', (e) => (st.view === 'cal' && !openProj() ? calAdd(e.currentTarget) : addTask()));
   drawPush();
-  app.querySelector('[data-refresh]').addEventListener('click', () => { load(); toast('Atualizado.'); });
+  app.querySelector('[data-refresh]').addEventListener('click', () => { if (st.view === 'cal') refreshCal(); load(); toast('Atualizado.'); });
   app.querySelector('[data-me]').addEventListener('click', async () => {
     const { modal } = await import('./lib.js');
     const m = modal(`<div class="acct-card"><span class="avatar lg" style="--c:${esc(p.color)}${avImg(p)}">${esc(initials(p.display_name))}</span><div><strong>${esc(p.display_name)}</strong><div class="muted small">${esc(p.username ? '@' + p.username : p.email)}</div></div></div>
@@ -156,7 +157,9 @@ function draw() {
   $('[data-sum]').innerHTML = `<strong>${myOpen.length}</strong> para ti${late ? ` · <span class="late-txt">${late} ${late === 1 ? 'atrasada' : 'atrasadas'}</span>` : ''} · ${allOpen} ${allOpen === 1 ? 'aberta' : 'abertas'} em ${st.projects.size} ${st.projects.size === 1 ? 'projeto' : 'projetos'}${nq ? ` · ${nq} para decidir` : ''}`;
   app.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-selected', String(!pid && b.dataset.view === st.view)));
   const body = $('[data-body]');
+  app.querySelector('[data-add]')?.setAttribute('aria-label', 'Adicionar tarefa');
   if (pid && st.projects.has(pid)) body.innerHTML = projectHtml(st.projects.get(pid));
+  else if (st.view === 'cal') { calView(body); app.querySelector('[data-add]')?.setAttribute('aria-label', 'Juntar evento ou tarefa'); return; }
   else if (st.view === 'all') body.innerHTML = allHtml();
   else if (st.view === 'projects') body.innerHTML = projectsHtml();
   else body.innerHTML = mineHtml();
@@ -244,11 +247,11 @@ function setView(v) {
   draw(); window.scrollTo(0, 0);
 }
 
-async function addTask() {
-  const pid = openProj();
+async function addTask({ due = null, projectId = null } = {}) {
+  const pid = projectId || openProj();
   const projects = [...st.projects.values()].filter((p) => p.kind !== 'album').sort((a, b) => (pid ? (b.id === pid) - (a.id === pid) : 0) || (b.updated_at || '').localeCompare(a.updated_at || '')).map((p) => ({ ...p, name: pname(p) }));
   if (!projects.length) return toast('Ainda não tens nenhum projeto.');
-  await addTaskModal({ projects });
+  await addTaskModal({ projects, due });
 }
 window.addEventListener('portal-task-added', (e) => { if (e.detail && !st.tasks.some((t) => t.id === e.detail.id)) st.tasks.push(e.detail); draw(); });
 
@@ -265,3 +268,6 @@ app.addEventListener('click', async (e) => {
     editTask(t, st, () => draw());
   }
 });
+
+// separador Calendário (mcal.js)
+initCal({ st, card, pname, redraw: () => { if (st.loaded) draw(); }, addTask });

@@ -287,9 +287,9 @@ export function editTask(t, st, after) {
 export { todayISO };
 
 // "Adicionar tarefa" (botão no canto de cada página): o mesmo painel, vazio; Enter ou o botão criam a tarefa, ligada à página
-export async function addTaskModal({ projectId, departments = [], entity = null, where = '', projects = null }) {
+export async function addTaskModal({ projectId, departments = [], entity = null, where = '', projects = null, due = null }) {
   const people = await loadPeople();
-  const v = { title: '', status: 'todo', due: null, department: null, assignee_ids: [], for_all: false, project_id: projectId || projects?.[0]?.id || null };
+  const v = { title: '', status: 'todo', due: due || null, department: null, assignee_ids: [], for_all: false, project_id: projectId || projects?.[0]?.id || null };
   const deptsNow = () => (projects ? projects.find((x) => x.id === v.project_id)?.departments || [] : departments);
   const sp = sidePanel({ label: 'Nova tarefa' });
   sp.body.innerHTML = `<div class="mtp tkp tkp-new">
@@ -318,7 +318,7 @@ export async function addTaskModal({ projectId, departments = [], entity = null,
     if (!v.title) return title.focus();
     if (!v.project_id) return toast('Escolhe o projeto.');
     go.disabled = true;
-    const row = { project_id: v.project_id, title: v.title, for_all: v.for_all, assignee_ids: v.for_all ? [] : v.assignee_ids, department: v.department || null, due: v.due || null, ...(entity ? { entity_type: entity.type, entity_id: entity.id || null } : {}) };
+    const row = { project_id: v.project_id, title: v.title, status: v.status || 'todo', for_all: v.for_all, assignee_ids: v.for_all ? [] : v.assignee_ids, department: v.department || null, due: v.due || null, ...(entity ? { entity_type: entity.type, entity_id: entity.id || null } : {}) };
     const { data, error } = await sb.from('tasks').insert(row).select().single();
     if (error) { go.disabled = false; return toast(error.message); }
     sp.close(); toast('Tarefa adicionada.');
