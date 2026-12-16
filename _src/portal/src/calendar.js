@@ -84,7 +84,8 @@ export async function calendarTool(box, p, tool) {
       <div class="cal-head">
         <div class="cal-nav"><button type="button" class="icon-btn" data-mv="-1" aria-label="Mês anterior">${ICON.back}</button><h2>${MONTHS[m - 1]} <span>${y}</span></h2><button type="button" class="icon-btn cal-fwd" data-mv="1" aria-label="Mês seguinte">${ICON.back}</button><button type="button" class="btn ghost sm" data-today>Hoje</button></div>
         <div class="cal-tg" role="group" aria-label="Mostrar">${toggles.map(([k, l]) => `<label class="cal-t k-${k}"><input type="checkbox" data-show="${k}" ${st.show[k] ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
-        ${canEdit ? `<button type="button" class="btn primary" data-new>${ICON.plus} Novo evento</button>` : ''}
+        <div class="row cal-acts"><button type="button" class="btn ghost" data-gcal title="Ver estas datas no Google Calendar, no iPhone ou no Outlook">${ICON.calendar} No teu calendário</button>
+        ${canEdit ? `<button type="button" class="btn primary" data-new>${ICON.plus} Novo evento</button>` : ''}</div>
       </div>
       <div class="cal-grid"><div class="cal-wd">${WD.map((d) => `<span>${d}</span>`).join('')}</div>${Array.from({ length: weeks }, (_, w) => weekHtml(w)).join('')}</div>
       ${canEdit ? '<p class="muted small cal-hint">Clica num dia para juntar um evento ou uma nota; arrasta por vários dias para um intervalo.</p>' : ''}
@@ -137,6 +138,7 @@ export async function calendarTool(box, p, tool) {
   window.addEventListener('pointermove', onMove); window.addEventListener('pointerup', onUp);
   function onMove(e) { if (!drag) return; const d = dayAt(e.clientX, e.clientY); if (d && d !== drag.b) { drag.b = d; mark(); } }
   function onUp() { if (!drag) return; const a = drag.a < drag.b ? drag.a : drag.b, b = drag.a < drag.b ? drag.b : drag.a; drag = null; mark(); eventModal(null, { start: a, end: b }); }
+  box.addEventListener('click', (e) => { if (e.target.closest('[data-gcal]')) import('./gcal.js').then((g) => g.calendarLinkPanel(p)); });
   box.addEventListener('click', (e) => {
     const mv = e.target.closest('[data-mv]'); if (mv) { const [y, m] = st.month.split('-').map(Number); const d = new Date(y, m - 1 + Number(mv.dataset.mv), 1); st.month = iso(d).slice(0, 7); try { localStorage.setItem(`portal-calm-${tool.id}`, st.month); } catch { /* nada */ } return draw(); }
     if (e.target.closest('[data-today]')) { st.month = today.slice(0, 7); return draw(); }

@@ -1322,3 +1322,37 @@ a.po-it { text-decoration: none; }
 .mc-title { white-space: nowrap; font-size: 19px; padding: 4px 2px; }
 .mc-nav .icon-btn { width: 36px; height: 36px; }
 @media (max-width: 380px) { .mc-title { font-size: 17px; } .mc-mode button { padding: 7px 9px; } }
+
+/* ---------- o calendário do projeto no Google Calendar / iPhone (gcal.js) ---------- */
+.cal-acts { gap: 8px; flex-wrap: wrap; }
+.gcp-h { margin: 0; font-size: 22px; line-height: 1.25; font-weight: 750; letter-spacing: -.01em; }
+.gcp-lead { margin: 0; color: var(--muted); line-height: 1.5; font-size: 14.5px; }
+.gcp-b { gap: 16px; }
+.gcp-big { min-height: 50px; font-size: 15.5px; gap: 8px; }
+.gcp-opts { display: flex; flex-direction: column; gap: 8px; }
+.gcp-opt { display: flex; align-items: center; gap: 14px; width: 100%; box-sizing: border-box; text-align: left; border: 1px solid var(--line); background: var(--panel2, var(--panel)); color: var(--text); font: inherit; padding: 13px 14px; border-radius: 14px; cursor: pointer; text-decoration: none; }
+.gcp-opt:hover { border-color: color-mix(in srgb, var(--text) 30%, var(--line)); }
+.gcp-ic { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; background: var(--hover); color: var(--text); font-weight: 800; font-size: 17px; }
+.gcp-ic svg { width: 20px; height: 20px; }
+.gcp-ic.g { background: #fff; color: #4285F4; box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); }
+.gcp-tx { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.gcp-tx b { font-size: 15px; }
+.gcp-tx small { color: var(--muted); font-size: 12.5px; line-height: 1.4; }
+.gcp-f { display: flex; flex-direction: column; gap: 8px; font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.gcp-seg { display: flex; padding: 3px; border-radius: 12px; background: var(--panel2, var(--hover)); border: 1px solid var(--line); text-transform: none; letter-spacing: 0; }
+.gcp-seg button { flex: 1; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13.5px; font-weight: 650; padding: 9px 6px; border-radius: 9px; cursor: pointer; }
+.gcp-seg button[aria-checked="true"] { background: var(--panel); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.14); }
+.gcp-more { border-top: 1px solid var(--line); padding-top: 12px; color: var(--muted); font-size: 13.5px; }
+.gcp-more summary { cursor: pointer; font-weight: 650; color: var(--text); }
+.gcp-more p { line-height: 1.5; }
+@media (max-width: 600px) { .gc-sp .mtp-h { padding: 18px 18px 0; } .gc-sp .mtp-body { padding: 16px 18px calc(24px + env(safe-area-inset-bottom)); } }
+/* no telemóvel, no fim do calendário */
+.mc-gcal { display: flex; align-items: center; gap: 12px; width: 100%; box-sizing: border-box; text-align: left; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: inherit; padding: 12px 14px; border-radius: 14px; cursor: pointer; margin-top: 6px; }
+.mc-gcal > svg:first-child { flex: none; width: 20px; height: 20px; color: var(--blue); }
+.mc-gcal span { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.mc-gcal b { font-size: 14.5px; } .mc-gcal small { color: var(--muted); font-size: 12.5px; }
+.mc-gcal > svg:last-child { flex: none; width: 16px; height: 16px; color: var(--muted); }
+.mc-pick-h { margin: 4px 12px 6px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+/* os filtros do calendário preferem uma linha; os botões passam para baixo quando não cabem */
+.cal-tg { flex: 1 1 420px; }
+.cal-acts { margin-left: auto; }

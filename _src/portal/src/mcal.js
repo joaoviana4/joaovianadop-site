@@ -133,6 +133,7 @@ export function calView(body) {
     ${cs.month !== todayISO().slice(0, 7) || cs.day !== todayISO() ? '<button type="button" class="mc-hoje" data-mtoday>Hoje</button>' : ''}
     ${chipsHtml()}
     ${cs.mode === 'agenda' ? agendaHtml() : monthHtml()}
+    <button type="button" class="mc-gcal" data-mgcal>${ICON.calendar}<span><b>Ver no Google Calendar ou no iPhone</b><small>Um calendário com estas datas, que muda sozinho</small></span>${ICON.chev}</button>
     ${!cs.cals.length ? `<p class="mc-empty">Ainda não há calendários nos teus projetos. Cria um no Studio (Nova ferramenta → Calendário) e aparece aqui.</p>` : ''}
   </div>`;
   bind(body);
@@ -155,6 +156,16 @@ function bind(body) {
   }));
   q('[data-mev]').forEach((b) => b.addEventListener('click', () => { const cal = cs.cals.find((c) => c.id === b.dataset.mcal); const ev = cal?.data.events.find((e) => e.id === b.dataset.mev); if (ev) openEvent({ cal, ev }); }));
   q('[data-madd]').forEach((b) => b.addEventListener('click', () => (b.dataset.madd === 'event' ? openEvent({ day: cs.day }) : env.addTask({ due: cs.day, projectId: cs.proj !== 'all' ? cs.proj : null }))));
+  body.querySelector('[data-mgcal]')?.addEventListener('click', (e) => {
+    const open = (p) => import('./gcal.js').then((g) => g.calendarLinkPanel(p, { name: env.pname(p) }));
+    if (cs.proj !== 'all') return open(env.st.projects.get(cs.proj));
+    const ids = [...new Set([...cs.cals.map((c) => c.project_id), ...cs.shoots.map((s) => s.project_id)])];
+    const projs = (ids.length ? ids.map((id) => env.st.projects.get(id)) : [...env.st.projects.values()].filter((p) => p.kind !== 'album')).filter(Boolean);
+    if (projs.length === 1) return open(projs[0]);
+    if (!projs.length) return toast('Ainda não tens nenhum projeto.');
+    const po = popover(e.currentTarget, `<div class="mc-pick" role="menu"><p class="mc-pick-h">De que projeto?</p>${projs.map((p) => `<button type="button" role="menuitem" data-gp="${p.id}">${ICON.board}<span><b>${esc(env.pname(p))}</b></span></button>`).join('')}</div>`, { cls: 'mc-po' });
+    po.el.querySelectorAll('[data-gp]').forEach((b) => b.addEventListener('click', () => { po.close(); open(env.st.projects.get(b.dataset.gp)); }));
+  });
   // deslizar na grelha muda de mês
   const g = body.querySelector('[data-mgrid]');
   if (g) {
