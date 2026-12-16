@@ -67,12 +67,20 @@ function shell() {
   app.querySelector('[data-me]').addEventListener('click', async () => {
     const { modal } = await import('./lib.js');
     const m = modal(`<div class="acct-card"><span class="avatar lg" style="--c:${esc(p.color)}${avImg(p)}">${esc(initials(p.display_name))}</span><div><strong>${esc(p.display_name)}</strong><div class="muted small">${esc(p.username ? '@' + p.username : p.email)}</div></div></div>
-      <div class="menu-list"><button type="button" data-photo>${ICON.image} Foto de perfil</button><button type="button" data-pushtog>${ICON.bell || '🔔'} <span data-pushlbl>Avisos de novas tarefas…</span></button><a href="${BASE}">${ICON.board} Abrir o Studio</a><button type="button" data-out>${ICON.logout} Sair</button></div>
+      <div class="menu-list"><button type="button" data-photo>${ICON.image} Foto de perfil</button><button type="button" data-pushtog>${ICON.bell || '🔔'} <span data-pushlbl>Avisos de novas tarefas…</span></button><button type="button" data-pushtest hidden>${ICON.bell || '🔔'} Enviar um aviso de teste</button><a href="${BASE}">${ICON.board} Abrir o Studio</a><button type="button" data-out>${ICON.logout} Sair</button></div>
       <div class="row end"><button class="btn ghost" data-close>Fechar</button></div>`);
     m.el.querySelector('[data-photo]').addEventListener('click', async () => { m.close(); (await import('./avatar.js')).avatarModal(() => { shell(); load(); }); });
     m.el.querySelector('[data-out]').addEventListener('click', async () => { m.close(); await disablePush().catch(() => {}); await sb.auth.signOut(); });
     const lbl = m.el.querySelector('[data-pushlbl]'); const ps = await pushState();
     lbl.textContent = ps === 'on' ? 'Desligar avisos de novas tarefas' : 'Ligar avisos de novas tarefas';
+    // aviso de teste: os avisos normais não vão para quem cria a tarefa, por isso isto é a forma de testar o próprio telemóvel
+    const tb = m.el.querySelector('[data-pushtest]'); tb.hidden = ps !== 'on';
+    tb.addEventListener('click', async () => {
+      tb.disabled = true; const { data, error } = await sb.rpc('send_test_push');
+      m.close();
+      if (error) return toast('Não foi possível pedir o aviso: ' + error.message);
+      toast(data ? 'Pedido enviado: o aviso deve chegar a este telemóvel dentro de segundos.' : 'Este telemóvel ainda não tem os avisos ligados.');
+    });
     m.el.querySelector('[data-pushtog]').addEventListener('click', async () => {
       lbl.textContent = 'A ligar…';
       try { if ((await pushState()) === 'on') { await disablePush(); toast('Avisos desligados neste telemóvel.'); } else { await enablePush(); toast('Avisos ligados. Vais ser avisado quando alguém adicionar uma tarefa nos teus projetos.'); } } catch (err) { m.close(); drawPush(err.html || esc(err.message || '')); window.scrollTo(0, 0); return; }
