@@ -1226,3 +1226,11 @@ a.po-it { text-decoration: none; }
 .here-chip .av-stack .avatar:first-child { margin-left: 0; }
 .here-chip[hidden] { display: none; }
 @media (max-width: 560px) { .here-chip { right: 10px; bottom: 10px; } }
+
+/* sem rede ao abrir: espera pela ligação em vez de pedir a password outra vez */
+.net-wait { display: grid; place-items: center; min-height: 100vh; padding: 24px; }
+.net-box { max-width: 380px; text-align: center; display: grid; gap: 12px; justify-items: center; }
+.net-box h1 { font-size: 20px; margin: 0; }
+.net-box p { margin: 0; color: var(--muted); line-height: 1.5; }
+.net-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--accent, #1f9a8a); animation: net-pulse 1.4s ease-in-out infinite; }
+@keyframes net-pulse { 0%, 100% { opacity: .25; transform: scale(.8); } 50% { opacity: 1; transform: scale(1.15); } }

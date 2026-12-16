@@ -395,12 +395,19 @@ export function popover(anchor, html, { onClose, cls = '', width, align = 'start
 // ctx = onde estou: numa comunidade (comm) e/ou num projeto (project). As permissões do ecrã dependem disto.
 export const state = { user: null, profile: null, comms: [], ctx: { comm: null, project: null } };
 
+// A sessão fica guardada no browser. Se ao abrir o Studio a rede ainda não está pronta (computador a acordar,
+// telemóvel em poupança de bateria, Wi-Fi a ligar), a renovação da sessão ou a leitura do perfil falham — mas a
+// sessão continua válida. Nesse caso não se mostra o ecrã de entrada: espera-se pela rede (state.offline).
+export const storedSession = () => { try { const j = JSON.parse(localStorage.getItem(FLAVOR.storageKey) || 'null'); return !!(j?.refresh_token || j?.currentSession?.refresh_token); } catch { return false; } };
+const netFail = (e) => !!e && !/^PGRST|^\d{5}$/.test(e.code || '') && !(e.status >= 400 && e.status < 500);
 export async function loadProfile() {
-  const { data: { session } } = await sb.auth.getSession();
+  state.offline = false;
+  const { data: { session }, error: authErr } = await sb.auth.getSession().catch((e) => ({ data: { session: null }, error: e }));
   state.user = session?.user || null;
-  if (!state.user) { state.profile = null; return null; }
-  const [{ data }, , cc] = await Promise.all([sb.from('profiles').select('*').eq('id', state.user.id).single(), loadComms(), sb.rpc('can_create_projects').then((r) => r, () => ({ data: false }))]);
-  state.profile = data;
+  if (!state.user) { state.profile = null; state.offline = storedSession() && (!authErr || netFail(authErr)); return null; }
+  const [{ data, error }, , cc] = await Promise.all([sb.from('profiles').select('*').eq('id', state.user.id).single(), loadComms().catch(() => null), sb.rpc('can_create_projects').then((r) => r, () => ({ data: false }))]);
+  if (!data && netFail(error)) { state.profile = null; state.offline = true; return null; }
+  state.profile = data; netTries = 0;
   // quem pode criar projetos: o administrador e quem ele juntou à lista (tabela project_creators)
   state.canCreate = data?.role === 'admin' || cc?.data === true;
     return data;
@@ -660,3 +667,24 @@ let foldSet = null;
 const folds = () => { if (!foldSet) { try { foldSet = new Set(JSON.parse(localStorage.getItem(FOLD_KEY) || '[]')); } catch { foldSet = new Set(); } } return foldSet; };
 export const isFolded = (id) => folds().has(id);
 export function setFolded(id, on) { const s = folds(); if (on) s.add(id); else s.delete(id); try { localStorage.setItem(FOLD_KEY, JSON.stringify([...s].slice(-3000))); } catch { /* sem armazenamento */ } }
+
+// Sem rede ao abrir (a sessão continua guardada): em vez do ecrã de entrada, espera pela ligação e volta a tentar sozinho.
+let netTries = 0;
+export function waitForNetwork(root, retry, { mobile = false, passive = false } = {}) {
+  let t = 0, done = false;
+  root.innerHTML = `<main class="auth net-wait ${mobile ? 'auth-mobile' : ''}"><div class="net-box" role="status">
+    <span class="net-dot" aria-hidden="true"></span>
+    <h1>A ligar ao Studio…</h1>
+    <p>Sem ligação à internet por agora. A tua sessão continua iniciada: assim que a rede voltar, isto abre sozinho.</p>
+    <button type="button" class="btn" data-net-now>Tentar agora</button></div></main>`;
+  root.querySelector('[data-net-now]').addEventListener('click', () => location.reload());
+  if (passive) return () => {}; // só o aviso, enquanto a abertura ainda está a tentar
+  const stop = () => { done = true; clearTimeout(t); window.removeEventListener('online', soon); document.removeEventListener('visibilitychange', onVis); };
+  const again = () => { if (done) return; stop(); retry(); };
+  const soon = () => { clearTimeout(t); t = setTimeout(again, 800); };
+  const onVis = () => { if (document.visibilityState === 'visible') soon(); };
+  window.addEventListener('online', soon); document.addEventListener('visibilitychange', onVis);
+  t = setTimeout(again, Math.min(30000, 3000 * 2 ** netTries++)); // 3 s, 6 s, 12 s… até 30 s
+  // "Tentar agora" (acima) recarrega a página: começa do zero, sem esperar pelo intervalo da biblioteca de sessões
+  return stop;
+}

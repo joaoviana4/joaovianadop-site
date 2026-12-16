@@ -1,5 +1,5 @@
 import './style.css';
-import { settleSaves, navStart, daysUntil, runLeave, avImg, taskPeople, isMyTask, whoChips } from './lib.js';
+import { settleSaves, navStart, daysUntil, runLeave, avImg, taskPeople, isMyTask, whoChips, waitForNetwork, storedSession } from './lib.js';
 import { loadHidden, hideProject, unhideProject } from './lib.js';
 import { loadComms, commById, setCtx, CID, isPlatformAdmin, PERMS } from './lib.js';
 import { activityButton, bindActivity, activityPage } from './activity.js';
@@ -72,12 +72,17 @@ function warmRoute() {
 
 async function boot() {
   if (recovering) return;
+  // o browser já sabe que está sem rede (computador a acordar, modo avião): nem tenta, espera pela ligação
+  if (!navigator.onLine && storedSession()) { document.body.className = 'is-auth'; waitForNetwork(app, boot); return; }
   queueMicrotask(warmRoute); // (depois de o módulo acabar de carregar)
-  await loadProfile(); // já traz as comunidades ao mesmo tempo
+  // a abertura está a demorar (rede lenta a acordar) e há sessão guardada: mostra logo que está a ligar, em vez de uma página vazia
+  const slow = setTimeout(() => { if (storedSession() && !app.querySelector('.topbar, .m-app')) { document.body.className = 'is-auth'; waitForNetwork(app, () => {}, { passive: true }); } }, 2500);
+  await loadProfile().finally(() => clearTimeout(slow)); // já traz as comunidades ao mesmo tempo
   if (IS_STUDIO) import('./appearance.js').then((a) => a.syncLookFromProfile());
   if (!state.user || !state.profile) {
     teardown();
     document.body.className = 'is-auth';
+    if (state.offline) { waitForNetwork(app, boot); return; }
     renderAuth(app, { onDone: boot }).show('login');
     return;
   }

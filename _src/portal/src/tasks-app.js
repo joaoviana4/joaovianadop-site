@@ -1,5 +1,5 @@
 import './style.css';
-import { DB_SCHEMA, sb, state, esc, $, loadProfile, toast, ICON, LOGO, dueInfo, daysUntil, fmtDate, initials, registerSW, STATUS, BASE, pushState, enablePush, disablePush, isIOS, avImg, taskPeople, isMyTask, whoChips } from './lib.js';
+import { DB_SCHEMA, sb, state, esc, $, loadProfile, toast, ICON, LOGO, dueInfo, daysUntil, fmtDate, initials, registerSW, STATUS, BASE, pushState, enablePush, disablePush, isIOS, avImg, taskPeople, isMyTask, whoChips, waitForNetwork, storedSession } from './lib.js';
 import { renderAuth } from './auth.js';
 import { loadPeople, deptOf, editTask, addTaskModal } from './tasks.js';
 
@@ -19,9 +19,14 @@ sb.auth.onAuthStateChange((ev) => {
 });
 
 async function boot() {
-  await loadProfile();
+  // o browser já sabe que está sem rede (computador a acordar, modo avião): nem tenta, espera pela ligação
+  if (!navigator.onLine && storedSession()) { document.body.className = 'mobile is-auth'; waitForNetwork(app, boot, { mobile: true }); return; }
+  // a abertura está a demorar (rede lenta a acordar) e há sessão guardada: mostra logo que está a ligar, em vez de uma página vazia
+  const slow = setTimeout(() => { if (storedSession() && !app.querySelector('.topbar, .m-app')) { document.body.className = 'mobile is-auth'; waitForNetwork(app, () => {}, { passive: true, mobile: true }); } }, 2500);
+  await loadProfile().finally(() => clearTimeout(slow));
   if (!state.user || !state.profile) {
     document.body.className = 'mobile is-auth';
+    if (state.offline) { waitForNetwork(app, boot, { mobile: true }); return; }
     renderAuth(app, { mobile: true, sub: 'tasks', onDone: boot }).show('login');
     return;
   }
