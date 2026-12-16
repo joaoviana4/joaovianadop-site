@@ -1428,3 +1428,5 @@ a.po-it { text-decoration: none; }
 .avw-r { gap: 6px; font-size: 14px; cursor: pointer; }
 .cal-head .avw-ppl { flex: 1; }
 .cal-bar.k-avail:not([data-ev]), .cal-chip.k-avail:not([data-ev]) { cursor: default; opacity: .85; }
+/* a barra do projeto rola sozinha: ao chegar ao fim não arrasta a página atrás (nem para baixo, nem para cima) */
+@media (min-width: 861px) { .proj-nav { overscroll-behavior: contain; scrollbar-width: thin; } }
