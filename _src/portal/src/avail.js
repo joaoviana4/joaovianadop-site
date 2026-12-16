@@ -22,7 +22,11 @@ export async function availBoard(p, create = false) {
 // as pessoas do projeto (com conta), cada uma com uma cor e o primeiro nome
 export async function teamOf(p, people) {
   const { data } = await sb.from('project_members').select('user_id').eq('project_id', p.id);
-  const ids = new Set([...(data || []).map((m) => m.user_id), p.created_by].filter(Boolean));
+  return colorTeam(people, [...(data || []).map((m) => m.user_id), p.created_by]);
+}
+// as pessoas com estes ids, por ordem do nome e cada uma com a sua cor (igual no computador e no telemóvel)
+export function colorTeam(people, idList) {
+  const ids = new Set((idList || []).filter(Boolean));
   return (people || []).filter((x) => ids.has(x.id))
     .sort((a, b) => String(a.display_name).localeCompare(String(b.display_name), 'pt'))
     .map((x, i) => ({ id: x.id, name: x.display_name || 'Sem nome', first: String(x.display_name || '').split(/\s+/)[0] || 'Sem nome', color: PAL[i % PAL.length] }));

@@ -108,7 +108,7 @@ async function drawPush(problem = '') {
 async function load() {
   const [{ data: tasks, error }, { data: projects }, people, { data: qs }] = await Promise.all([
     sb.from('tasks').select('*'),
-    sb.from('projects').select('id, name, departments, is_central, community_id, kind, accent, updated_at').is('deleted_at', null),
+    sb.from('projects').select('id, name, departments, is_central, community_id, kind, accent, updated_at, created_by').is('deleted_at', null),
     loadPeople(),
     sb.from('project_questions').select('id, project_id, text, department, created_at').eq('owner_id', state.user.id).is('resolved_at', null).order('created_at', { ascending: false }),
   ]);

@@ -3,8 +3,11 @@
 // os prazos das tarefas e os dias de rodagem (das folhas de serviço). Vista "Mês" (grelha + o dia escolhido) ou
 // "Agenda" (lista dos próximos dias). O "+" junta um evento a um calendário ou uma tarefa com prazo nesse dia.
 // As gravações dos calendários juntam-se com as de outras pessoas (collab.js), tal como no computador.
-import { sb, esc, ICON, toast, undoToast, sidePanel, popover, growArea, todayISO, BASE } from './lib.js';
+// Disponibilidades da equipa (avail.js): podem aparecer no calendário (botão "Disponibilidades"), marcam-se no "+" ou
+// em "Indisponível", e ao juntar ou abrir um evento aparece quem está disponível nessas datas.
+import { sb, esc, ICON, toast, undoToast, sidePanel, popover, growArea, todayISO, BASE, state } from './lib.js';
 import { collabDoc } from './collab.js';
+import { availBoard, colorTeam, freeHtml } from './avail.js';
 
 const COLORS = ['#2B7FFF', '#E5484D', '#E3B341', '#2FB67C', '#9B6CFF', '#F08A24', '#E05FA8', '#8A8A99'];
 const SHOOT = '#F08A24';
@@ -21,8 +24,8 @@ const dayTitle = (s) => { const d = dt(s); const t = todayISO(); const rel = s =
 
 // estado da vista (lembra-se do modo, do projeto e do que está escondido)
 const saved = (() => { try { return JSON.parse(localStorage.getItem('portal-mcal') || '{}'); } catch { return {}; } })();
-const cs = { month: todayISO().slice(0, 7), day: todayISO(), mode: saved.mode === 'agenda' ? 'agenda' : 'month', proj: saved.proj || 'all', hide: new Set(saved.hide || []), cals: [], shoots: [], edit: new Map(), docs: new Map(), loaded: false, loading: null };
-const keep = () => { try { localStorage.setItem('portal-mcal', JSON.stringify({ mode: cs.mode, proj: cs.proj, hide: [...cs.hide] })); } catch { /* nada */ } };
+const cs = { month: todayISO().slice(0, 7), day: todayISO(), mode: saved.mode === 'agenda' ? 'agenda' : 'month', proj: saved.proj || 'all', hide: new Set(saved.hide || []), avOn: new Set(saved.avOn || []), cals: [], shoots: [], avs: new Map(), team: new Map(), edit: new Map(), docs: new Map(), loaded: false, loading: null };
+const keep = () => { try { localStorage.setItem('portal-mcal', JSON.stringify({ mode: cs.mode, proj: cs.proj, hide: [...cs.hide], avOn: [...cs.avOn] })); } catch { /* nada */ } };
 
 let env = null; // { st, card, pname, redraw, addTask }
 export function initCal(e) { env = e; }
@@ -30,17 +33,22 @@ const isCal = () => env?.st.view === 'cal';
 const redraw = () => { if (isCal()) env.redraw(); };
 
 async function loadCal() {
-  const [{ data: cals, error }, { data: sheets }] = await Promise.all([
+  const [{ data: cals, error }, { data: sheets }, { data: avs }, { data: mem }] = await Promise.all([
     sb.from('boards').select('id, project_id, title, data, updated_at, position').eq('kind', 'calendar').order('position'),
     sb.from('boards').select('id, project_id, data').eq('kind', 'callsheet'),
+    sb.from('boards').select('id, project_id, title, data, updated_at, created_at').eq('kind', 'avail').order('created_at'),
+    sb.from('project_members').select('project_id, user_id'),
   ]);
   if (error) { toast('Não foi possível abrir os calendários: ' + error.message); return; }
   cs.docs.forEach((d) => d.destroy()); cs.docs.clear();
   cs.cals = (cals || []).filter((c) => env.st.projects.has(c.project_id)).map((c) => ({ ...c, data: { ...(c.data || {}), events: Array.isArray(c.data?.events) ? c.data.events : [] } }));
   cs.shoots = [];
   (sheets || []).forEach((b) => (b.data?.sheets || (b.data?.rows ? [b.data] : [])).forEach((sh, i) => { if (sh.date) cs.shoots.push({ id: `${b.id}:${i}`, project_id: b.project_id, board: b.id, day: sh.day || String(i + 1), date: sh.date, place: sh.place || '' }); }));
+  // disponibilidades (uma por projeto) e a equipa de cada projeto, com as mesmas cores do computador
+  cs.avs = new Map(); (avs || []).forEach((b) => { if (env.st.projects.has(b.project_id) && !cs.avs.has(b.project_id)) cs.avs.set(b.project_id, { ...b, data: { ...(b.data || {}), events: Array.isArray(b.data?.events) ? b.data.events : [] } }); });
+  cs.team = new Map(); [...env.st.projects.values()].forEach((p) => { const ids = [...(mem || []).filter((m) => m.project_id === p.id).map((m) => m.user_id), p.created_by]; const t = colorTeam(env.st.people, ids); if (t.length > 1 || cs.avs.has(p.id)) cs.team.set(p.id, t); });
   // quem pode juntar eventos (as regras da base de dados decidem; aqui só para não mostrar botões que não funcionam)
-  const pids = [...new Set(cs.cals.map((c) => c.project_id))];
+  const pids = [...new Set([...cs.cals.map((c) => c.project_id), ...cs.team.keys()])];
   const res = await Promise.all(pids.map((p) => sb.rpc('can_edit_project', { p }).then((r) => r.data === true, () => false)));
   cs.edit = new Map(pids.map((p, i) => [p, res[i]]));
   cs.loaded = true;
@@ -62,7 +70,10 @@ function itemsBetween(from, to) {
   }));
   if (!cs.hide.has('tasks')) env.st.tasks.forEach((t) => { if (t.due && inProj(t.project_id)) put(t.due, { k: 'task', t, color: t.status === 'done' ? null : 'var(--text)' }); });
   if (!cs.hide.has('shoot')) cs.shoots.forEach((s) => { if (inProj(s.project_id)) put(s.date, { k: 'shoot', s, color: SHOOT }); });
-  const order = { shoot: 0, event: 1, task: 2 };
+  cs.avs.forEach((b, pid) => { if (!inProj(pid) || !cs.avOn.has('a:' + pid)) return; const team = cs.team.get(pid) || [];
+    b.data.events.forEach((ev) => { const m = team.find((x) => x.id === (ev.who || [])[0]); if (!m) return; const end = ev.end && ev.end > ev.start ? ev.end : ev.start; if (!ev.start || end < from || ev.start > to) return;
+      for (let d = ev.start > from ? ev.start : from; d <= end && d <= to; d = add(d, 1)) put(d, { k: 'avail', ev, cal: b, m, color: m.color }); }); });
+  const order = { shoot: 0, event: 1, avail: 2, task: 3 };
   by.forEach((list) => list.sort((a, b) => order[a.k] - order[b.k] || (a.k === 'task' ? (a.t.status === 'done') - (b.t.status === 'done') : 0)));
   return by;
 }
@@ -76,8 +87,10 @@ function chipsHtml() {
   const cals = cs.cals.filter((c) => inProj(c.project_id));
   const many = new Set(cals.map((c) => c.project_id)).size > 1;
   const src = [...cals.map((c) => ({ k: 'c:' + c.id, label: c.title + (many ? ` · ${env.pname(env.st.projects.get(c.project_id))}` : ''), dot: `<i class="mc-sq" style="--c:${esc(calColor(c))}"></i>` })),
+    ...[...cs.avs.keys()].filter((pid) => inProj(pid)).map((pid) => ({ k: 'a:' + pid, av: true, label: 'Disponibilidades' + (new Set([...cs.avs.keys()].filter(inProj)).size > 1 ? ` · ${env.pname(env.st.projects.get(pid))}` : ''), dot: '<i class="mc-ring mc-avring"></i>' })),
     { k: 'tasks', label: 'Tarefas', dot: '<i class="mc-ring"></i>' }, ...(cs.shoots.some((s) => inProj(s.project_id)) ? [{ k: 'shoot', label: 'Rodagem', dot: `<i class="mc-sq" style="--c:${SHOOT}"></i>` }] : [])];
-  return pRow + `<div class="mc-chips" role="group" aria-label="O que mostrar">${src.map((s) => `<button type="button" class="mc-chip src ${cs.hide.has(s.k) ? '' : 'on'}" data-msrc="${s.k}" aria-pressed="${!cs.hide.has(s.k)}">${s.dot}${esc(s.label)}</button>`).join('')}</div>`;
+  const isOn = (s) => (s.av ? cs.avOn.has(s.k) : !cs.hide.has(s.k)); // as disponibilidades começam escondidas
+  return pRow + `<div class="mc-chips" role="group" aria-label="O que mostrar">${src.map((s) => `<button type="button" class="mc-chip src ${isOn(s) ? 'on' : ''}" data-msrc="${s.k}" aria-pressed="${isOn(s)}">${s.dot}${esc(s.label)}</button>`).join('')}</div>`;
 }
 // cor de um calendário: a mais usada nos seus eventos
 function calColor(c) { const n = new Map(); c.data.events.forEach((e) => n.set(e.color || COLORS[0], (n.get(e.color || COLORS[0]) || 0) + 1)); return [...n].sort((a, b) => b[1] - a[1])[0]?.[0] || COLORS[0]; }
@@ -85,6 +98,7 @@ function calColor(c) { const n = new Map(); c.data.events.forEach((e) => n.set(e
 function itemHtml(x, day) {
   if (x.k === 'task') return env.card(x.t);
   if (x.k === 'shoot') return `<li class="mc-it mc-shoot" style="--c:${SHOOT}"><a class="mc-it-b" href="${BASE}#/p/${x.s.project_id}/f/${x.s.board}"><span class="mc-ic">${ICON.camera}</span><span class="mc-it-tx"><span class="mc-it-t">Dia de rodagem ${esc(x.s.day)}${x.s.place ? ` · ${esc(x.s.place)}` : ''}</span><span class="mc-it-m">${cs.proj === 'all' ? esc(env.pname(env.st.projects.get(x.s.project_id))) + ' · ' : ''}Folha de serviço</span></span></a></li>`;
+  if (x.k === 'avail') { const r = range(x.ev.start, x.ev.end); return `<li class="mc-it mc-av ${x.ev.state === 'part' ? 'part' : ''}" style="--c:${esc(x.color)}"><button type="button" class="mc-it-b" data-mav="${esc(x.ev.id)}" data-mcal="${x.cal.id}"><span class="mc-bar"></span><span class="mc-it-tx"><span class="mc-it-t">${esc(x.m.name)} · ${x.ev.state === 'part' ? 'só parte do dia' : 'indisponível'}</span><span class="mc-it-m">${esc([x.ev.title, 'Disponibilidades', r].filter(Boolean).join(' · '))}</span></span></button></li>`; }
   const { ev, cal } = x; const r = range(ev.start, ev.end);
   const meta = [cal.title, cs.proj === 'all' && new Set(cs.cals.map((c) => c.project_id)).size > 1 ? env.pname(env.st.projects.get(cal.project_id)) : '', r ? (day && day !== ev.start ? `continua · ${r}` : r) : ''].filter(Boolean).join(' · ');
   return `<li class="mc-it" style="--c:${esc(x.color)}"><button type="button" class="mc-it-b" data-mev="${esc(ev.id)}" data-mcal="${cal.id}"><span class="mc-bar"></span><span class="mc-it-tx"><span class="mc-it-t">${esc(ev.title || 'Sem título')}</span><span class="mc-it-m">${esc(meta)}</span>${ev.notes ? `<span class="mc-it-n">${esc(ev.notes)}</span>` : ''}</span></button></li>`;
@@ -103,7 +117,7 @@ function monthHtml() {
   }
   const dayList = by.get(cs.day) || itemsBetween(cs.day, cs.day).get(cs.day) || [];
   return `<div class="mc-grid" data-mgrid><div class="mc-wd">${WD.map((w) => `<span>${w}</span>`).join('')}</div><div class="mc-days">${cells}</div></div>
-    <section class="mc-day"><div class="mc-day-h"><h2>${esc(dayTitle(cs.day))}</h2><div class="mc-quick"><button type="button" class="mc-q" data-madd="event">${ICON.calendar} Evento</button><button type="button" class="mc-q" data-madd="task">${ICON.task} Tarefa</button></div></div>
+    <section class="mc-day"><div class="mc-day-h"><h2>${esc(dayTitle(cs.day))}</h2><div class="mc-quick"><button type="button" class="mc-q" data-madd="event">${ICON.calendar} Evento</button><button type="button" class="mc-q" data-madd="task">${ICON.task} Tarefa</button>${cs.team.size ? `<button type="button" class="mc-q" data-madd="avail">${ICON.team} Indisponível</button>` : ''}</div></div>
     ${dayList.length ? listHtml(dayList, cs.day) : '<p class="mc-empty">Nada marcado para este dia.</p>'}</section>`;
 }
 
@@ -148,14 +162,15 @@ function bind(body) {
   q('[data-mtoday]').forEach((b) => b.addEventListener('click', () => { cs.day = todayISO(); cs.month = cs.day.slice(0, 7); redraw(); }));
   q('[data-mmode]').forEach((b) => b.addEventListener('click', () => { cs.mode = b.dataset.mmode; keep(); redraw(); }));
   q('[data-mproj]').forEach((b) => b.addEventListener('click', () => { cs.proj = b.dataset.mproj; keep(); redraw(); }));
-  q('[data-msrc]').forEach((b) => b.addEventListener('click', () => { const k = b.dataset.msrc; cs.hide.has(k) ? cs.hide.delete(k) : cs.hide.add(k); keep(); redraw(); }));
+  q('[data-msrc]').forEach((b) => b.addEventListener('click', () => { const k = b.dataset.msrc; const set = k.startsWith('a:') ? cs.avOn : cs.hide; set.has(k) ? set.delete(k) : set.add(k); keep(); redraw(); }));
   q('[data-mday]').forEach((b) => b.addEventListener('click', () => {
     cs.day = b.dataset.mday; cs.month = cs.day.slice(0, 7); if (b.hasAttribute('data-mgo')) { cs.mode = 'month'; keep(); }
     if (navigator.vibrate) navigator.vibrate(6); redraw();
     if (b.hasAttribute('data-mgo')) requestAnimationFrame(() => body.querySelector('.mc-day')?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
   }));
   q('[data-mev]').forEach((b) => b.addEventListener('click', () => { const cal = cs.cals.find((c) => c.id === b.dataset.mcal); const ev = cal?.data.events.find((e) => e.id === b.dataset.mev); if (ev) openEvent({ cal, ev }); }));
-  q('[data-madd]').forEach((b) => b.addEventListener('click', () => (b.dataset.madd === 'event' ? openEvent({ day: cs.day }) : env.addTask({ due: cs.day, projectId: cs.proj !== 'all' ? cs.proj : null }))));
+  q('[data-mav]').forEach((b) => b.addEventListener('click', () => { const bd = [...cs.avs.values()].find((c) => c.id === b.dataset.mcal); const ev = bd?.data.events.find((e) => e.id === b.dataset.mav); if (ev) openAvail({ pid: bd.project_id, ev }); }));
+  q('[data-madd]').forEach((b) => b.addEventListener('click', () => (b.dataset.madd === 'event' ? openEvent({ day: cs.day }) : b.dataset.madd === 'avail' ? openAvail({ day: cs.day }) : env.addTask({ due: cs.day, projectId: cs.proj !== 'all' ? cs.proj : null }))));
   body.querySelector('[data-mgcal]')?.addEventListener('click', (e) => {
     const open = (p) => import('./gcal.js').then((g) => g.calendarLinkPanel(p, { name: env.pname(p) }));
     if (cs.proj !== 'all') return open(env.st.projects.get(cs.proj));
@@ -177,8 +192,8 @@ function bind(body) {
 
 // "+" na vista do calendário: evento ou tarefa
 export function calAdd(anchor) {
-  const po = popover(anchor, `<div class="mc-pick" role="menu"><button type="button" role="menuitem" data-pk="event">${ICON.calendar}<span><b>Evento</b><small>Num calendário do projeto</small></span></button><button type="button" role="menuitem" data-pk="task">${ICON.task}<span><b>Tarefa</b><small>Com prazo a ${esc(short(cs.day))}</small></span></button></div>`, { align: 'end', cls: 'mc-po' });
-  po.el.querySelectorAll('[data-pk]').forEach((b) => b.addEventListener('click', () => { po.close(); b.dataset.pk === 'event' ? openEvent({ day: cs.day }) : env.addTask({ due: cs.day, projectId: cs.proj !== 'all' ? cs.proj : null }); }));
+  const po = popover(anchor, `<div class="mc-pick" role="menu"><button type="button" role="menuitem" data-pk="event">${ICON.calendar}<span><b>Evento</b><small>Num calendário do projeto</small></span></button><button type="button" role="menuitem" data-pk="task">${ICON.task}<span><b>Tarefa</b><small>Com prazo a ${esc(short(cs.day))}</small></span></button>${cs.team.size ? `<button type="button" role="menuitem" data-pk="avail">${ICON.team}<span><b>Indisponibilidade</b><small>Dias em que não estás disponível</small></span></button>` : ''}</div>`, { align: 'end', cls: 'mc-po' });
+  po.el.querySelectorAll('[data-pk]').forEach((b) => b.addEventListener('click', () => { po.close(); b.dataset.pk === 'event' ? openEvent({ day: cs.day }) : b.dataset.pk === 'avail' ? openAvail({ day: cs.day }) : env.addTask({ due: cs.day, projectId: cs.proj !== 'all' ? cs.proj : null }); }));
 }
 
 // ---------- evento: novo ou abrir ----------
@@ -208,13 +223,18 @@ function openEvent({ cal = null, ev = null, day = todayISO() }) {
       <div class="mcp-row"><label class="mcp-f"><span>De</span><input type="date" data-ms value="${esc(v.start)}" ${can ? '' : 'disabled'}></label><label class="mcp-f"><span>Até</span><input type="date" data-me value="${esc(v.end || v.start)}" ${can ? '' : 'disabled'}></label></div>
       ${can ? `<div class="mcp-quick"><button type="button" class="mc-chip" data-mlen="0">Só um dia</button><button type="button" class="mc-chip" data-mlen="1">2 dias</button><button type="button" class="mc-chip" data-mlen="2">3 dias</button><button type="button" class="mc-chip" data-mlen="6">Uma semana</button></div>` : ''}
       <div class="mcp-f"><span>Cor</span><div class="mcp-sw" role="radiogroup" aria-label="Cor">${COLORS.map((c) => `<button type="button" role="radio" class="mcp-c" style="--c:${c}" data-mcol="${c}" aria-checked="${c === v.color}" aria-label="Cor ${c}" ${can ? '' : 'disabled'}></button>`).join('')}</div></div>
+      <div class="mcp-f avw-box" data-mfree hidden></div>
       <label class="mcp-f"><span>Notas</span><textarea data-mn rows="2" placeholder="Detalhes, morada, quem vai…" ${can ? '' : 'readonly'}>${esc(v.notes || '')}</textarea></label>
       ${isNew ? '<button type="button" class="btn primary mcp-save" data-msave>Juntar ao calendário</button>' : can ? '<p class="mtp-hint">As mudanças ficam guardadas sozinhas.</p>' : '<p class="mtp-hint">Só podes ver este calendário.</p>'}
     </div></div>`;
   const $$ = (s) => sp.body.querySelector(s);
   const t = $$('[data-mt]'), s = $$('[data-ms]'), e = $$('[data-me]'), n = $$('[data-mn]');
   [t, n].forEach((x) => { growArea(x); x.addEventListener('input', () => growArea(x)); });
-  const changed = () => { if (isNew) return; dirty = true; clearTimeout(timer); timer = setTimeout(write, 500); };
+  // quem da equipa está disponível nestas datas (do calendário das disponibilidades do projeto)
+  const free = $$('[data-mfree]');
+  const showFree = () => { const team = cs.team.get(cal.project_id) || []; free.hidden = team.length < 1; if (!free.hidden) free.innerHTML = `<span>Quem está disponível</span>${freeHtml(cs.avs.get(cal.project_id)?.data.events || null, team, v.start, v.end && v.end > v.start ? v.end : v.start, `${BASE}#/p/${cal.project_id}`)}`; };
+  showFree();
+  const changed = () => { showFree(); if (isNew) return; dirty = true; clearTimeout(timer); timer = setTimeout(write, 500); };
   t.addEventListener('input', () => { v.title = t.value.trim(); changed(); });
   t.addEventListener('keydown', (x) => { if (x.key === 'Enter') { x.preventDefault(); if (isNew) save(); else t.blur(); } });
   n.addEventListener('input', () => { v.notes = n.value.trim(); changed(); });
@@ -222,7 +242,7 @@ function openEvent({ cal = null, ev = null, day = todayISO() }) {
   e.addEventListener('change', () => { v.end = e.value && e.value >= v.start ? e.value : v.start; e.value = v.end; changed(); });
   sp.body.querySelectorAll('[data-mlen]').forEach((b) => b.addEventListener('click', () => { v.end = add(v.start, +b.dataset.mlen); e.value = v.end; changed(); }));
   sp.body.querySelectorAll('[data-mcol]').forEach((b) => b.addEventListener('click', () => { v.color = b.dataset.mcol; sp.body.querySelectorAll('[data-mcol]').forEach((x) => x.setAttribute('aria-checked', String(x === b))); changed(); }));
-  $$('[data-mcalsel]')?.addEventListener('change', (x) => { cal = cs.cals.find((c) => c.id === x.target.value) || cal; });
+  $$('[data-mcalsel]')?.addEventListener('change', (x) => { cal = cs.cals.find((c) => c.id === x.target.value) || cal; showFree(); });
   $$('[data-x]').addEventListener('click', () => sp.close());
   function save() {
     v.title = t.value.trim(); if (!v.title) { t.focus(); return toast('Escreve o que é.'); }
@@ -241,4 +261,51 @@ function openEvent({ cal = null, ev = null, day = todayISO() }) {
     undoToast(`"${gone.title || 'Evento'}" apagado.`, () => { cal.data.events.splice(Math.min(at, cal.data.events.length), 0, gone); doc(cal).write(); redraw(); });
   });
   if (isNew) setTimeout(() => t.focus(), 60);
+}
+
+// ---------- indisponibilidade: marcar ou abrir (calendário das disponibilidades do projeto) ----------
+function openAvail({ pid = null, ev = null, day = todayISO() }) {
+  const isNew = !ev;
+  const projs = [...cs.team.keys()].filter((id) => cs.edit.get(id));
+  if (isNew && !projs.length) return toast('Ainda não estás em nenhum projeto onde possas marcar disponibilidades.');
+  let last = null; try { last = localStorage.getItem('portal-mcal-lastav'); } catch { /* nada */ }
+  pid = pid || (cs.proj !== 'all' && projs.includes(cs.proj) ? cs.proj : projs.includes(last) ? last : projs[0]);
+  const can = cs.edit.get(pid) === true;
+  const myId = state.user?.id;
+  const v = ev ? { ...ev } : { id: uid(), who: [myId].filter(Boolean), state: 'out', title: '', start: day, end: day };
+  const sp = sidePanel({ label: isNew ? 'Marcar indisponibilidade' : 'Indisponibilidade', cls: 'mc-sp' });
+  const teamOpts = (id) => { const t = cs.team.get(id) || []; const cur = (v.who || [])[0]; return t.map((x) => `<option value="${x.id}" ${x.id === cur ? 'selected' : ''}>${esc(x.name)}</option>`).join(''); };
+  sp.body.innerHTML = `<div class="mtp mcp">
+    <header class="mtp-h"><div class="mtp-top"><span class="mtp-kick">${isNew ? 'Marcar indisponibilidade' : 'Indisponibilidade'}</span><div class="mtp-tools">
+      ${!isNew && can ? `<button type="button" class="icon-btn" data-adel aria-label="Apagar" title="Apagar">${ICON.trash}</button>` : ''}
+      <button type="button" class="icon-btn mtp-x" data-x aria-label="Fechar">${ICON.close}</button></div></div></header>
+    <div class="mtp-body mcp-b">
+      ${projs.length > 1 && isNew ? `<label class="mcp-f"><span>Projeto</span><select data-ap>${projs.map((id) => `<option value="${id}" ${id === pid ? 'selected' : ''}>${esc(env.pname(env.st.projects.get(id)))}</option>`).join('')}</select></label>` : ''}
+      <label class="mcp-f"><span>Quem</span><select data-aw ${can ? '' : 'disabled'}>${teamOpts(pid)}</select></label>
+      <div class="mcp-row"><label class="mcp-f"><span>De</span><input type="date" data-as value="${esc(v.start)}" ${can ? '' : 'disabled'}></label><label class="mcp-f"><span>Até</span><input type="date" data-ae value="${esc(v.end || v.start)}" ${can ? '' : 'disabled'}></label></div>
+      <div class="mcp-f"><span>Como</span><div class="mcp-quick"><button type="button" class="mc-chip ${v.state !== 'part' ? 'on' : ''}" data-ast="out">Indisponível</button><button type="button" class="mc-chip ${v.state === 'part' ? 'on' : ''}" data-ast="part">Só parte do dia</button></div></div>
+      <label class="mcp-f"><span>Nota</span><input data-at value="${esc(v.title || '')}" maxlength="80" placeholder="Ex.: viagem, outra rodagem, só de manhã" ${can ? '' : 'readonly'}></label>
+      ${can ? `<button type="button" class="btn primary mcp-save" data-asave>${isNew ? 'Marcar' : 'Guardar'}</button>` : '<p class="mtp-hint">Só podes ver.</p>'}
+    </div></div>`;
+  const $$ = (q) => sp.body.querySelector(q);
+  $$('[data-x]').addEventListener('click', () => sp.close());
+  $$('[data-ap]')?.addEventListener('change', (x) => { pid = x.target.value; $$('[data-aw]').innerHTML = teamOpts(pid); });
+  sp.body.querySelectorAll('[data-ast]').forEach((b) => b.addEventListener('click', () => { v.state = b.dataset.ast; sp.body.querySelectorAll('[data-ast]').forEach((x) => x.classList.toggle('on', x === b)); }));
+  const s = $$('[data-as]'), e = $$('[data-ae]');
+  s.addEventListener('change', () => { if (!e.value || e.value < s.value) e.value = s.value; });
+  $$('[data-asave]')?.addEventListener('click', async () => {
+    if (!s.value) return;
+    const next = { ...v, who: $$('[data-aw]').value ? [$$('[data-aw]').value] : [], title: $$('[data-at]').value.trim(), start: s.value, end: e.value && e.value > s.value ? e.value : s.value };
+    let b = cs.avs.get(pid);
+    if (!b) { const row = await availBoard({ id: pid }, true); if (!row) return toast('Não foi possível guardar.'); b = { ...row, data: { ...(row.data || {}), events: Array.isArray(row.data?.events) ? row.data.events : [] } }; cs.avs.set(pid, b); }
+    const i = b.data.events.findIndex((z) => z.id === next.id); if (i >= 0) b.data.events[i] = next; else b.data.events.push(next);
+    try { localStorage.setItem('portal-mcal-lastav', pid); } catch { /* nada */ }
+    cs.avOn.add('a:' + pid); keep(); cs.day = next.start; cs.month = next.start.slice(0, 7);
+    doc(b).write(); sp.close(); redraw(); toast(isNew ? 'Indisponibilidade marcada.' : 'Guardado.');
+  });
+  $$('[data-adel]')?.addEventListener('click', () => {
+    const b = cs.avs.get(pid); const at = b ? b.data.events.findIndex((x) => x.id === v.id) : -1; if (at < 0) return sp.close();
+    const gone = b.data.events[at]; b.data.events.splice(at, 1); doc(b).write(); sp.close(); redraw();
+    undoToast('Indisponibilidade apagada.', () => { b.data.events.splice(Math.min(at, b.data.events.length), 0, gone); doc(b).write(); redraw(); });
+  });
 }

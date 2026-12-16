@@ -1435,3 +1435,12 @@ a.po-it { text-decoration: none; }
 .ovm-h { gap: 8px; align-items: center; }
 .ovm-h .h3 { margin: 0; }
 .ovm-h .due { padding: 2px 8px; font-size: 11px; }
+/* app de tarefas, calendário: disponibilidades da equipa */
+.mc-avring { border-style: dashed !important; }
+.mc-it.mc-av.part .mc-bar { background: repeating-linear-gradient(180deg, var(--c) 0 4px, transparent 4px 7px); }
+.mcp-b .avw-box { border-top: 1px solid var(--line); padding-top: 10px; }
+.mcp-b .avw-box > span { font-size: 12px; font-weight: 650; color: var(--muted); }
+.mcp-quick .mc-chip.on { background: var(--text); color: var(--panel); border-color: var(--text); }
+.mcp-b .avw-box .avw-sum, .mcp-b .avw-box .avw, .mcp-b .avw-box .avw * { text-transform: none; letter-spacing: normal; font-size: 13px; }
+.mcp-b .avw-box .avw-sum { font-weight: 650; color: var(--text); }
+.mcp-b .avw-box .avw li b { color: var(--text); font-weight: 600; }
