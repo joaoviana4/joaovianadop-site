@@ -10,7 +10,7 @@ import { onWrite, setWriteGuard } from './undo.js';
 import { applyHero, heroEditor, heroTitle } from './herobanner.js';
 import { aheadNotice, bindAhead, aheadOf, stageOptions, projectStrip, bindStrip, phaseBar, bindPhaseBar, shows, modKey, toolKey, selPhase, setSelPhase, phaseLabel, phasesOf, setToolPhase, stagesOn, stagesMenu } from './phases.js';
 import { projectSearch } from './psearch.js';
-import { groupHtml, bindToolNav, folderPicker } from './toolfolders.js';
+import { navHtml, bindToolNav, folderPicker } from './toolfolders.js';
 import { projectLookModal, commLookModal, coverLayer } from './projlook.js';
 import { mountCommHub } from './commhub.js';
 import { exportProject } from './export.js';
@@ -1007,9 +1007,11 @@ function toolsHtml(p, active) {
   const base = projBase(p); const ph = p.is_central ? 'all' : selPhase(p); const edit = p.canEdit !== false;
   const pagesHtml = (ks) => ks.map((k) => `<a class="side-a sub" href="${base}/${k}" ${active === k ? 'aria-current="page"' : ''}>${ICON[pageMeta(k).icon]}<span>${esc(pageMeta(k).label)}</span></a>`).join('');
   const toolRow = (b, inFolder = false) => `<div class="side-row ${inFolder ? 'in-f' : ''}" data-stool="${b.id}" draggable="${edit}"><a class="side-a sub" href="${toolHref(p, b)}" draggable="false" ${active === b.id ? 'aria-current="page"' : ''}>${(TOOL_KINDS[b.kind] || TOOL_KINDS.board).icon}<span>${esc(b.title)}</span>${b.visible_to?.length ? `<i class="vis-lock" title="Só algumas pessoas veem">${ICON.lock}</i>` : ''}</a>${edit ? `<button type="button" class="side-more" data-smore="${b.id}" aria-label="Mais opções de ${esc(b.title)}" title="Mudar o nome, mover para uma pasta ou apagar">${ICON.dots}</button>` : ''}</div>`;
-  return boardGroups(p).map((g) => ({ ...g, pages: p.is_central ? g.pages || [] : (g.pages || []).filter((k) => shows(p, modKey(k))), boards: p.is_central ? g.boards : g.boards.filter((b) => shows(p, toolKey(b), b.kind)) }))
-    .filter((g) => ph === 'all' || g.pages.length || g.boards.length)
-    .map((g) => groupHtml(p, g, { active, ph, edit, toolRow, pagesHtml })).join('');
+  const all = boardGroups(p);
+  const shown = all.map((g) => ({ ...g, pages: p.is_central ? g.pages || [] : (g.pages || []).filter((k) => shows(p, modKey(k))), boards: p.is_central ? g.boards : g.boards.filter((b) => shows(p, toolKey(b), b.kind)) }))
+    .filter((g) => ph === 'all' || g.pages.length || g.boards.length);
+  // departamentos e ferramentas sem departamento, pela ordem escolhida (toolfolders.js → navHtml)
+  return navHtml(p, all, shown, { active, ph, edit, toolRow, pagesHtml });
 }
 function redrawTools(p) {
   const box = document.querySelector('[data-pntools]'); if (!box || navState.p !== p) return;

@@ -1399,3 +1399,10 @@ a.po-it { text-decoration: none; }
 .side-row.tf-insb::before { top: -1px; }
 .side-row.tf-insa::after { bottom: -1px; }
 .side-row.pn-fh[draggable="true"] { cursor: grab; }
+/* ferramentas sem departamento, no mesmo nível dos departamentos */
+.side-row.tf-top .side-a.sub { padding-left: 14px; }
+.pn-group.tf-insb, .pn-group.tf-insa { position: relative; }
+.pn-group.tf-insb::before, .pn-group.tf-insa::after { content: ''; position: absolute; left: 10px; right: 6px; height: 2px; border-radius: 2px; background: var(--accent, #2B7FFF); pointer-events: none; z-index: 2; }
+.pn-group.tf-insb::before { top: 0; }
+.pn-group.tf-insa::after { bottom: -1px; }
+.pn-gh[draggable="true"] { cursor: grab; }

@@ -18,6 +18,7 @@ const db = {
   boards: [
     tool(1, 'Alfa', 'table', 'producao'), tool(2, 'Beta', 'table', 'producao'), tool(3, 'Gama', 'table', 'producao'),
     tool(4, 'Delta', 'calendar', 'producao', F), tool(5, 'Épsilon', 'calendar', 'producao', F),
+    tool(6, 'Ideias', 'board', null), tool(7, 'Reuniões', 'meetings', 'producao'), tool(8, 'Notas', 'board', 'realizacao'),
   ],
   tool_folders: [{ id: F, project_id: P, group_id: 'producao', name: 'Calendários', position: 0, created_at: now }],
   push_subscriptions: [], calendar_feeds: [],
@@ -43,6 +44,18 @@ await dnd(row('Épsilon'), row('Delta'), 0.2); console.log('Épsilon 1.º pasta'
 await dnd(row('Alfa'), fold('Calendários'), 0.7); console.log('Alfa p/ pasta   ', JSON.stringify(await order()));
 await dnd(row('Delta'), row('Gama'), 0.2); console.log('Delta sai pasta ', JSON.stringify(await order()));
 await pg.screenshot({ path: S + '1.png', clip: { x: 0, y: 0, width: 320, height: 800 } });
+
+// nível de cima: ferramentas sem departamento ao lado dos departamentos
+const top = () => pg.locator('[data-pntools] > .pn-group .pn-gt span, [data-pntools] > .side-row .side-a span').allInnerTexts();
+const head = (t) => pg.locator(`[data-tgdrag]:has(.pn-gt span:text-is("${t}"))`);
+console.log('topo, início      ', JSON.stringify(await top()));
+await dnd(row('Reuniões'), head('Produção'), 0.1); console.log('Reuniões acima Prod', JSON.stringify(await top()));
+await dnd(head('Realização'), head('Produção'), 0.9); console.log('Realiz. após Prod ', JSON.stringify(await top()));
+await dnd(row('Ideias'), row('Reuniões'), 0.2); console.log('Ideias 1.º        ', JSON.stringify(await top()));
+await dnd(row('Reuniões'), row('Gama'), 0.8); console.log('Reuniões volta Prod', JSON.stringify(await top()), JSON.stringify(await order()));
+await pg.reload(); await pg.waitForTimeout(3500);
+console.log('topo recarregado  ', JSON.stringify(await top()));
+await pg.screenshot({ path: S + '2.png', clip: { x: 0, y: 0, width: 320, height: 900 } });
 // depois de recarregar, a ordem tem de se manter (vem da "base de dados")
 await pg.reload(); await pg.waitForTimeout(3500);
 console.log('depois de recarregar', JSON.stringify(await order()));

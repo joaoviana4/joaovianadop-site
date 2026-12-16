@@ -19,7 +19,7 @@ export function groupHtml(p, g, { active, ph, edit, toolRow, pagesHtml }) {
   const ids = new Set(fs.map((f) => f.id));
   const loose = g.boards.filter((b) => !b.folder_id || !ids.has(b.folder_id));
   const n = g.boards.length + (g.pages || []).length;
-  const head = `<div class="pn-gh" ${edit ? `data-gdrop="${esc(gid)}"` : ''}>
+  const head = `<div class="pn-gh" ${edit ? `data-gdrop="${esc(gid)}" data-tgdrag="${esc(gid)}" draggable="true"` : ''}>
     <button type="button" class="pn-gt" data-gfold="${esc(gid)}" aria-expanded="${!shut}" title="${shut ? 'Abrir' : 'Fechar'} ${esc(g.name)}">${ICON.chev}<i></i><span>${esc(g.name)}</span>${shut && n ? `<b class="pn-n">${n}</b>` : ''}</button>
     ${g.id && edit ? `<button type="button" class="icon-btn sm" data-gadd="${esc(g.id)}" aria-label="Juntar em ${esc(g.name)}" title="Nova ferramenta ou pasta">${ICON.plus}</button>` : ''}
   </div>`;
@@ -40,6 +40,54 @@ export function groupHtml(p, g, { active, ph, edit, toolRow, pagesHtml }) {
   const mixed = [...fs.map((f) => ({ f, position: f.position, created_at: f.created_at })), ...loose.map((b) => ({ b, position: b.position, created_at: b.created_at }))].sort(byPos);
   return `<div class="pn-group" style="--g:${esc(g.color)}">${head}${pagesHtml(g.pages || [])}${mixed.map((x) => (x.f ? folderHtml(x.f) : toolRow(x.b))).join('')}</div>`;
 }
+// O nível de cima da barra: departamentos e ferramentas sem departamento, misturados pela ordem que a equipa escolheu
+// (arrastar). Guardado no projeto em layouts.navOrder = ['g:<departamento>', 't:<ferramenta>', ...].
+// all = todos os grupos (o de id '' são as ferramentas sem departamento); shown = os mesmos, já filtrados pela etapa.
+export function navHtml(p, all, shown, ctx) {
+  const top = all.find((g) => g.id === '')?.boards || [];
+  const keys = navKeys(p, all.filter((g) => g.id !== ''), top);
+  p._navKeys = keys; p._navTop = new Set(top.map((b) => b.id));
+  const sg = new Map(shown.filter((g) => g.id !== '').map((g) => [g.id, g]));
+  const st = new Map((shown.find((g) => g.id === '')?.boards || []).map((b) => [b.id, b]));
+  return keys.map((k) => {
+    const id = k.slice(2);
+    if (k[0] === 'g') return sg.has(id) ? groupHtml(p, sg.get(id), ctx) : '';
+    return st.has(id) ? ctx.toolRow(st.get(id)).replace('class="side-row ', 'class="side-row tf-top ') : '';
+  }).join('');
+}
+// a ordem guardada, com o que for novo posto a seguir ao que vinha antes dele na ordem de origem
+function navKeys(p, groups, top) {
+  const def = [...groups.map((g) => 'g:' + g.id), ...[...top].sort(byPos).map((b) => 't:' + b.id)];
+  const have = new Set(def);
+  const out = (p.layouts?.navOrder || []).filter((k) => have.has(k));
+  const seen = new Set(out);
+  def.forEach((k, i) => {
+    if (seen.has(k)) return;
+    const prev = def.slice(0, i).reverse().find((x) => seen.has(x));
+    out.splice(prev ? out.indexOf(prev) + 1 : 0, 0, k); seen.add(k);
+  });
+  return out;
+}
+// pôr um departamento ou uma ferramenta no nível de cima, antes/depois de outro item desse nível
+async function placeTop(p, drag, anchorKey, after, redraw) {
+  const key = (drag.kind === 'g' ? 'g:' : 't:') + drag.id;
+  if (key === anchorKey) return;
+  const keys = (p._navKeys || []).filter((k) => k !== key);
+  let at = anchorKey ? keys.indexOf(anchorKey) : -1;
+  at = at < 0 ? keys.length : at + (after ? 1 : 0);
+  keys.splice(at, 0, key);
+  const oldLayouts = p.layouts; const layouts = { ...(p.layouts || {}), navOrder: keys };
+  const b = drag.kind === 'b' ? p._boards.find((x) => x.id === drag.id) : null;
+  const prevB = b && { group_id: b.group_id || null, folder_id: b.folder_id || null };
+  const bPatch = b && (prevB.group_id || prevB.folder_id) ? { group_id: null, folder_id: null } : null;
+  p.layouts = layouts; if (bPatch) Object.assign(b, bPatch);
+  redraw();
+  const res = await Promise.all([sb.from('projects').update({ layouts }).eq('id', p.id), bPatch ? sb.from('boards').update(bPatch).eq('id', b.id) : null]);
+  const err = res.find((r) => r?.error)?.error;
+  if (err) { p.layouts = oldLayouts; if (bPatch) Object.assign(b, prevB); redraw(); toast('Não foi possível mudar a ordem: ' + err.message); return; }
+  if (bPatch) toast(`«${b.title}» está agora fora dos departamentos.`);
+}
+
 // ordem: posição; em empate, pastas antes de ferramentas e depois a data
 function byPos(a, b) { return ((a.position ?? 0) - (b.position ?? 0)) || ((b.f ? 1 : 0) - (a.f ? 1 : 0)) || String(a.created_at).localeCompare(String(b.created_at)); }
 
@@ -168,10 +216,11 @@ export function bindToolNav(root, p, { redraw, newBoard }) {
       });
     });
   }));
-  // arrastar ferramentas e pastas: por cima/por baixo de outra muda a ordem; para dentro de uma pasta ou para o nome
-  // de um departamento muda de sítio
-  let drag = null; // { kind: 'b' | 'f', id }
-  const clear = () => root.querySelectorAll('.drop-on, .tf-insb, .tf-insa').forEach((x) => x.classList.remove('drop-on', 'tf-insb', 'tf-insa'));
+  // arrastar: ferramentas, pastas e departamentos. Por cima/por baixo de outro muda a ordem; para dentro de uma pasta
+  // ou para o nome de um departamento muda de sítio. Ferramentas sem departamento ficam no nível dos departamentos.
+  let drag = null; // { kind: 'b' | 'f' | 'g', id }
+  const MARKS = ['drop-on', 'tf-insb', 'tf-insa'];
+  const clear = () => root.querySelectorAll('.drop-on, .tf-insb, .tf-insa').forEach((x) => x.classList.remove(...MARKS));
   const start = (row, kind, id) => (e) => {
     e.stopPropagation();
     drag = { kind, id }; e.dataTransfer.effectAllowed = 'move';
@@ -181,39 +230,53 @@ export function bindToolNav(root, p, { redraw, newBoard }) {
   const end = (row) => () => { drag = null; row.classList.remove('dragging'); root.classList.remove('tool-dragging'); clear(); };
   root.querySelectorAll('[data-stool][draggable="true"]').forEach((row) => { row.addEventListener('dragstart', start(row, 'b', row.dataset.stool)); row.addEventListener('dragend', end(row)); });
   root.querySelectorAll('[data-tfdrag][draggable="true"]').forEach((row) => { row.addEventListener('dragstart', start(row, 'f', row.dataset.tfdrag)); row.addEventListener('dragend', end(row)); });
-  // onde cai: devolve { gid, folderId, anchor, after, into } ou null
+  root.querySelectorAll('[data-tgdrag][draggable="true"]').forEach((row) => { row.addEventListener('dragstart', start(row, 'g', row.dataset.tgdrag)); row.addEventListener('dragend', end(row)); });
+  const ins = (after) => (after ? 'tf-insa' : 'tf-insb');
+  const isTop = (b) => p._navTop?.has(b.id) && !(b.folder_id && folders(p).some((f) => f.id === b.folder_id));
+  // onde cai: { top: true, anchorKey, after } (nível de cima) ou { gid, folderId, anchor, after } (dentro de um departamento)
   const where = (t, e) => {
-    const r = t.getBoundingClientRect(); const y = (e.clientY - r.top) / (r.height || 1);
-    if (t.dataset.gdrop !== undefined) return { gid: t.dataset.gdrop || '', folderId: null, anchor: null, mark: 'drop-on' };
+    const r = t.getBoundingClientRect(); const y = (e.clientY - r.top) / (r.height || 1); const after = y > 0.5;
+    const groupOf = () => t.closest('.pn-group')?.querySelector('[data-tgdrag]')?.dataset.tgdrag;
+    if (t.dataset.gdrop !== undefined) {
+      const gid = t.dataset.gdrop || '';
+      if (drag.kind === 'g') return { top: true, anchorKey: 'g:' + gid, after, mark: ins(after), markEl: t.closest('.pn-group') };
+      if (drag.kind === 'b' && y < 0.3) return { top: true, anchorKey: 'g:' + gid, after: false, mark: 'tf-insb', markEl: t.closest('.pn-group') };
+      return { gid, folderId: null, anchor: null, mark: 'drop-on' };
+    }
     if (t.dataset.fdrop) {
       const f = folders(p).find((x) => x.id === t.dataset.fdrop); if (!f) return null;
       const gid = f.group_id || '';
-      if (drag.kind === 'f') return { gid, folderId: null, anchor: f, after: y > 0.5, mark: y > 0.5 ? 'tf-insa' : 'tf-insb' };
+      if (drag.kind === 'g') { const g = groupOf(); return g === undefined ? null : { top: true, anchorKey: 'g:' + g, after, mark: ins(after), markEl: t.closest('.pn-group') }; }
+      if (drag.kind === 'f') return { gid, folderId: null, anchor: f, after, mark: ins(after) };
       if (y < 0.3) return { gid, folderId: null, anchor: f, after: false, mark: 'tf-insb' };
       return { gid, folderId: f.id, anchor: null, mark: 'drop-on' };
     }
     const b = p._boards.find((x) => x.id === t.dataset.stool); if (!b) return null;
+    if (isTop(b)) {
+      if (drag.kind === 'f') return null;
+      return { top: true, anchorKey: 't:' + b.id, after, mark: ins(after) };
+    }
+    if (drag.kind === 'g') { const g = groupOf(); return g === undefined ? null : { top: true, anchorKey: 'g:' + g, after, mark: ins(after), markEl: t.closest('.pn-group') }; }
     const gid = b.group_id || '';
     const inF = t.classList.contains('in-f') && b.folder_id && folders(p).some((f) => f.id === b.folder_id);
-    const after = y > 0.5;
     if (drag.kind === 'f') {
       // pasta largada sobre uma ferramenta de dentro de outra pasta: fica antes/depois dessa pasta
-      if (inF) { const f = folders(p).find((x) => x.id === b.folder_id); return { gid, folderId: null, anchor: f, after, mark: after ? 'tf-insa' : 'tf-insb' }; }
-      return { gid, folderId: null, anchor: b, after, mark: after ? 'tf-insa' : 'tf-insb' };
+      if (inF) { const f = folders(p).find((x) => x.id === b.folder_id); return { gid, folderId: null, anchor: f, after, mark: ins(after) }; }
+      return { gid, folderId: null, anchor: b, after, mark: ins(after) };
     }
-    return { gid, folderId: inF ? b.folder_id : null, anchor: b, after, mark: after ? 'tf-insa' : 'tf-insb' };
+    return { gid, folderId: inF ? b.folder_id : null, anchor: b, after, mark: ins(after) };
   };
   root.querySelectorAll('[data-stool], [data-fdrop], [data-gdrop]').forEach((t) => {
     t.addEventListener('dragover', (e) => {
       if (!drag) return; const w = where(t, e); if (!w) return;
       e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'move';
-      clear(); t.classList.add(w.mark);
+      clear(); (w.markEl || t).classList.add(w.mark);
     });
-    t.addEventListener('dragleave', (e) => { if (!t.contains(e.relatedTarget)) t.classList.remove('drop-on', 'tf-insb', 'tf-insa'); });
+    t.addEventListener('dragleave', (e) => { if (!t.contains(e.relatedTarget)) { t.classList.remove(...MARKS); t.closest('.pn-group')?.classList.remove('tf-insb', 'tf-insa'); } });
     t.addEventListener('drop', (e) => {
       if (!drag) return; const w = where(t, e); const d = drag; drag = null; clear();
       if (!w) return; e.preventDefault(); e.stopPropagation();
-      placeAt(p, d, w, redraw);
+      if (w.top) placeTop(p, d, w.anchorKey, w.after, redraw); else placeAt(p, d, w, redraw);
     });
   });
 }
