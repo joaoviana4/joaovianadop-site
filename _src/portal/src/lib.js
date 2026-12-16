@@ -287,6 +287,31 @@ function placeNear(box, anchor) {
   let y = r.bottom + 8; if (y + h > innerHeight - 8) y = r.top - h - 8 > 8 ? r.top - h - 8 : Math.max(8, innerHeight - h - 8);
   box.style.left = `${x}px`; box.style.top = `${y}px`;
 }
+// ---------- botão "voltar" do telemóvel ----------
+// No telemóvel (e na app instalada), o botão/gesto de voltar fecha a janela, o painel ou o menu que estiver aberto,
+// em vez de sair da app. Cada um junta uma entrada ao histórico (mesmo endereço) ao abrir e tira-a ao fechar.
+const BACK_OK = typeof matchMedia !== 'undefined' && (matchMedia('(pointer: coarse)').matches || matchMedia('(display-mode: standalone)').matches);
+const ovStack = []; let ovSkip = 0;
+function backOpen(close, kind) {
+  if (!BACK_OK) return () => {};
+  // uma janela que abre por cima de outra janela (#modal é um só) aproveita a mesma entrada
+  const top = ovStack[ovStack.length - 1];
+  if (kind === 'modal' && top?.kind === 'modal') { top.close = close; return top.done; }
+  const ent = { close, kind };
+  ent.done = (viaNav) => {
+    const i = ovStack.indexOf(ent); if (i < 0) return;
+    ovStack.splice(i, 1);
+    if (!viaNav && history.state?.portalOv) { ovSkip++; history.back(); }
+  };
+  ovStack.push(ent);
+  try { history.pushState({ ...(history.state || {}), portalOv: ovStack.length }, ''); } catch { /* nada */ }
+  return ent.done;
+}
+if (BACK_OK) addEventListener('popstate', (e) => {
+  if (ovSkip) { ovSkip--; e.stopImmediatePropagation(); return; }
+  const ent = ovStack.pop();
+  if (ent) { e.stopImmediatePropagation(); ent.close(); }
+});
 export function modal(html, { wide = false, onClose, anchor = null } = {}) {
   if (hostEl) { const h = hostEl; const fresh = Date.now() - hostAt < 5000; hostEl = null; if (fresh && h.isConnected) return hostedModal(h, html, { onClose }); }
   const root = $('#modal');
@@ -296,7 +321,8 @@ export function modal(html, { wide = false, onClose, anchor = null } = {}) {
   root.classList.add('open'); root.classList.toggle('anchored', !!near);
   if (near) placeNear(root.querySelector('.modal'), near);
   let done = false;
-  const close = () => { if (done) return; done = true; root.classList.remove('open', 'anchored'); root.innerHTML = ''; document.removeEventListener('keydown', onKey, true); window.removeEventListener('hashchange', close); onClose && onClose(); if (near?.isConnected) near.focus({ preventScroll: true }); };
+  const close = (ev) => { if (done) return; done = true; backDone(ev?.type === 'hashchange'); root.classList.remove('open', 'anchored'); root.innerHTML = ''; document.removeEventListener('keydown', onKey, true); window.removeEventListener('hashchange', close); onClose && onClose(); if (near?.isConnected) near.focus({ preventScroll: true }); };
+  const backDone = backOpen(() => close(), 'modal');
   const onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('.po')) { e.stopPropagation(); close(); } };
   document.addEventListener('keydown', onKey, true);
   // mudar de página fecha a janela (antes ficava aberta por cima da página nova)
@@ -330,14 +356,15 @@ export function sidePanel({ label = '', onClose, cls = '' } = {}) {
   document.body.append(el);
   requestAnimationFrame(() => el.classList.add('in'));
   let done = false;
-  const close = () => {
-    if (done) return; done = true;
+  const close = (ev) => {
+    if (done) return; done = true; backDone(ev?.type === 'hashchange');
     document.removeEventListener('keydown', onKey, true); window.removeEventListener('hashchange', close);
     document.querySelectorAll('.po').forEach((x) => x.__close?.());
     el.classList.remove('in'); el.classList.add('out'); setTimeout(() => el.remove(), 160);
     onClose && onClose();
   };
   const onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('#modal.open, .po, .pp-over')) { e.stopPropagation(); close(); } };
+  const backDone = backOpen(() => close(), 'panel');
   document.addEventListener('keydown', onKey, true);
   window.addEventListener('hashchange', close);
   // um clique fora que só serviu para fechar um popover não fecha o painel
@@ -375,12 +402,13 @@ export function popover(anchor, html, { onClose, cls = '', width, align = 'start
   anchor.setAttribute('aria-expanded', 'true');
   let done = false;
   const close = (refocus = false) => {
-    if (done) return; done = true; el.remove(); anchor.setAttribute('aria-expanded', 'false');
+    if (done) return; done = true; backDone(); el.remove(); anchor.setAttribute('aria-expanded', 'false');
     document.removeEventListener('pointerdown', out, true); document.removeEventListener('keydown', onKey, true); removeEventListener('resize', close);
     if (refocus && anchor.isConnected) anchor.focus();
     onClose && onClose();
   };
   el.__close = close;
+  const backDone = backOpen(() => close(), 'popover');
   const out = (e) => { if (!el.contains(e.target) && !anchor.contains(e.target)) { pvShutAt = Date.now(); close(); } };
   const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(true); } };
   setTimeout(() => document.addEventListener('pointerdown', out, true), 0);

@@ -254,11 +254,16 @@ function bindBody(body) {
   }));
 }
 
-function setView(v) {
+function setView(v, { fromBack = false } = {}) {
+  const prev = st.view;
   st.view = v; try { localStorage.setItem('portal-tasks-view', v); } catch {}
-  if (openProj()) history.pushState(null, '', location.pathname);
+  // cada mudança de separador fica no histórico: o "voltar" do telemóvel volta ao separador anterior em vez de sair da app
+  if (!fromBack && (prev !== v || openProj())) history.pushState({ mview: v }, '', location.pathname);
   draw(); window.scrollTo(0, 0);
 }
+// "voltar" do telemóvel: volta ao separador guardado nessa entrada do histórico (as janelas abertas fecham primeiro, em lib.js)
+if (!history.state?.mview) { try { history.replaceState({ ...(history.state || {}), mview: st.view }, '', location.href); } catch { /* nada */ } }
+window.addEventListener('popstate', (e) => { const v = e.state?.mview; if (v && v !== st.view && !openProj()) setView(v, { fromBack: true }); });
 
 async function addTask({ due = null, projectId = null } = {}) {
   const pid = projectId || openProj();
