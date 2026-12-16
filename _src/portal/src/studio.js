@@ -967,7 +967,7 @@ async function ensureDept(p, key) {
 const stripExtra = (p) => `${p.canEdit === false ? '<span class="ro-badge" title="Podes ver tudo o que te está aberto, mas não mudar nada">Só leitura</span>' : ''}`;
 function boardGroups(p) {
   // os mapas de luz não aparecem um a um: ficam todos na página "Mapas de luz" do departamento Imagem
-  const top = p._boards.filter((b) => !b.parent_id && b.kind !== 'mkt' && b.kind !== 'wrd' && b.kind !== 'lightmap');
+  const top = p._boards.filter((b) => !b.parent_id && b.kind !== 'mkt' && b.kind !== 'wrd' && b.kind !== 'lightmap' && b.kind !== 'avail');
   const hasMaps = p._boards.some((b) => b.kind === 'lightmap');
   const groups = (p.departments || []).map((d) => ({ ...d, boards: top.filter((b) => b.group_id === d.id), pages: [] }));
   const need = (key, mod) => { if (p.is_central || !(mod === 'mapas' ? hasMaps || ['equipamento', 'storyboard', 'shotlist'].some((k) => hasMod(p, k)) : hasMod(p, mod))) return; let g = groups.find((x) => x.id === (deptOf(p, key)?.id || key)); if (!g) { g = { id: key, ...FIXED_DEPTS[key], boards: [], pages: [], virtual: true }; groups.push(g); } g.pages.push(mod); };
@@ -992,7 +992,7 @@ function projectNav(p, active) {
   const base = projBase(p);
   navState.p = p; navState.active = active;
   const mods = p.is_central ? [['tarefas', 'Tarefas', ICON.task]] : modulesOf(p).filter((k) => (k !== 'orcamento' || p.canBudget) && k !== 'equipamento' && k !== 'aderecos' && k !== 'figurino' && shows(p, modKey(k))).map((k) => [modPath(p, k), modLabel(p, k), ICON[MODULES[k].icon]]);
-  const pages = [['geral', 'Visão geral', ICON.home], ...(p.is_central && isStaff() ? [['financas', 'Finanças', ICON.money]] : []), ...mods, ['atividade', 'Atividade', ICON.bell], ['equipa', p.is_central ? 'Equipa' : 'Equipa e convites', ICON.team], ...(isStaff() ? [['detalhes', 'Detalhes', ICON.info]] : [])];
+  const pages = [['geral', 'Visão geral', ICON.home], ...(p.is_central && isStaff() ? [['financas', 'Finanças', ICON.money]] : []), ...mods, ['atividade', 'Atividade', ICON.bell], ['equipa', p.is_central ? 'Equipa' : 'Equipa e disponibilidades', ICON.team], ...(isStaff() ? [['detalhes', 'Detalhes', ICON.info]] : [])];
   return `
     ${p._parent ? `<a class="pn-parent" href="#/p/${p._parent.id}">${ICON.back}<span>${esc(p._parent.name)}</span></a>` : ''}
     ${p.is_central ? `<div class="pn-h"><div><strong>${esc(p.name)}</strong>${p.client ? `<span class="muted small">${esc(p.client)}</span>` : ''}</div>${p.canEdit === false ? '<span class="ro-badge" title="Podes ver tudo o que te está aberto, mas não mudar nada">Só leitura</span>' : ''}${!p.is_central && isStaff() && p.canEdit !== false ? `<button type="button" class="icon-btn sm pn-mods" data-mods title="Páginas do projeto" aria-label="Juntar ou tirar páginas">${ICON.plus}</button>` : ''}</div>` : ''}
@@ -1238,6 +1238,7 @@ async function renderToolBodyNow(box, p, tool) {
   if (tool.kind === 'transport') (await lazy.transport()).transportTool(box, p, tool);
   if (tool.kind === 'distribution') (await import('./distribution.js')).distributionTool(box, p, tool);
   if (tool.kind === 'topics') (await import('./topics.js')).topicsTool(box, p, tool);
+  if (tool.kind === 'avail') { go(`${projBase(p)}/equipa/disponibilidades`); return; }
   if (tool.kind === 'calendar') (await import('./calendar.js')).calendarTool(box, p, tool);
   if (tool.kind === 'meetings') await (await import('./reunioes.js')).reunioesTool(box, p, tool);
   if (tool.kind === 'estrutura') {
@@ -1369,9 +1370,18 @@ async function renderRef(box, p, ref) {
 }
 
 async function renderPage(main, p, page, sub, { plain = false } = {}) {
-  const titles = { tarefas: 'Tarefas', equipa: p.is_central ? 'Equipa' : 'Equipa e convites', detalhes: 'Detalhes' };
+  const titles = { tarefas: 'Tarefas', equipa: p.is_central ? 'Equipa' : 'Equipa e disponibilidades', detalhes: 'Detalhes' };
   if (page === 'geral') return projectOverview(main, p, { plain });
   if (page === 'atividade') return activityPage(main, p);
+  // Equipa e disponibilidades: a equipa (como antes) e, ao lado, o calendário das disponibilidades (avail.js)
+  if (page === 'equipa' && !p.is_central) {
+    const disp = sub === 'disponibilidades';
+    main.innerHTML = `<div class="row between wrap-gap eqd-head"><h1 class="h1 pm-title">Equipa e disponibilidades</h1><div class="seg dark" role="tablist" aria-label="Ver">${[['', 'Equipa'], ['disponibilidades', 'Disponibilidades']].map(([k, l]) => `<button type="button" role="tab" aria-selected="${(k === 'disponibilidades') === disp}" data-eqtab="${k}">${l}</button>`).join('')}</div></div><div class="panel" data-body></div>`;
+    main.querySelectorAll('[data-eqtab]').forEach((b) => b.addEventListener('click', () => go(`${projBase(p)}/equipa${b.dataset.eqtab ? '/' + b.dataset.eqtab : ''}`)));
+    const body = main.querySelector('[data-body]');
+    if (disp) return (await import('./avail.js')).availPage(body, p);
+    return projectTeam(body, p);
+  }
   if (page === 'financas' && p.is_central && isStaff()) return (await lazy.finance()).financePage(main, sub);
   if (page === 'orcamento' && p.canBudget) {
     const folder = isFolder(p);
@@ -1442,7 +1452,7 @@ async function projectOverview(main, p, { plain = false } = {}) {
   const tasks = (allTasks || []).filter((t) => t.status !== 'done');
   const cover = p.cover_path ? coverMap[p.cover_path] : null;
   const ph = phaseOf(p);
-  const top = p._boards.filter((b) => !b.parent_id && b.kind !== 'mkt' && b.kind !== 'wrd' && b.kind !== 'lightmap');
+  const top = p._boards.filter((b) => !b.parent_id && b.kind !== 'mkt' && b.kind !== 'wrd' && b.kind !== 'lightmap' && b.kind !== 'avail');
   const nMaps = p._boards.filter((b) => b.kind === 'lightmap').length && (p.is_central || shows(p, modKey('mapas'))) ? p._boards.filter((b) => b.kind === 'lightmap').length : 0;
   const allTop = top.length;
   if (!p.is_central) top.splice(0, top.length, ...top.filter((b) => shows(p, toolKey(b), b.kind)));

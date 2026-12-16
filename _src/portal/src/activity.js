@@ -176,7 +176,7 @@ const PAGES = [['budget', 'Orçamento'], ['task', 'Tarefas'], ['scene', 'Cenas /
 export async function activityPage(main, p) {
   const { loadPeople } = await import('./tasks.js');
   const people = await loadPeople().catch(() => []);
-  const tools = (p._boards || []).filter((b) => b.kind !== 'mkt');
+  const tools = (p._boards || []).filter((b) => b.kind !== 'mkt' && b.kind !== 'avail');
   const f = { actor: '', page: '' };
   main.innerHTML = `<div class="row between wrap-gap"><div><h1 class="h1 pm-title">Atividade</h1><p class="muted">Quem mexeu em quê neste projeto. Alterações seguidas da mesma pessoa na mesma coisa aparecem juntas.</p></div></div>
     <div class="row wrap-gap act-filters">

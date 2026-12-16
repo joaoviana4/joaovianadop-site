@@ -21,8 +21,8 @@ export async function projectSearch(p, base) {
   const items = [];
   const add = (group, title, sub, href, icon) => items.push({ group, title, sub, href, icon, k: norm(`${title} ${sub}`) });
   modulesOf(p).forEach((k) => add('Páginas', modLabel(p, k), MODULES[k].desc || '', `${base}/${modPath(p, k)}`, ICON[MODULES[k].icon]));
-  [['atividade', 'Atividade'], ['equipa', 'Equipa e convites'], ['detalhes', 'Detalhes']].forEach(([k, l]) => add('Páginas', l, '', `${base}/${k}`, ICON.info));
-  (p._boards || []).forEach((b) => add('Ferramentas', b.title || 'Sem nome', b.kind === 'wrd' ? 'Moodboard' : '', b.kind === 'board' || b.kind === 'wrd' || !b.kind ? `${base}/b/${b.id}` : `${base}/f/${b.id}`, ICON.board));
+  [['atividade', 'Atividade'], ['equipa', 'Equipa e disponibilidades'], ['equipa/disponibilidades', 'Disponibilidades da equipa'], ['detalhes', 'Detalhes']].forEach(([k, l]) => add('Páginas', l, '', `${base}/${k}`, ICON.info));
+  (p._boards || []).filter((b) => b.kind !== 'avail').forEach((b) => add('Ferramentas', b.title || 'Sem nome', b.kind === 'wrd' ? 'Moodboard' : '', b.kind === 'board' || b.kind === 'wrd' || !b.kind ? `${base}/b/${b.id}` : `${base}/f/${b.id}`, ICON.board));
   (sc.data || []).forEach((s) => add(fic ? 'Cenas' : 'Secções', `${fic ? `${s.number} ` : ''}${s.heading || 'Sem nome'}`, s.time_of_day || '', `${base}/${fic ? 'cenas' : 'seguimento'}/${s.id}`, ICON.list));
   (sh.data || []).forEach((x) => add('Planos', x.code || 'Plano', [x.framing, x.description].filter(Boolean).join(' · '), `${base}/plano/${x.id}`, ICON.camera));
   (ch.data || []).forEach((c) => { add(c.info?.extra ? 'Figurantes' : fic ? 'Personagens' : 'Elenco', c.name, c.actor || '', `${base}/${fic ? 'personagens' : 'elenco'}/${c.id}`, ICON.team); (c.info?.wardrobe?.costumes || []).forEach((k) => add('Figurino', k.name || 'Figurino', c.name, `${base}/figurino/${c.id}`, ICON.hanger)); });

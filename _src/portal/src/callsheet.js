@@ -269,7 +269,7 @@ function peoplePicker(main, p, d, save) {
       .map((c) => ({ c, s: score(c) })).sort((a, b) => b.s - a.s || a.c.name.localeCompare(b.c.name, 'pt')).map((x) => x.c);
     sel = Math.min(sel, Math.max(0, items.length - 1));
     box.innerHTML = `<div class="cs-pp-h"><span>Escolhe uma pessoa (ou escreve o nome)</span><button type="button" class="icon-btn sm" data-ppx title="Fechar a lista (Esc)" aria-label="Fechar a lista">${ICON.close}</button></div>` + (items.length ? items.map((c, k) => `<button type="button" class="cs-pp-i ${k === sel ? 'on' : ''}" data-k="${k}"><span><b>${esc(c.name)}</b><small>${esc(c.kind === 'crew' ? (c.job || c.dept || 'Equipa') : c.role ? `${c.role}${c.kind === 'extra' ? ' · figurante' : ''}` : 'Elenco')}</small></span><span class="cs-pp-ph">${esc(c.phone || 'sem telefone')}</span></button>`).join('')
-      : `<p class="muted small">Ninguém com esse nome na equipa. Junta as pessoas em Equipa e convites.</p>`);
+      : `<p class="muted small">Ninguém com esse nome na equipa. Junta as pessoas em Equipa e disponibilidades.</p>`);
     box.querySelector('[data-ppx]').addEventListener('mousedown', (e) => { e.preventDefault(); close(); });
     box.querySelectorAll('[data-k]').forEach((b) => b.addEventListener('mousedown', (e) => { e.preventDefault(); pick(items[+b.dataset.k]); }));
   };
@@ -455,7 +455,7 @@ export function callsheetTool(main, p, tool, { edit = false } = {}) {
     // contactos da equipa: escolhe-se a pessoa e entra "Nome - telefone" com a função (o elenco vai na tabela do elenco)
     main.querySelectorAll('[data-pickc]').forEach((b) => b.addEventListener('click', async () => {
       const list = (await projectContacts(p)).filter((c) => c.kind === 'crew');
-      if (!list.length) return toast('Ainda não há pessoas da equipa no projeto. Junta-as em Equipa e convites.');
+      if (!list.length) return toast('Ainda não há pessoas da equipa no projeto. Junta-as em Equipa e disponibilidades.');
       const m = modal(`<h2>Juntar contactos da equipa</h2><p class="muted small">As pessoas da equipa do projeto. Para mudar um número, muda-o na pessoa e volta a juntar.</p>
         <div class="cs-cpick">${list.map((c, i) => `<label class="cs-cpi"><input type="checkbox" value="${i}" ${d.contacts.some((x) => x.value === nameWithPhone(c)) ? 'checked disabled' : ''}><span><b>${esc(c.name)}</b><small class="muted">${esc([c.job, c.phone || 'sem telefone'].filter(Boolean).join(' · '))}</small></span></label>`).join('')}</div>
         <div class="row end"><button type="button" class="btn ghost" data-close>Cancelar</button><button type="button" class="btn primary" data-ok>Juntar</button></div>`, { wide: true });
