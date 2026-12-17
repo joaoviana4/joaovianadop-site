@@ -779,7 +779,8 @@ export async function estruturaTool(home, p, tool, opts = {}) {
 
   box.innerHTML = '<p class="muted">A carregar…</p>';
   // quem saiu em ecrã inteiro volta a encontrar o Brainstorm em ecrã inteiro, logo desde o início (sem piscar)
-  try { if (localStorage.getItem(FKEY) === '1') setFs(true); } catch { /* nada */ }
+  // abre sempre em ecrã inteiro (é assim que se trabalha no Brainstorm); Esc ou «Sair do ecrã inteiro» sai só desta vez
+  setFs(true);
   const obs = new MutationObserver(() => { if (!document.body.contains(home)) { st.dead = true; if (rt) sb.removeChannel(rt); fsHost?.remove(); document.removeEventListener('paste', onPaste); document.removeEventListener('keydown', onKey); document.removeEventListener('pointerdown', onDocDown, true); document.body.classList.remove('es-fs-on'); obs.disconnect(); } });
   obs.observe(document.body, { childList: true, subtree: true });
   await load();

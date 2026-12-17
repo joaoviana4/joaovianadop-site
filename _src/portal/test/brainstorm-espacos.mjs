@@ -24,6 +24,7 @@ const BIG = '/tmp/es-big.png'; fs.writeFileSync(BIG, png(1800, 1000, [90, 120, 1
 const files = Object.fromEntries([5, 6, 7, 8].map((i) => [`p/big${i}.jpg`, BIG]));
 const { b, page, errs } = await launch(db, { rpc, files });
 const pg = await page(B + `#/p/${P}/f/${T}`); await pg.setViewportSize({ width: 1440, height: 900 }); await pg.waitForTimeout(4500);
+await pg.mouse.move(720, 450); await pg.waitForTimeout(400); // o Brainstorm abre em ecrã inteiro: o rato no canto esquerdo abriria as páginas do projeto
 // espaço entre o fim da última coluna da secção da esquerda e a secção seguinte
 const gap = () => pg.evaluate(() => {
   const kids = [...document.querySelectorAll('.es-colsz > *')]; const fb = document.querySelector('.es-colsz > .es-secb.focus'); if (!fb) return 'sem foco';
