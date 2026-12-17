@@ -658,7 +658,9 @@ export async function estruturaTool(home, p, tool, opts = {}) {
     let hideT;
     const show = () => { clearTimeout(hideT); side.classList.add('open'); };
     const hide = () => { hideT = setTimeout(() => side.classList.remove('open'), 250); };
-    box.querySelector('[data-edge]').addEventListener('mouseenter', show);
+    const edge = box.querySelector('[data-edge]'); edge.addEventListener('mouseenter', show);
+    // o rato passou pela beira e foi para o lado contrário (ou já lá estava quando o ecrã inteiro abriu): fecha
+    edge.addEventListener('mouseleave', (e) => { if (!side.contains(e.relatedTarget)) hide(); });
     side.addEventListener('mouseenter', show); side.addEventListener('mouseleave', hide);
     box.querySelector('[data-sideopen]')?.addEventListener('click', show);
     side.addEventListener('click', (e) => { if (e.target.closest('a[href]')) setTimeout(() => setFsOffOnLeave(), 0); });
