@@ -1482,3 +1482,12 @@ a.po-it { text-decoration: none; }
 .es-colsz > .es-secb.focus:not(:has(.es-col)) { margin-right: 0; }
 /* sem "íman" nas colunas: o zoom fica preso ao rato em vez de saltar para a coluna mais próxima */
 .es-cols { scroll-snap-type: none; }
+/* Brainstorm: a largura de cada secção conta-se pelo número de colunas (n × coluna + espaços), não se mede pelo conteúdo.
+   Medir pelo conteúdo dava espaços diferentes em cada secção nalguns browsers (ex.: Firefox): imagens grandes e textos
+   compridos "esticavam" a secção mesmo com as colunas a 290 px. */
+.es-colsz { --colw: 290px; --colgap: 14px; }
+.es-colsz .es-col { width: var(--colw); flex: 0 0 var(--colw); }
+.es-colsz > .es-secb { display: block; width: calc(var(--n, 0) * var(--colw) + max(var(--n, 0) - 1, 0) * var(--colgap)); transition: width .24s ease, opacity .18s ease, margin-left .24s ease; }
+.es-colsz > .es-secb.folded { width: 0; }
+.es-colsz > .es-secb > .es-secbi { width: 100%; gap: var(--colgap); }
+@media (max-width: 640px) { .es-colsz { --colw: 82vw; } }
