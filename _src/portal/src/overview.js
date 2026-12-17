@@ -93,6 +93,25 @@ export function situationData(p, tasksP) {
 // ---------- visão geral da etapa Brainstorm ----------
 // Mostra o que é desta etapa: as questões por resolver (Tarefas por tema), os boards de ideias e de pesquisa,
 // as últimas ideias que entraram e quem está com o quê — em vez dos números da pré-produção.
+// Questões a resolver / Quem está com o quê: "Resumo" (uma linha compacta; tocar abre ali mesmo) ou "Lista" (tudo à vista).
+// A escolha fica neste computador.
+const ovMode = (k) => { try { return localStorage.getItem(`ov-mode:${k}`) === 'list' ? 'list' : 'sum'; } catch { return 'sum'; } };
+const modeSeg = (k) => `<div class="ov-seg" role="radiogroup" aria-label="Como ver">${[['sum', 'Resumo'], ['list', 'Lista']].map(([m, l]) => `<button type="button" role="radio" data-ovmode="${k}:${m}" aria-checked="${ovMode(k) === m}">${l}</button>`).join('')}</div>`;
+function bindOvModes(root) {
+  root.querySelectorAll('[data-ovmode]').forEach((b) => b.addEventListener('click', () => {
+    const [k, m] = b.dataset.ovmode.split(':'); try { localStorage.setItem(`ov-mode:${k}`, m); } catch { /* nada */ }
+    const sec = b.closest('[data-mode]'); if (sec) sec.dataset.mode = m;
+    b.parentElement.querySelectorAll('[data-ovmode]').forEach((x) => x.setAttribute('aria-checked', String(x === b)));
+  }));
+  // os blocos podem ser mudados de sítio pela vista geral: procura sempre dentro do próprio bloco
+  const toggle = (from, id, on) => {
+    const sec = from.closest('[data-mode]') || root;
+    const panel = sec.querySelector(`[data-ovpanel="${CSS.escape(id)}"]`); const chip = sec.querySelector(`[data-ovopen="${CSS.escape(id)}"]`);
+    if (!panel || !chip) return; on = on ?? panel.hidden; panel.hidden = !on; chip.setAttribute('aria-expanded', String(on));
+  };
+  root.querySelectorAll('[data-ovopen]').forEach((b) => b.addEventListener('click', () => toggle(b, b.dataset.ovopen)));
+  root.querySelectorAll('[data-ovclose]').forEach((b) => b.addEventListener('click', () => toggle(b, b.dataset.ovclose, false)));
+}
 async function mountBrainstorm(box, p, base, { onBlocks } = {}) {
   box.innerHTML = '<p class="muted">A preparar o Brainstorm…</p>';
   const inBrain = (b) => (p.layouts?.phases?.[`tool:${b.id}`] || []).includes('brain');
@@ -122,13 +141,19 @@ async function mountBrainstorm(box, p, base, { onBlocks } = {}) {
       <div class="ov-kpi"><span class="k-ic">${ICON.image}</span><strong>${imgs.length}</strong><span>${imgs.length === 1 ? 'referência visual' : 'referências visuais'}</span></div>
       <div class="ov-kpi"><span class="k-ic">${ICON.list}</span><strong>${[...colOf.keys()].length}</strong><span>${[...colOf.keys()].length === 1 ? 'tema' : 'temas'}</span></div>
     </div></div>
-    <div data-blk="b-topics"><section class="panel ov-bt">
-      <div class="row between"><h2 class="h3">Questões a resolver</h2>${T[0] ? `<a class="small" href="${base}/f/${T[0].id}">Abrir</a>` : ''}</div>
-      ${colOf.size ? (() => { const cols = [...colOf.values()]; const withT = cols.filter((c) => openT.some((t) => t.entity_id === c.id)); const empty = cols.filter((c) => !openT.some((t) => t.entity_id === c.id));
-        return `${withT.length ? `<div class="bt-list">${withT.map((c) => { const ts = openT.filter((t) => t.entity_id === c.id).sort((x, y) => (x.due || '9999').localeCompare(y.due || '9999'));
-          return `<section class="bt-g" style="--tc:${esc(c.color)}"><div class="bt-gh"><i></i><b>${esc(c.title)}</b><span>${ts.length}</span></div>
-            <ul>${ts.map((t) => { const du = dueInfo(t.due, t.status); return `<li><a href="${base}/f/${c.board.id}"><i class="bt-dot"></i><span class="bt-t">${esc(t.title)}</span>${whoChips(t, people, { names: true, size: 'xs' })}${t.due ? `<span class="due due-${du.tone}">${esc(du.label)}</span>` : ''}</a></li>`; }).join('')}</ul></section>`; }).join('')}</div>` : `<p class="muted small">${doneT ? `Tudo resolvido (${doneT}).` : 'Ainda não há questões.'}</p>`}
-        ${empty.length && withT.length ? `<p class="bt-empty muted small">Sem questões: ${empty.map((c) => `<span style="--tc:${esc(c.color)}"><i></i>${esc(c.title)}</span>`).join('')}</p>` : ''}`; })()
+    <div data-blk="b-topics"><section class="panel ov-bt" data-mode="${ovMode('bt')}">
+      <div class="row between ov-hd"><h2 class="h3">Questões a resolver</h2><div class="row ov-hdr">${colOf.size ? modeSeg('bt') : ''}${T[0] ? `<a class="small" href="${base}/f/${T[0].id}">Abrir</a>` : ''}</div></div>
+      ${colOf.size ? (() => { const cols = [...colOf.values()]; const tsOf = (c) => openT.filter((t) => t.entity_id === c.id).sort((x, y) => (x.due || '9999').localeCompare(y.due || '9999'));
+        const withT = cols.filter((c) => tsOf(c).length); const empty = cols.filter((c) => !tsOf(c).length);
+        const qList = (c, ts) => `<ul>${ts.map((t) => { const du = dueInfo(t.due, t.status); return `<li><a href="${base}/f/${c.board.id}"><i class="bt-dot"></i><span class="bt-t">${esc(t.title)}</span>${whoChips(t, people, { names: true, size: 'xs' })}${t.due ? `<span class="due due-${du.tone}">${esc(du.label)}</span>` : ''}</a></li>`; }).join('')}</ul>`;
+        // resumo: uma linha com cada tema e quantas questões tem; tocar abre as questões desse tema ali mesmo
+        const sum = withT.length ? `<div class="ov-sum">
+            <div class="ov-chips">${withT.map((c) => `<button type="button" class="ov-chip" data-ovopen="bt:${c.id}" aria-expanded="false" style="--tc:${esc(c.color)}"><i></i><b>${esc(c.title)}</b><span>${plural(tsOf(c).length, 'por resolver', 'por resolver')}</span></button>`).join('')}${empty.map((c) => `<span class="ov-chip none" style="--tc:${esc(c.color)}"><i></i><b>${esc(c.title)}</b><span>nenhuma</span></span>`).join('')}</div>
+            ${withT.map((c) => `<section class="bt-g ov-open" data-ovpanel="bt:${c.id}" hidden style="--tc:${esc(c.color)}"><div class="bt-gh"><i></i><b>${esc(c.title)}</b><span>${tsOf(c).length}</span><button type="button" class="link-btn ov-x" data-ovclose="bt:${c.id}">Fechar</button></div>${qList(c, tsOf(c))}</section>`).join('')}
+          </div>` : '';
+        const list = withT.length ? `<div class="bt-list">${withT.map((c) => `<section class="bt-g" style="--tc:${esc(c.color)}"><div class="bt-gh"><i></i><b>${esc(c.title)}</b><span>${tsOf(c).length}</span></div>${qList(c, tsOf(c))}</section>`).join('')}</div>
+          ${empty.length ? `<p class="bt-empty muted small">Sem questões: ${empty.map((c) => `<span style="--tc:${esc(c.color)}"><i></i>${esc(c.title)}</span>`).join('')}</p>` : ''}` : '';
+        return withT.length ? `<div class="ov-v-sum">${sum}</div><div class="ov-v-list">${list}</div>` : `<p class="muted small">${doneT ? `Tudo resolvido (${doneT}).` : 'Ainda não há questões.'}</p>`; })()
         : `<div class="empty-box sm"><p>Ainda não há um quadro de temas.</p></div>`}
     </section></div>
     <div data-blk="b-boards"><section class="panel ov-bb">
@@ -141,13 +166,20 @@ async function mountBrainstorm(box, p, base, { onBlocks } = {}) {
       <div class="row between"><h2 class="h3">Últimas ideias</h2></div>
       ${ideas.length ? `<ul class="bi-list">${ideas.map((c) => { const [h, ...rest] = String(c.data.text).split('\n'); return `<li><a href="${base}/b/${c.board_id}"><b>${esc(h.slice(0, 90))}</b>${rest.join(' ').trim() ? `<span>${esc(rest.join(' ').trim().slice(0, 140))}</span>` : ''}<em>${esc(boardName(c.board_id))} · ${fmtDate(String(c.updated_at || '').slice(0, 10))}</em></a></li>`; }).join('')}</ul>` : '<p class="muted small">As notas que forem entrando nos boards aparecem aqui.</p>'}
     </section></div>
-    <div data-blk="b-who"><section class="panel ov-who">
-      <div class="row between"><h2 class="h3">Quem está com o quê</h2><a class="small" href="${base}/tarefas">Todas as tarefas</a></div>
+    <div data-blk="b-who"><section class="panel ov-who" data-mode="${ovMode('who')}">
       ${(() => { const by = new Map(); openT.forEach((t) => (t.for_all ? ['__all'] : taskPeople(t).length ? taskPeople(t) : ['']).forEach((k) => by.set(k, [...(by.get(k) || []), t])));
-        if (!by.size) return '<p class="muted small">Ainda ninguém tem questões atribuídas. Atribui-as nas Tarefas por tema.</p>';
-        return `<ul class="ov-people">${[...by.entries()].sort((a, b) => (a[0] === '') - (b[0] === '') || b[1].length - a[1].length).map(([k, list]) => { const who = people.find((x) => x.id === k);
-          return `<li class="${k ? '' : 'nobody'}"><div class="ovp-h">${k === '__all' ? `<span class="avatar sm">∀</span>` : av(who)}<strong>${k === '__all' ? 'Toda a equipa' : k ? esc(who?.display_name || 'Alguém') : 'Sem pessoa'}</strong><span class="muted small">${plural(list.length, 'questão', 'questões')}</span></div>
-            <ul class="ovp-t">${list.slice(0, 3).map((t) => `<li><a href="${T[0] ? `${base}/f/${T[0].id}` : `${base}/tarefas`}"><i class="dot" style="--g:${esc(colOf.get(t.entity_id)?.color || '#888')}"></i><span>${esc(t.title)}</span></a></li>`).join('')}</ul></li>`; }).join('')}</ul>`; })()}
+        const head = (seg) => `<div class="row between ov-hd"><h2 class="h3">Quem está com o quê</h2><div class="row ov-hdr">${seg ? modeSeg('who') : ''}<a class="small" href="${base}/tarefas">Todas as tarefas</a></div></div>`;
+        if (!by.size) return `${head(false)}<p class="muted small">Ainda ninguém tem questões atribuídas. Atribui-as nas Tarefas por tema.</p>`;
+        const rows = [...by.entries()].sort((a, b) => (a[0] === '') - (b[0] === '') || b[1].length - a[1].length);
+        const nameOf = (k) => (k === '__all' ? 'Toda a equipa' : k ? people.find((x) => x.id === k)?.display_name || 'Alguém' : 'Sem pessoa');
+        const avOf = (k) => (k === '__all' ? '<span class="avatar sm">∀</span>' : k ? av(people.find((x) => x.id === k)) : '<span class="avatar sm ov-nobody">?</span>');
+        const href = T[0] ? `${base}/f/${T[0].id}` : `${base}/tarefas`;
+        const item = (t) => `<li><a href="${href}"><i class="dot" style="--g:${esc(colOf.get(t.entity_id)?.color || '#888')}"></i><span>${esc(t.title)}</span></a></li>`;
+        const sum = `<div class="ov-sum"><div class="ov-chips">${rows.map(([k, list]) => `<button type="button" class="ov-chip who ${k ? '' : 'nobody'}" data-ovopen="who:${k || '_'}" aria-expanded="false">${avOf(k)}<b>${esc(nameOf(k))}</b><span>${plural(list.length, 'questão', 'questões')}</span></button>`).join('')}</div>
+          ${rows.map(([k, list]) => `<section class="ov-open ovp-open" data-ovpanel="who:${k || '_'}" hidden><div class="ovp-h">${avOf(k)}<strong>${esc(nameOf(k))}</strong><span class="muted small">${plural(list.length, 'questão', 'questões')}</span><button type="button" class="link-btn ov-x" data-ovclose="who:${k || '_'}">Fechar</button></div><ul class="ovp-t">${list.map(item).join('')}</ul></section>`).join('')}</div>`;
+        const lst = `<ul class="ov-people">${rows.map(([k, list]) => `<li class="${k ? '' : 'nobody'}"><div class="ovp-h">${avOf(k)}<strong>${esc(nameOf(k))}</strong><span class="muted small">${plural(list.length, 'questão', 'questões')}</span></div>
+            <ul class="ovp-t">${list.slice(0, 3).map(item).join('')}</ul></li>`).join('')}</ul>`;
+        return `${head(true)}<div class="ov-v-sum">${sum}</div><div class="ov-v-list">${lst}</div>`; })()}
     </section></div>
   </div>`;
   const defs = [
@@ -158,6 +190,7 @@ async function mountBrainstorm(box, p, base, { onBlocks } = {}) {
     { id: 'b-who', label: 'Quem está com o quê', w: 7, icon: ICON.team },
   ];
   const root = box.querySelector('[data-lay]');
+  bindOvModes(root);
   if (onBlocks) {
     const els = new Map([...root.querySelectorAll(':scope > [data-blk]')].map((e) => [e.dataset.blk, e]));
     onBlocks(defs.filter((d) => els.has(d.id)).map((d) => ({ ...d, el: els.get(d.id) })));
