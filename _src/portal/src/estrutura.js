@@ -36,6 +36,10 @@ export async function estruturaTool(home, p, tool, opts = {}) {
   // vista das cenas: colunas (tudo de cada cena) ou cartões (todas lado a lado, para ver o filme inteiro e reorganizar)
   const VKEY = `es-view:${tool.id}`;
   st.view = (() => { try { return localStorage.getItem(VKEY) === 'cards' ? 'cards' : 'cols'; } catch { return 'cols'; } })();
+  // cada vista tem o seu zoom (colunas a 44% para ver muitas; os cartões precisam de outro)
+  const zKey = () => (st.view === 'cards' ? `${ZKEY}:cards` : ZKEY);
+  const readZoom = () => { try { const v = parseFloat(localStorage.getItem(zKey())); return Number.isFinite(v) ? Math.min(1.5, Math.max(0.3, v)) : 1; } catch { return 1; } };
+  st.zoom = readZoom();
 
   // ---------- dados ----------
   const scenes = () => st.items.filter((c) => c.kind === 'column' && c.data?.scene).sort((a, b) => (a.data.scene.order ?? 0) - (b.data.scene.order ?? 0));
@@ -330,11 +334,11 @@ export async function estruturaTool(home, p, tool, opts = {}) {
   // zoom à volta de um ponto (o rato, ou o centro do que se vê): o que está debaixo dele fica no mesmo sítio
   function setZoom(z, at) {
     const old = st.zoom;
-    st.zoom = Math.round(Math.min(1.5, Math.max(0.3, z)) * 100) / 100; try { localStorage.setItem(ZKEY, String(st.zoom)); } catch { /* nada */ }
-    const cols = box.querySelector('.es-cols'); const r = cols?.getBoundingClientRect();
+    st.zoom = Math.round(Math.min(1.5, Math.max(0.3, z)) * 100) / 100; try { localStorage.setItem(zKey(), String(st.zoom)); } catch { /* nada */ }
+    const cols = box.querySelector('.es-cols') || box.querySelector('.es-cards'); const r = cols?.getBoundingClientRect();
     let pt = at; if (!pt && r) pt = { x: r.left + (Math.min(r.right, innerWidth) - r.left) / 2, y: (Math.max(r.top, 0) + Math.min(r.bottom, innerHeight)) / 2 };
     // a coluna (ou a barra da secção) debaixo do ponto, e onde o ponto está dentro dela
-    let el = pt ? document.elementFromPoint(pt.x, pt.y) : null; el = el && cols?.contains(el) ? (el.closest('.es-col') || [...(cols.querySelector('.es-colsz') || cols).children].find((c) => c.contains(el))) : null;
+    let el = pt ? document.elementFromPoint(pt.x, pt.y) : null; el = el && cols?.contains(el) ? (el.closest('.es-col, .es-ic') || [...(cols.querySelector('.es-colsz, .es-cardsz') || cols).children].find((c) => c.contains(el))) : null;
     const r0 = el?.getBoundingClientRect(); const fx = r0 ? (pt.x - r0.left) / (r0.width || 1) : 0, fy = r0 ? (pt.y - r0.top) / (r0.height || 1) : 0;
     const es = box.querySelector('.es'); if (es) es.style.setProperty('--esz', st.zoom);
     if (el && old !== st.zoom) {
@@ -352,7 +356,11 @@ export async function estruturaTool(home, p, tool, opts = {}) {
     else { fsHost?.remove(); fsHost = null; box = home; }
     if (st.loaded) draw(); else box.innerHTML = `<div class="es ${on ? 'fs' : ''}"><p class="muted">A carregar…</p></div>`;
   }
-  const onKey = (e) => { if (e.key === 'Escape' && st.fs && !document.querySelector('#modal.open')) setFs(false); };
+  const onKey = (e) => {
+    if (e.key === 'Escape' && st.fs && !document.querySelector('#modal.open')) setFs(false);
+    // em ecrã inteiro, Ctrl/⌘ + «+», «−» e «0» fazem zoom às cenas (e não à página)
+    if (st.fs && (e.ctrlKey || e.metaKey) && !e.altKey && ['+', '=', '-', '_', '0'].includes(e.key)) { e.preventDefault(); setZoom(e.key === '0' ? 1 : st.zoom * (e.key === '-' || e.key === '_' ? 1 / 1.1 : 1.1)); }
+  };
   document.addEventListener('keydown', onKey);
 
   // cena nova: no fim da secção indicada (ou da última secção, se houver)
@@ -427,7 +435,7 @@ export async function estruturaTool(home, p, tool, opts = {}) {
     box.querySelectorAll('[data-addscene]').forEach((b) => b.addEventListener('click', () => addScene()));
     // clicar no nome de uma secção (em cima): passa a ser a secção de trabalho, à esquerda
     box.querySelectorAll('[data-secgo]').forEach((b) => b.addEventListener('click', () => focusSec(b.dataset.secgo)));
-    box.querySelectorAll('[data-esview]').forEach((b) => b.addEventListener('click', () => { if (st.view === b.dataset.esview) return; st.view = b.dataset.esview; try { localStorage.setItem(VKEY, st.view); } catch { /* nada */ } st.cardTop = 0; draw(); }));
+    box.querySelectorAll('[data-esview]').forEach((b) => b.addEventListener('click', () => { if (st.view === b.dataset.esview) return; st.view = b.dataset.esview; try { localStorage.setItem(VKEY, st.view); } catch { /* nada */ } st.zoom = readZoom(); st.cardTop = 0; draw(); }));
     box.querySelectorAll('[data-cardgo]').forEach((b) => b.addEventListener('click', () => box.querySelector(`[data-cardsec="${b.dataset.cardgo}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })));
     // + : juntar uma cena (na secção de trabalho) ou uma secção
     box.querySelector('[data-esadd]')?.addEventListener('click', (e) => {
@@ -437,7 +445,12 @@ export async function estruturaTool(home, p, tool, opts = {}) {
     });
     box.querySelector('[data-fs]')?.addEventListener('click', () => setFs(!st.fs));
     box.querySelectorAll('[data-zoom]').forEach((b) => b.addEventListener('click', () => setZoom(+b.dataset.zoom ? st.zoom + 0.1 * +b.dataset.zoom : 1)));
-    box.querySelector('.es-cols')?.addEventListener('wheel', (e) => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); setZoom(st.zoom * (e.deltaY < 0 ? 1.08 : 1 / 1.08), { x: e.clientX, y: e.clientY }); }, { passive: false });
+    // Ctrl/⌘ + roda (ou o gesto de aproximar do trackpad) em qualquer sítio da ferramenta: zoom às cenas, nunca à página
+    const esEl = box.querySelector('.es');
+    esEl?.addEventListener('wheel', (e) => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); setZoom(st.zoom * (e.deltaY < 0 ? 1.08 : 1 / 1.08), { x: e.clientX, y: e.clientY }); }, { passive: false });
+    // Safari (gesto do trackpad)
+    let gz = 1; esEl?.addEventListener('gesturestart', (e) => { e.preventDefault(); gz = st.zoom; });
+    esEl?.addEventListener('gesturechange', (e) => { e.preventDefault(); setZoom(gz * e.scale, { x: e.clientX, y: e.clientY }); });
     box.querySelectorAll('[data-showrole]').forEach((b) => b.addEventListener('click', () => { const c = colOf(b); st.showRole[c.id + b.dataset.showrole] = true; draw(); box.querySelector(`[data-sc="${c.id}"] [data-role="${b.dataset.showrole}"]`)?.focus(); }));
     box.querySelector('[data-esnewb]')?.addEventListener('click', newBoard);
     box.querySelector('[data-reset]')?.addEventListener('click', () => {
