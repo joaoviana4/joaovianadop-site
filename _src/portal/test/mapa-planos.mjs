@@ -76,11 +76,23 @@ const path = await pg.evaluate(() => document.querySelectorAll('[data-mark]').le
 ok(path === 2, `Ana com ${path} marcas`);
 ok(await pg.locator('[data-play]').isVisible(), 'botão Movimento aparece');
 
+// 4b. o Rui anda depois da Ana; a câmara 1.1 segue o Rui
+await clickAt(1.4, 0.3); await pg.waitForTimeout(150);
+await pg.click('[data-marks]'); await clickAt(2.6, 1.2); await pg.keyboard.press('Escape'); await pg.waitForTimeout(200);
+await pg.selectOption('.lm-props [data-after]', { label: 'Depois de Ana' }); await pg.waitForTimeout(250);
+const bars = await pg.$$eval('.lm-tl-tr i', (els) => els.map((e) => [parseFloat(e.style.left), parseFloat(e.style.width)]));
+ok(bars.length === 2 && bars[1][0] >= bars[0][0] + bars[0][1] - 0.5, `linha de tempo: Ana ${bars[0]?.map(Math.round)}%, Rui ${bars[1]?.map(Math.round)}% (começa quando a Ana acaba)`);
+ok(/Anda de 2,4 s/.test(await pg.locator('.lm-props').innerText()), 'o Rui anda depois dos 2,4 s da Ana');
+await clickAt(0.45, 3.2); await pg.waitForTimeout(150);
+await pg.selectOption('.lm-props select[data-k="aim"]', { label: 'Rui' }); await pg.waitForTimeout(2300);
+ok(/Segue Rui/.test(await pg.locator('.lm-cv-n').textContent()), 'vista: a câmara segue o Rui');
+const pan = log.filter((x) => x.patch === 'shots' && x.body.movement).pop(); ok(pan?.body?.movement === 'Panorâmica', 'o plano 1.1 recebe "Panorâmica"');
+
 // 5. animação: a meio, a vista da câmara mostra a Ana noutro sítio
 await clickAt(0.45, 3.2); await pg.waitForTimeout(150);
-await pg.click('[data-play]'); await pg.waitForTimeout(900);
+await pg.click('[data-play]'); await pg.waitForTimeout(2900);
 await pg.screenshot({ path: `${SHOTS}/mp-2-anim.png` });
-await pg.waitForTimeout(4000);
+await pg.waitForTimeout(2600);
 const tval = await pg.locator('[data-t]').inputValue(); ok(+tval === 1000, `animação chega ao fim (${tval})`);
 
 // 6. travelling: marca na câmara → movimento "Travelling" no plano

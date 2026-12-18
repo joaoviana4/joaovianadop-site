@@ -30,6 +30,37 @@ export function posAt(it, t) {
   return it;
 }
 
+// ---------- tempo: quem anda quando ----------
+// Cada coisa com marcas anda à sua velocidade (m/s). Começa no início, ao mesmo tempo que outra ("start") ou depois
+// de outra acabar ("end"), mais uma espera em segundos. it.after = { id, how }, it.wait, it.speed.
+export const SPEED = { person: { slow: 0.7, normal: 1.2, fast: 2.2 }, camera: { slow: 0.5, normal: 0.9, fast: 1.6 } };
+export const SPEED_LABEL = { slow: 'Devagar', normal: 'Normal', fast: 'Depressa' };
+const durOf = (it) => Math.max(0.3, pathLen(it) / (SPEED[it.kind === 'camera' ? 'camera' : 'person'][it.speed] || SPEED[it.kind === 'camera' ? 'camera' : 'person'].normal));
+export function schedule(items) {
+  const movers = items.filter((it) => it.path?.length), map = new Map();
+  const resolve = (it, seen) => {
+    if (map.has(it.id)) return map.get(it.id);
+    const dur = durOf(it);
+    if (seen.has(it.id)) return { start: 0, dur, end: dur }; // voltas sem fim (A depois de B depois de A): começa no início
+    seen.add(it.id);
+    const ref = it.after?.id && movers.find((m) => m.id === it.after.id);
+    let base = 0; if (ref) { const r = resolve(ref, seen); base = it.after.how === 'start' ? r.start : r.end; }
+    const start = base + Math.max(0, +it.wait || 0), out = { start, dur, end: start + dur };
+    map.set(it.id, out); return out;
+  };
+  movers.forEach((m) => resolve(m, new Set()));
+  return { map, total: Math.max(0, ...[...map.values()].map((v) => v.end)) };
+}
+// tudo no segundo T: quem anda está no sítio certo do caminho; as câmaras que seguem alguém rodam para essa pessoa
+export function stateAt(items, T, sch = schedule(items)) {
+  const out = items.map((it) => { const s = sch.map.get(it.id); if (!s || T <= s.start) return it; return posAt(it, T >= s.end ? 1 : (T - s.start) / s.dur); });
+  return out.map((it) => {
+    if (it.kind !== 'camera' || !it.aim) return it;
+    const tg = out.find((x) => x.id === it.aim); if (!tg || (tg.x === it.x && tg.y === it.y)) return it;
+    return { ...it, rot: (Math.atan2(tg.y - it.y, tg.x - it.x) * 180) / Math.PI };
+  });
+}
+
 // ---------- câmara ----------
 // sensor e objetiva: largura do sensor (mm), compressão anamórfica e proporção do plano
 export function lensInfo(cam, G, sensors = {}) {
