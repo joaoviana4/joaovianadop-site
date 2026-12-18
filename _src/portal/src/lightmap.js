@@ -3,7 +3,7 @@ import { sb, esc, toast, modal, confirmBox, ICON } from './lib.js';
 import { newLightmapData } from './lmdata.js';
 import { loadGear, addGearModal, gearName, specLine, lensFocals, MOD_KINDS, FABRICS, CATALOG, loadCatalog } from './gear.js';
 import { makeHistory, bindUndoKeys } from './tablekit.js';
-import { camView, pathLen, schedule, stateAt, SPEED_LABEL } from './blocking.js';
+import { camView, pathLen, schedule, stateAt, SPEED_LABEL, lensInfo } from './blocking.js';
 import { buildScene, lightAt, facing, FACE_H, DEF_EXPO, T_STOPS, luxFor, stopFor, tLabel, stopsLabel, fmtLux, sourceSeen, heatImage, BANDS, native } from './photometry.js';
 
 // Mapa de luz (planta vista de cima) para DF e gaffers.
@@ -320,17 +320,79 @@ export function lightmapTool(main, p, tool, opts = {}) {
   // o que a câmara (a última selecionada) vê, no instante da animação
   function drawView() {
     const box = main.querySelector('[data-cv]'); const cam = data.items.find((x) => x.id === st.viewCam && x.kind === 'camera');
-    if (!cam) { box.hidden = true; box.innerHTML = ''; return; }
+    if (!cam) { close3d(); box.hidden = true; box.innerHTML = ''; box.classList.remove('v3', 'big'); return; }
     const shown = shownAt(); const lab = labels();
     const v = camView(shown.find((x) => x.id === cam.id), shown, { G, sensors: SENSORS, labels: lab, W: Math.min(380, window.innerWidth - 48) });
     box.hidden = false;
+    if (st.v3) return draw3d(box, cam, v, shown, lab);
     const ex = expo(); const scene = scn || sceneOf(shown); const camS = shown.find((x) => x.id === cam.id); const eye = { x: camS.x, y: camS.y, z: camZ(camS) };
     const sub = v.subjectId && shown.find((x) => x.id === v.subjectId); const R = sub && reading(sub, scene, camS);
     const burn = v.lightIds.map((id, i) => { const q = sourceSeen(scene, id, eye, ex); return q && Number.isFinite(q.stops) ? `${v.lights[i]} ${q.stops > 6 ? 'queima' : stopsLabel(q.stops)}` : v.lights[i]; });
-    box.innerHTML = `<div class="lm-cv-h"><b>${esc(lab[cam.id] || 'Câmara')}</b><span>${esc(v.li.f)}mm · ${v.li.hfov.toFixed(0)}°</span>${v.framing ? `<span class="lm-cv-f" title="Estimado a partir do mapa">${esc(v.framing)}</span>` : ''}<button type="button" class="lm-cv-x" data-cvx aria-label="Fechar a vista da câmara" title="Fechar">${ICON.close}</button></div>${v.svg}
+    box.innerHTML = `<div class="lm-cv-h"><b>${esc(lab[cam.id] || 'Câmara')}</b><span>${esc(v.li.f)}mm · ${v.li.hfov.toFixed(0)}°</span>${v.framing ? `<span class="lm-cv-f" title="Estimado a partir do mapa">${esc(v.framing)}</span>` : ''}<button type="button" class="lm-cv-b" data-cv3d title="Ver em 3D, com caras e a luz do mapa">3D</button><button type="button" class="lm-cv-x" data-cvx aria-label="Fechar a vista da câmara" title="Fechar">${ICON.close}</button></div>${v.svg}
       <p class="lm-cv-n">${cam.aim ? `<span class="lm-cv-aim">Segue ${esc(data.items.find((x) => x.id === cam.aim)?.name || 'uma pessoa')}</span> · ` : ''}${v.inFrame.length ? `Em campo: ${esc(v.inFrame.join(', '))}` : 'Ninguém em campo'}${v.lights.length ? ` · <b class="lm-cv-w">${esc(burn.join(', '))} — ${v.lights.length > 1 ? 'aparecem' : 'aparece'} no plano</b>` : ''}${v.cams.length ? ` · <b class="lm-cv-w">${esc(v.cams.join(', '))} em campo</b>` : ''}</p>
       ${R ? `<p class="lm-cv-x2"><span>${esc(sub.name || 'Pessoa')}: <b>${R.E > 0 ? `${tLabel(R.N)}</b> (${fmtLux(R.E)})` : 'sem luz</b>'}</span><span><i style="background:${bandCol(R.rel)}"></i>${Number.isFinite(R.rel) ? `${stopsLabel(R.rel)} face a T${ex.t}` : ''}</span>${R.ratio ? `<span>contraste ${fmtRatio(R.ratio)}:1</span>` : ''}</p>` : ''}`;
     box.querySelector('[data-cvx]').onclick = () => { st.viewCam = null; drawView(); props(); };
+    box.querySelector('[data-cv3d]').onclick = () => { st.v3 = true; drawView(); };
+  }
+  // ---------- vista 3D (view3d.js, carrega à parte: three.js só vem quando se abre) ----------
+  let v3 = null;
+  const v3opt = { skin: 'clara', wb: 'auto' };
+  function close3d() { st.v3 = false; v3?.destroy(); v3 = null; }
+  function model3d(cam, shown, scene, subjectId) {
+    const li = lensInfo(cam, G, SENSORS); const ex = expo();
+    let wbK = +v3opt.wb || 0;
+    if (!wbK) { // automático: a temperatura da luz chave na cara do sujeito
+      const sub = (subjectId && shown.find((x) => x.id === subjectId)) || shown.find((x) => x.kind === 'person');
+      const key = sub && reading(sub, scene, cam).key; const ks = key && scene.src.find((x) => x.id === key.id);
+      wbK = ks?.cct && !ks.rgb ? ks.cct : 5600;
+    }
+    return {
+      cam: { x: cam.x, y: cam.y, z: camZ(cam), rot: cam.rot || 0, tilt: +cam.tilt || 0, fov: (2 * Math.atan(li.tv) * 180) / Math.PI, aspect: li.aspect },
+      people: shown.filter((x) => x.kind === 'person').map((q) => ({ id: q.id, x: q.x, y: q.y, rot: q.rot || 0, h: q.ph || 1.75 })),
+      sets: shown.filter((x) => x.kind === 'set').map((q) => ({ id: q.id, piece: q.piece, x: q.x, y: q.y, rot: q.rot || 0, w: +q.w || 1, d: +q.h || 0.2 })),
+      mods: shown.filter((x) => x.kind === 'mod' && G(x.gear_id)).map((q) => { const g = G(q.gear_id); const fab = q.fabric ?? g.specs?.fabric ?? ''; const kind = g.specs?.mod === 'bounce' || /ultrabounce/i.test(fab) ? 'bounce' : g.specs?.mod === 'flag' || /negativo|duvetyne/i.test(fab) ? 'flag' : 'frame'; return { id: q.id, x: q.x, y: q.y, rot: q.rot || 0, size: +g.specs?.size_m || 1.2, kind }; }),
+      src: scene.src, bounces: scene.bounces, Ereq: luxFor(+ex.t, ex), skin: v3opt.skin, wbK,
+    };
+  }
+  function draw3d(box, cam, v, shown, lab) {
+    const ex = expo(); const scene = scn || sceneOf(shown); const camS = shown.find((x) => x.id === cam.id);
+    box.classList.add('v3');
+    if (!box.querySelector('[data-v3]')) {
+      box.innerHTML = `<div class="lm-cv-h"><b data-v3t></b><span data-v3f></span><button type="button" class="lm-cv-b on" data-cv2d title="Voltar à vista simples">3D</button><button type="button" class="lm-cv-b" data-v3big title="Ampliar / reduzir">${ICON.fit}</button><button type="button" class="lm-cv-x" data-cvx aria-label="Fechar a vista da câmara" title="Fechar">${ICON.close}</button></div>
+        <div class="lm-v3" data-v3><p class="lm-v3-msg">A preparar o 3D…</p></div>
+        <div class="lm-v3-bar"><button type="button" class="btn primary sm" data-v3r disabled>Render</button><span class="lm-v3-s" data-v3s>Tempo real</span>
+          <label>Pele<select data-v3skin>${Object.entries({ clara: 'Clara', media: 'Média', escura: 'Escura' }).map(([k, l]) => `<option value="${k}" ${k === v3opt.skin ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+          <label>Balanço<select data-v3wb>${[['auto', 'Da luz chave'], ['3200', '3200K'], ['4300', '4300K'], ['5600', '5600K']].map(([k, l]) => `<option value="${k}" ${k === v3opt.wb ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+          <button type="button" class="lm-cv-b" data-v3png title="Guardar a imagem">PNG</button></div>
+        <p class="lm-v3-n" data-v3n></p>
+        <p class="lm-v3-c">Cabeça: “Infinite” de Lee Perry-Smith (Infinite-Realities), CC BY 3.0. A pele muda só de refletância. Aproximado.</p>`;
+      box.querySelector('[data-cvx]').onclick = () => { close3d(); st.viewCam = null; drawView(); props(); };
+      box.querySelector('[data-cv2d]').onclick = () => { close3d(); box.innerHTML = ''; box.classList.remove('v3', 'big'); drawView(); };
+      box.querySelector('[data-v3big]').onclick = () => { box.classList.toggle('big'); };
+      box.querySelector('[data-v3skin]').onchange = (e) => { v3opt.skin = e.target.value; drawView(); };
+      box.querySelector('[data-v3wb]').onchange = (e) => { v3opt.wb = e.target.value; drawView(); };
+      box.querySelector('[data-v3png]').onclick = () => v3?.save(`${tool.title} ${lab[cam.id] || ''}`);
+      const rb = box.querySelector('[data-v3r]'), stx = box.querySelector('[data-v3s]');
+      rb.onclick = () => v3?.render();
+      const onStatus = (q) => {
+        if (q.mode === 'prep') { rb.textContent = 'Render'; rb.disabled = true; stx.textContent = 'A preparar o render…'; }
+        if (q.mode === 'render') { rb.textContent = 'Parar'; rb.disabled = false; stx.textContent = `Render · ${q.samples} de ${q.target} passagens`; }
+        if (q.mode === 'done') { rb.textContent = 'Tempo real'; stx.textContent = `Render pronto · ${q.samples} passagens em ${Math.round(q.secs)} s`; }
+        if (q.mode === 'live') { rb.textContent = 'Render'; rb.disabled = false; stx.textContent = q.changed ? 'Tempo real (o mapa mudou)' : 'Tempo real'; }
+        if (q.mode === 'error') { rb.textContent = 'Render'; rb.disabled = false; stx.textContent = q.msg; }
+      };
+      const host = box.querySelector('[data-v3]');
+      import('./view3d.js').then((mod) => mod.create3d(host, { onStatus })).then((ctl) => {
+        host.querySelector('.lm-v3-msg')?.remove(); v3 = ctl; if (!ctl) return;
+        ctl.setTarget(matchMedia('(max-width: 700px)').matches ? 120 : 400);
+        rb.disabled = false; drawView();
+      }).catch((err) => { host.innerHTML = `<p class="lm-v3-msg">Não deu para abrir o 3D (${esc(err.message || err)}).</p>`; });
+    }
+    box.querySelector('[data-v3t]').textContent = lab[cam.id] || 'Câmara';
+    box.querySelector('[data-v3f]').textContent = `${v.li.f}mm · ${v.li.hfov.toFixed(0)}°${v.framing ? ` · ${v.framing}` : ''}`;
+    const sub = v.subjectId && shown.find((x) => x.id === v.subjectId); const R = sub && reading(sub, scene, camS);
+    box.querySelector('[data-v3n]').innerHTML = `T${ex.t} · ISO ${ex.iso} · ${ex.fps} fps ${ex.shutter}°${+ex.nd ? ` · ND ${(ex.nd * 0.3).toFixed(1)}` : ''}${R ? ` — ${esc(sub.name || 'Pessoa')}: <b>${R.E > 0 ? tLabel(R.N) : 'sem luz'}</b>${R.E > 0 ? ` (${fmtLux(R.E)}, ${stopsLabel(R.rel)})` : ''}` : ''}`;
+    if (v3) v3.update(model3d(camS, shown, scene, v.subjectId));
   }
   // posições no instante da barra de movimento (st.anim de 0 a 1 do tempo total)
   function shownAt() { const sch = schedule(data.items); return withH(stateAt(data.items, (st.anim || 0) * sch.total, sch)); }
@@ -870,7 +932,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
   document.addEventListener('visibilitychange', onVis);
   refresh().then(() => requestAnimationFrame(fit));
   const ro = new ResizeObserver(() => st.view && drawSvg()); ro.observe(canvas);
-  return { destroy() { cancelAnimationFrame(rafA); clearTimeout(syncT); ro.disconnect(); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); document.removeEventListener('visibilitychange', onVis); document.removeEventListener('pointerdown', popOut, true); } };
+  return { destroy() { close3d(); cancelAnimationFrame(rafA); clearTimeout(syncT); ro.disconnect(); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); document.removeEventListener('visibilitychange', onVis); document.removeEventListener('pointerdown', popOut, true); } };
 }
 
 async function svgPng(svg, scale = 2) {

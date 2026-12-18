@@ -20,10 +20,10 @@ function match(row, key, cond) {
   if (op === 'not') { const [op2, ...r2] = rest; return !match(row, key, `${op2}.${r2.join('.')}`); }
   return true;
 }
-export async function launch(db, { rpc = {}, log = [], files = {} } = {}) {
+export async function launch(db, { rpc = {}, log = [], files = {}, args = [] } = {}) {
   const fs = await import('node:fs');
   const local = (p) => { const k = decodeURIComponent(p).replace(/^.*?\/object\/(sign\/|public\/|authenticated\/)?/, '').replace(/^studio-files\//, ''); return files[k] ? fs.readFileSync(files[k]) : null; };
-  const b = await chromium.launch();
+  const b = await chromium.launch({ args });
   const ctx = await b.newContext({ viewport: { width: 1440, height: 900 } });
   const session = { access_token: 'x.' + Buffer.from(JSON.stringify({ sub: UID, exp: 4102444800 })).toString('base64url') + '.y', token_type: 'bearer', expires_in: 3600, expires_at: 4102444800, refresh_token: 'r', user: { id: UID, email: 'teste@exemplo.pt', aud: 'authenticated', role: 'authenticated' } };
   await ctx.addInitScript((s) => { try { localStorage.setItem('portal-studio-auth', JSON.stringify(s)); } catch {} }, session);

@@ -1,0 +1,35 @@
+<!doctype html><html><body style="margin:0;background:#000">
+<script type="importmap">{"imports":{"three":"/_src/portal/node_modules/three/build/three.module.js","three/":"/_src/portal/node_modules/three/","three/addons/":"/_src/portal/node_modules/three/examples/jsm/","three-mesh-bvh":"/_src/portal/node_modules/three-mesh-bvh/src/index.js","three-gpu-pathtracer":"/_src/portal/node_modules/three-gpu-pathtracer/src/index.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
+import { WebGLPathTracer } from 'three-gpu-pathtracer';
+RectAreaLightUniformsLib.init();
+const r = new THREE.WebGLRenderer({ preserveDrawingBuffer: true }); r.setSize(64, 64); r.setPixelRatio(1); document.body.append(r.domElement);
+r.toneMapping = THREE.LinearToneMapping; r.outputColorSpace = THREE.LinearSRGBColorSpace;
+const read = () => { const g = document.createElement('canvas'); g.width = 64; g.height = 64; const x = g.getContext('2d'); x.drawImage(r.domElement, 0, 0); const d = x.getImageData(28, 28, 8, 8).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i]; return s / (d.length / 4) / 255; };
+async function test(kind, opt = {}) {
+  const scene = new THREE.Scene(); scene.background = new THREE.Color(0, 0, 0);
+  const pl = new THREE.Mesh(new THREE.PlaneGeometry(10, 10), new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(0.5, 0.5, 0.5, THREE.LinearSRGBColorSpace), roughness: opt.rough ?? 1, metalness: 0 })); scene.add(pl);
+  const cam = new THREE.PerspectiveCamera(10, 1, 0.1, 100); cam.position.set(0, 0, 5); cam.lookAt(0, 0, 0);
+  let E = 250;
+  if (kind === 'spot') { const l = new THREE.SpotLight(0xffffff, 1000, 0, Math.PI / 4, 0, 2); if (opt.obl) { l.position.set(Math.SQRT2, 0, Math.SQRT2); E = 250 * Math.SQRT1_2; } else l.position.set(0, 0, 2); l.target.position.set(0, 0, 0); scene.add(l, l.target); }
+  if (kind === 'point') { const l = new THREE.PointLight(0xffffff, 1000, 0, 2); l.position.set(0, 0, 2); scene.add(l); }
+  if (kind === 'area') { const l = new THREE.RectAreaLight(0xffffff, 1000 / 0.25, 0.5, 0.5); l.position.set(0, 0, 2); l.lookAt(0, 0, 0); scene.add(l); E = 1000 / 4; }
+  if (kind === 'dir') { const l = new THREE.DirectionalLight(0xffffff, 250); l.position.set(0, 0, 5); scene.add(l, l.target); }
+  if (kind === 'env') { const W = 16, H = 8, d = new Float32Array(W * H * 4).fill(1); const t = new THREE.DataTexture(d, W, H, THREE.RGBAFormat, THREE.FloatType); t.mapping = THREE.EquirectangularReflectionMapping; t.needsUpdate = true; scene.environment = t; scene.environmentIntensity = 250 / Math.PI; }
+  // radiância esperada = albedo · E / π ; exposição para dar 0,5
+  const L = 0.5 * E / Math.PI; r.toneMappingExposure = 0.5 / L;
+  r.render(scene, cam); const raster = read();
+  const pt = new WebGLPathTracer(r); pt.renderDelay = 0; pt.minSamples = 0; pt.fadeDuration = 0; pt.bounces = opt.b || 1; pt.setScene(scene, cam);
+  for (let i = 0; i < 4000 && pt.samples < 48; i++) { pt.renderSample(); await new Promise((ok) => setTimeout(ok, 5)); }
+  const ptv = read(); const ns = pt.samples;
+  const t = pt.target; const buf = new Float32Array(4 * 4 * 4); r.readRenderTargetPixels(t, Math.floor(t.width / 2) - 2, Math.floor(t.height / 2) - 2, 4, 4, buf);
+  let raw = 0; for (let i = 0; i < 16; i++) raw += buf[i * 4]; raw /= 16; const alpha = buf[3];
+  pt.dispose();
+  return { kind, opt: JSON.stringify(opt), raster: raster.toFixed(3), pt: ptv.toFixed(3), amostras: ns, esperado: 0.5, ptRadiancia: raw.toFixed(2), alpha: alpha.toFixed(2), radianciaEsperada: L.toFixed(2) };
+}
+const out = [];
+for (const [k, o] of [['spot', { b: 4, rough: 0.85 }], ['spot', { b: 4, rough: 0.48 }], ['spot', { b: 4, rough: 0.85, obl: 1 }], ['spot', { b: 4, rough: 0.48, obl: 1 }], ['area', { b: 4, rough: 0.85 }]]) { try { out.push(await test(k, o)); } catch (e) { out.push({ kind: k, err: String(e) }); } }
+window.__out = out; document.title = 'done';
+</script></body></html>

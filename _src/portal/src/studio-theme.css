@@ -1751,3 +1751,26 @@ button.ov-chip:hover { border-color: color-mix(in srgb, var(--tc, var(--text)) 5
 .lm-cv-x2 b { color: #fff; }
 .lm-cv-x2 i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
 @media (max-width: 700px) { .lm-lux { left: 8px; right: 8px; width: auto; bottom: auto; top: 160px; z-index: 12; } .lm-lux.min { left: auto; right: 8px; } .lm-lux.min .lm-lux-h b { font-size: 12px; } }
+
+/* Mapa de luz: vista 3D (view3d.js) */
+.lm-cv-b { border: 1px solid rgba(255, 255, 255, .16); background: none; color: #e5e5ea; height: 26px; min-width: 30px; padding: 0 8px; border-radius: 8px; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; display: inline-grid; place-items: center; }
+.lm-cv-b:hover { background: rgba(255, 255, 255, .1); }
+.lm-cv-b.on { background: #2E9E5B; border-color: #2E9E5B; color: #fff; }
+.lm-cv-b svg { width: 14px; height: 14px; }
+.lm-cv-h .lm-cv-b:first-of-type { margin-left: auto; }
+.lm-cv-f + .lm-cv-b { margin-left: 0 !important; }
+.lm-cv-b + .lm-cv-x { margin-left: 0; }
+.lm-cv.v3 { width: min(620px, calc(100vw - 430px)); }
+.lm-cv.v3.big { width: auto; right: 410px; top: 72px; }
+.lm-v3 { position: relative; border-radius: 8px; overflow: hidden; background: #050506; min-height: 120px; }
+.lm-v3 canvas { display: block; width: 100% !important; height: auto !important; }
+.lm-v3-msg { margin: 0; padding: 40px 12px; text-align: center; color: #a1a1a6; font-size: 13px; }
+.lm-v3-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; font-size: 12px; color: #c7c7cc; }
+.lm-v3-bar label { display: inline-flex; align-items: center; gap: 4px; }
+.lm-v3-bar select { height: 26px; border-radius: 7px; border: 1px solid rgba(255, 255, 255, .16); background: rgba(255, 255, 255, .05); color: #f4f1e8; font: inherit; font-size: 12px; padding: 0 4px; }
+.lm-v3-bar select option { color: #111; }
+.lm-v3-s { flex: 1; min-width: 120px; font-variant-numeric: tabular-nums; }
+.lm-v3-n { margin: 6px 0 0; font-size: 12px; color: #c7c7cc; }
+.lm-v3-n b { color: #fff; }
+.lm-v3-c { margin: 4px 0 0; font-size: 10.5px; color: rgba(244, 241, 232, .45); }
+@media (max-width: 900px) { .lm-cv.v3, .lm-cv.v3.big { width: auto; right: 12px; } }

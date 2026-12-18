@@ -62,18 +62,19 @@ export function buildScene(items, { info, G }) {
       const mk = L.mod?.specs?.mod, ms = +L.mod?.specs?.size_m || 0.9;
       const cd55 = nat.cd * Math.min(1, Math.pow(nat.beam / 55, 1.1));
       let I = nat.cd, area = s.type === 'Tubo LED' ? (+s.length_m || 1.2) * 0.04 : AREA[s.type] || 0.05;
-      if (MOD_K[mk] != null) { I = cd55 * MOD_K[mk]; area = Math.PI * (ms / 2) ** 2; }
+      let shape = s.type === 'Tubo LED' ? { w: +s.length_m || 1.2, h: 0.04 } : s.type === 'Painel LED' ? { w: 0.65, h: 0.3 } : s.type === 'Softlight' ? { w: 1.2, h: 0.4 } : { w: 0.18, h: 0.18, circ: true };
+      if (MOD_K[mk] != null) { I = cd55 * MOD_K[mk]; area = Math.PI * (ms / 2) ** 2; shape = { w: ms, h: ms, circ: true }; }
       if (mk === 'fresnel') { I = cd55 * 1.3 * Math.pow(45 / clamp(+it.spot || 25, 12, 50), 1.05); area = 0.05; }
-      if (it.diff) { I *= FAB_T[it.diff] ?? 0.5; area = Math.max(area, 0.25); }
+      if (it.diff) { I *= FAB_T[it.diff] ?? 0.5; if (area < 0.25) { area = 0.25; shape = { w: 0.5, h: 0.5 }; } }
       I *= (GEL_T[it.gel] ?? 1) * L.level;
       const t = rad(+it.tilt || 0), ct = Math.cos(t);
-      src.push({ id: it.id, kind: 'light', x: it.x, y: it.y, z: it.height == null || it.height === '' ? 2.2 : +it.height, d: [c * ct, sn * ct, Math.sin(t)], I, n: nOf(L.beam), tube: s.type === 'Tubo LED' && !mk, axis: [-sn, c, 0], area, cap: area >= 0.15, from: nat.from });
+      src.push({ id: it.id, kind: 'light', x: it.x, y: it.y, z: it.height == null || it.height === '' ? 2.2 : +it.height, d: [c * ct, sn * ct, Math.sin(t)], I, n: nOf(L.beam), tube: s.type === 'Tubo LED' && !mk, axis: [-sn, c, 0], area, cap: area >= 0.15, from: nat.from, shape, cct: L.k || 5600, rgb: s.color === 'rgb' && it.rgb ? it.rgb : null });
     }
     if (it.kind === 'natural') {
       const lev = clamp(it.intensity == null || it.intensity === '' ? 100 : +it.intensity, 0, 100) / 100;
-      if (it.type === 'sol') { const el = rad(it.elev == null || it.elev === '' ? 35 : +it.elev); src.push({ id: it.id, kind: 'sun', E: 100000 * lev, r: [c * Math.cos(el), sn * Math.cos(el), -Math.sin(el)] }); }
-      else if (it.type === 'janela') src.push({ id: it.id, kind: 'light', x: it.x, y: it.y, z: 1.5, d: [c, sn, 0], I: 4000 * lev * 1.96, n: 1, area: 1.96, cap: true, from: 'estimado' });
-      else src.push({ id: it.id, kind: 'sky', x: it.x, y: it.y, E: 10000 * lev });
+      if (it.type === 'sol') { const el = rad(it.elev == null || it.elev === '' ? 35 : +it.elev); src.push({ id: it.id, kind: 'sun', E: 100000 * lev, r: [c * Math.cos(el), sn * Math.cos(el), -Math.sin(el)], cct: +it.cct || 5600 }); }
+      else if (it.type === 'janela') src.push({ id: it.id, kind: 'light', x: it.x, y: it.y, z: 1.5, d: [c, sn, 0], I: 4000 * lev * 1.96, n: 1, area: 1.96, cap: true, from: 'estimado', shape: { w: 1.4, h: 1.4 }, cct: +it.cct || 6000, window: true });
+      else src.push({ id: it.id, kind: 'sky', x: it.x, y: it.y, E: 10000 * lev, cct: +it.cct || 7000 });
     }
     if (it.kind === 'mod') {
       const g = G(it.gear_id); const s = g?.specs || {}; const size = +s.size_m || 1.2; const fab = it.fabric ?? s.fabric ?? '';
