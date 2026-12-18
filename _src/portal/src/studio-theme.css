@@ -1874,3 +1874,4 @@ body.lm-clean .lmv .pv-top { padding-right: 10px; }
 .pv-tools .lm-versb b { font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 700px) { .lm-left { left: 8px; right: 8px; max-width: none; } .lm-left .lm-lux { width: auto; align-self: stretch; } }
 .pv-tools .lm-versb { flex-direction: row; align-items: center; gap: 4px; }
+.lm-look .lm-pair label.mini select { padding-right: 24px; }

@@ -11,6 +11,7 @@
 // é a mesma cabeça — serve para ver quanta luz a pele devolve, não representa outra pessoa.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { buildPerson, lookKey } from './people3d.js';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import headUrl from './assets3d/head.glb?url';
@@ -88,7 +89,18 @@ export async function create3d(host, { onStatus = () => {}, edit = false, onPick
       const aL = sh - H * 0.46; const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.043, aL - 0.07, 6, 12), clothMat); arm.position.set(sx * 0.215, sh - aL / 2 - 0.02, -0.04); arm.rotation.z = sx * 0.06; g.add(arm);
     });
     g.traverse((c) => { if (c.isMesh && c.material !== eyeMat) { c.castShadow = true; c.receiveShadow = true; } });
-    g.userData.h = H; return g;
+    g.userData.h = H;
+    // pessoa realista (mulher/homem, idade, pele, cabelo): enquanto se monta fica o manequim
+    if (p.look?.k) {
+      g.userData.loading = true;
+      buildPerson(p.look).then(({ scene: who, height }) => {
+        if (!g.parent) return; // já saiu da cena
+        g.children.slice().forEach((c) => { g.remove(c); if (c.geometry && c.geometry !== headGeo) c.geometry.dispose(); });
+        who.scale.setScalar(H / Math.max(0.5, height)); g.add(who); g.traverse((c) => { c.userData.id = p.id; }); g.userData.loading = false;
+        if (mode === 'render') stopRender(true); draw();
+      }).catch((err) => { g.userData.loading = false; console.warn('pessoa 3D:', err?.message || err); });
+    }
+    return g;
   }
 
   // ---------- planta → cena ----------
@@ -143,7 +155,7 @@ export async function create3d(host, { onStatus = () => {}, edit = false, onPick
     }
     // pessoas
     for (const p of m.people) {
-      const o = keep(`p:${p.id}:${(p.h || 1.75).toFixed(2)}`, () => person(p));
+      const o = keep(`p:${p.id}:${(p.h || 1.75).toFixed(2)}:${lookKey(p.look)}`, () => person(p));
       o.position.copy(P3(p.x, p.y, 0)); o.rotation.set(0, Math.PI / 2 - rad(p.rot || 0), 0); if (o.userData.id !== p.id) o.traverse((c) => { c.userData.id = p.id; });
     }
     // bandeiras, nets, frames e rebatedores (tamanho real). Bandeiras e rebatedores fazem sombra; nets e telas leves deixam

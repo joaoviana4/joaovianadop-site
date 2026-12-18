@@ -6,6 +6,7 @@ import { makeHistory, bindUndoKeys } from './tablekit.js';
 import { camView, pathLen, schedule, stateAt, SPEED_LABEL, lensInfo } from './blocking.js';
 import { modImpact, ON_LIGHT, ACCESSORY, PLACED, fab, SURFACES, NETS, impactLine, beamOf, fixtureFocus, spotAngle } from './modifiers.js';
 import { mountFit, accFit } from './mounts.js';
+import { KINDS as LOOK_KINDS, HAIRS, HAIR_COLORS, SKINS as LOOK_SKINS, OUTFITS, defaultLook } from './people3d.js';
 import { sunPos, zonedToUtc, dayInfo, sunLux, sunCct, rumo, bearingOfRot, rotOfBearing, sunTravelRot, sunVsCamera, placeInfo, tiles, UNDER, windowPatch, windowHours, timeForScene, SKIES, toMin, fromMin } from './sunplace.js';
 import { buildScene, lightAt, facing, FACE_H, DEF_EXPO, T_STOPS, luxFor, stopFor, tLabel, stopsLabel, fmtLux, sourceSeen, heatImage, BANDS, native } from './photometry.js';
 
@@ -626,7 +627,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
   function modelEdit(shown, scene, cam) {
     const ex = expo(cam ? data.items.find((x) => x.id === cam.id) : null);
     const base = cam ? model3d(cam, shown, scene, null) : {
-      cam: null, people: shown.filter((x) => x.kind === 'person').map((q) => ({ id: q.id, x: q.x, y: q.y, rot: q.rot || 0, h: q.ph || 1.75, name: q.name })),
+      cam: null, people: shown.filter((x) => x.kind === 'person').map((q) => ({ id: q.id, x: q.x, y: q.y, rot: q.rot || 0, h: q.ph || 1.75, look: q.look || null, name: q.name })),
       sets: shown.filter((x) => x.kind === 'set').map((q) => ({ id: q.id, piece: q.piece, x: q.x, y: q.y, rot: q.rot || 0, w: +q.w || 1, d: +q.h || 0.2 })),
       mods: [], src: scene.src, bounces: scene.bounces, Ereq: luxFor(+ex.t, ex), skin: v3opt.skin, wbK: +ex.wb || 5600, indoor: sunOn() && data.sun.ie === 'int',
     };
@@ -687,7 +688,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
     }
     return {
       cam: { x: cam.x, y: cam.y, z: camZ(cam), rot: cam.rot || 0, tilt: +cam.tilt || 0, fov: (2 * Math.atan(li.tv) * 180) / Math.PI, aspect: li.aspect },
-      people: shown.filter((x) => x.kind === 'person').map((q) => ({ id: q.id, x: q.x, y: q.y, rot: q.rot || 0, h: q.ph || 1.75 })),
+      people: shown.filter((x) => x.kind === 'person').map((q) => ({ id: q.id, x: q.x, y: q.y, rot: q.rot || 0, h: q.ph || 1.75, look: q.look || null })),
       sets: shown.filter((x) => x.kind === 'set').map((q) => ({ id: q.id, piece: q.piece, x: q.x, y: q.y, rot: q.rot || 0, w: +q.w || 1, d: +q.h || 0.2 })),
       src: scene.src, bounces: scene.bounces, Ereq: luxFor(+ex.t, ex), skin: v3opt.skin, wbK, indoor: sunOn() && data.sun.ie === 'int',
       mods: shown.filter((x) => x.kind === 'mod' && G(x.gear_id)).map((q) => { const g = G(q.gear_id); const m = modImpact(g); const cloth = q.fabric ?? g.specs?.fabric ?? ''; const f = fab(cloth); const kind = m.kind === 'bounce' || /ultrabounce/i.test(cloth) ? 'bounce' : m.kind === 'flag' || /negativo|duvetyne/i.test(cloth) ? 'flag' : m.kind === 'net' ? 'net' : 'frame'; return { id: q.id, x: q.x, y: q.y, rot: q.rot || 0, w: m.w, h: m.h, kind, cloth, T: f ? f.T : 1, d: f ? f.d : 0 }; }),
@@ -705,7 +706,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
           <label>Balanço<select data-v3c="wb">${WB_OPTS.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>
           <button type="button" class="lm-cv-b" data-v3png title="Guardar a imagem">PNG</button></div>
         <p class="lm-v3-n" data-v3n></p>
-        <p class="lm-v3-c">Cabeça: “Infinite” de Lee Perry-Smith (Infinite-Realities), CC BY 3.0. A pele muda só de refletância. Aproximado.</p>`;
+        <p class="lm-v3-c">Cabeça do manequim: “Infinite” de Lee Perry-Smith (Infinite-Realities), CC BY 3.0. Pessoas realistas: dados do MakeHuman (CC0) montados pela ara3d (MIT). Aproximado.</p>`;
       box.querySelector('[data-cvx]').onclick = () => { close3d(); st.viewCam = null; drawView(); props(); };
       box.querySelector('[data-cv2d]').onclick = () => { close3d(); box.innerHTML = ''; box.classList.remove('v3', 'big'); drawView(); };
       box.querySelector('[data-v3big]').onclick = () => { box.classList.toggle('big'); };
@@ -899,6 +900,17 @@ export function lightmapTool(main, p, tool, opts = {}) {
     const v = Math.round(spotAngle(it, r, r.def));
     return `<label class="mini lm-range">Spot / flood <b data-out="spot">${v}°</b><input data-k="spot" type="range" min="${r.sp}" max="${r.fl}" step="1" value="${v}"></label><p class="small muted lm-spotx"><span>spot ${r.sp}°</span><span>flood ${r.fl}°</span></p>`;
   }
+  // aspeto no 3D: manequim, ou uma pessoa realista (mulher/homem, idade, pele, cabelo, roupa) montada no browser (people3d.js)
+  function lookBlock(it) {
+    const L = it.look || {}; const o = (list, cur) => list.map(([v, l]) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(l)}</option>`).join('');
+    return `<details class="lm-more lm-look" ${L.k ? 'open' : ''}><summary>Aspeto no 3D${L.k ? `: ${L.k === 'f' ? 'mulher' : 'homem'}` : ''}</summary>
+      <label class="mini">Pessoa<select data-look="k">${o(LOOK_KINDS, L.k || '')}</select></label>
+      ${L.k ? `<div class="lm-pair"><label class="mini">Idade<input data-look="age" type="number" min="5" max="90" step="1" value="${+L.age || 30}"></label><label class="mini">Pele<select data-look="skin">${o(LOOK_SKINS, L.skin || 'clara')}</select></label></div>
+      <div class="lm-pair"><label class="mini">Cabelo<select data-look="hair">${o(HAIRS, L.hair || '')}</select></label><label class="mini">Cor<select data-look="hc">${o(HAIR_COLORS, L.hc || '')}</select></label></div>
+      <label class="mini">Roupa<select data-look="out">${o(OUTFITS, L.out || 'casual')}</select></label>
+      <p class="small muted">Montada no teu computador (a primeira vez demora uns segundos). Dados abertos do MakeHuman (CC0).</p>` : '<p class="small muted">O manequim é o mais leve. Mulher e homem são pessoas realistas, com cabelo e roupa.</p>'}
+    </details>`;
+  }
   function props() {
     const it = data.items.find((x) => x.id === st.sel); const box = main.querySelector('[data-props]');
     box.hidden = !it;
@@ -957,7 +969,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
     if (it.kind === 'natural') f = `<label class="mini">Tipo<select data-k="type">${Object.entries(NATURAL).map(([k, v]) => `<option value="${k}" ${k === it.type ? 'selected' : ''}>${v}</option>`).join('')}</select></label>${it.type === 'sol' && it.auto ? `<p class="small muted">Segue o <button type="button" class="link-btn small" data-opensun>Sol (onde e quando)</button>: ${esc(data.sun?.time || '')}, ${it.elev}° de altura, ${fmtLux(+it.lux || 0)}. Muda a hora lá.</p>` : it.type === 'sol' ? `<label class="mini lm-range">Altura do sol <b data-out="elev">${it.elev ?? 35}°</b><input data-k="elev" type="range" min="2" max="90" step="1" value="${it.elev ?? 35}"></label>` : ''}
       <label class="mini lm-range">Temperatura <b data-out="cct">${+it.cct || 5600}K</b><input data-k="cct" type="range" min="2000" max="12000" step="100" value="${+it.cct || 5600}"></label>
       <label class="mini lm-range">Força <b data-out="intensity">${Math.round(+it.intensity || 0)}%</b><input data-k="intensity" type="range" min="0" max="100" value="${+it.intensity || 0}"></label>${fld('notes', 'Notas (hora, direção…)', it.notes)}`;
-    if (it.kind === 'person') f = `<label class="mini">Nome<input data-k="name" list="lm-chars" value="${esc(it.name || '')}"><datalist id="lm-chars">${characters.map((c) => `<option value="${esc(c)}">`).join('')}</datalist></label>${heightBlock(it)}<div class="lm-read lm-luz" data-read></div>${movBlock(it)}`;
+    if (it.kind === 'person') f = `<label class="mini">Nome<input data-k="name" list="lm-chars" value="${esc(it.name || '')}"><datalist id="lm-chars">${characters.map((c) => `<option value="${esc(c)}">`).join('')}</datalist></label>${heightBlock(it)}${lookBlock(it)}<div class="lm-read lm-luz" data-read></div>${movBlock(it)}`;
     if (it.kind === 'set') f = `<label class="mini">Peça<select data-k="piece">${Object.entries(SET).map(([k, v]) => `<option value="${k}" ${k === it.piece ? 'selected' : ''}>${v[0]}</option>`).join('')}</select></label><div class="lm-pair">${fld('w', 'Largura (m)', it.w, 'number', 'step="0.1" min="0.1"')}${fld('h', 'Profundidade (m)', it.h, 'number', 'step="0.05" min="0.05"')}</div>`;
     const title = { light: 'Luz', camera: 'Câmara', person: 'Pessoa', set: 'Décor', mod: 'Modificador', natural: 'Luz natural', stand: 'Tripé / suporte' }[it.kind];
     box.innerHTML = `<h3 class="h3">${title} <span class="muted">${esc(labels()[it.id] || '')}</span></h3>${head}${f}${fld('rot', 'Rotação (°)', Math.round(it.rot || 0), 'number', 'step="5"')}
@@ -996,6 +1008,12 @@ export function lightmapTool(main, p, tool, opts = {}) {
     });
     box.querySelector('[data-norgb]')?.addEventListener('click', () => { hist.push('alterar'); delete it.rgb; draw(); save(); });
     box.querySelector('[data-opensun]')?.addEventListener('click', () => setSunOpen(true));
+    box.querySelectorAll('[data-look]').forEach((inp) => inp.addEventListener('change', () => {
+      const k = inp.dataset.look; hist.push('aspeto');
+      if (k === 'k') { if (!inp.value) delete it.look; else it.look = { ...defaultLook(inp.value), ...(it.look?.k === inp.value ? it.look : {}), k: inp.value }; }
+      else { it.look = { ...(it.look || defaultLook('f')), [k]: k === 'age' ? Math.max(5, Math.min(90, Math.round(+inp.value || 30))) : inp.value }; }
+      draw(); save();
+    }));
     box.querySelectorAll('[data-addmod]').forEach((b) => b.addEventListener('click', () => addGearModal(p, { cat: 'modifier', onDone: async (row) => { gear = await loadGear(p.id); if (row && ON_LIGHT.concat(ACCESSORY).includes(row.specs?.mod)) { hist.push('alterar'); it[b.dataset.addmod === 'acc_id' && ACCESSORY.includes(row.specs?.mod) ? 'acc_id' : 'mod_id'] = row.id; save(); } draw(); } })));
     box.querySelectorAll('[data-ce]').forEach((inp) => inp.addEventListener('change', () => { const k2 = inp.dataset.ce; const v = k2 === 'wb' && inp.value === 'auto' ? 'auto' : Number(inp.value); hist.push('exposição'); setExpo(it, k2, v); draw(); save(); }));
     // plano da câmara e movimento
