@@ -3,6 +3,7 @@ import { sb, esc, toast, modal, confirmBox, ICON } from './lib.js';
 import { newLightmapData } from './lmdata.js';
 import { loadGear, addGearModal, gearName, specLine, lensFocals, MOD_KINDS, FABRICS, CATALOG, loadCatalog } from './gear.js';
 import { makeHistory, bindUndoKeys } from './tablekit.js';
+import { posAt, camView, pathLen } from './blocking.js';
 
 // Mapa de luz (planta vista de cima) para DF e gaffers.
 // · As luzes, câmaras, objetivas e modificadores vêm da lista de Equipamento do projeto.
@@ -11,6 +12,9 @@ import { makeHistory, bindUndoKeys } from './tablekit.js';
 //   difusão, modificador (muda o feixe), altura, inclinação, canal DMX e se vai a bateria.
 // · Contas de consumo: watts, amperes a 230 V, circuitos de 16 A e geradores/baterias da lista.
 // · Luz natural (sol, janela, céu), pessoas e peças de décor não precisam de estar na lista.
+// · Câmaras = planos: cada câmara pode criar o seu plano na shotlist (ou ligar-se a um), e a lente, o enquadramento
+//   estimado e o travelling passam para o plano. Pessoas e câmaras podem ter marcas de movimento, que se animam.
+//   A "vista da câmara" mostra o que a câmara selecionada vê (blocking.js).
 // Tudo em metros; grelha de 1 m.
 
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -43,13 +47,14 @@ export { newLightmapData } from './lmdata.js';
 export function lightmapTool(main, p, tool, opts = {}) {
   const { characters = [], base = '' } = opts;
   const data = { items: [], ...(tool.data || {}) };
-  const st = { sel: null, view: null, drag: null };
-  let gear = [];
+  const st = { sel: null, view: null, drag: null, anim: null, playing: false, markFor: null, viewCam: null };
+  let gear = [], shots = [], scenes = [], chars = [];
+  const shotOf = (id) => shots.find((x) => x.id === id);
   loadCatalog().then(() => { if (popKind) drawPop(); });
   let saveT;
   // várias pessoas no mesmo mapa de luz: as mudanças juntam-se (collab.js)
   const cdoc = collabDoc({ id: tool.id, at: tool.updated_at || null, get: () => data, redraw: () => draw(), root: main });
-  const save = () => { clearTimeout(saveT); saveT = setTimeout(() => cdoc.write(), 500); };
+  const save = () => { clearTimeout(saveT); saveT = setTimeout(() => cdoc.write(), 500); syncSoon(); };
   const G = (id) => gear.find((g) => g.id === id);
   const hist = makeHistory({ get: () => data.items, set: (v) => { data.items = v; if (!data.items.some((x) => x.id === st.sel)) st.sel = null; }, after: () => { draw(); save(); }, notify: (m) => toast(m) });
 
@@ -79,6 +84,8 @@ export function lightmapTool(main, p, tool, opts = {}) {
       </div>
       <div class="lm-pop" data-pop hidden role="dialog"></div>
       <aside class="lm-props" data-props hidden></aside>
+      <div class="lm-cv" data-cv hidden></div>
+      <div class="lm-tl" data-animbar role="group" aria-label="Movimento"></div>
       <div class="lm-drawer" data-drawer hidden><div class="lm-foot">
         <section class="lm-legend" data-legend></section>
         <section class="lm-power" data-power></section>
@@ -89,7 +96,15 @@ export function lightmapTool(main, p, tool, opts = {}) {
   const canvas = main.querySelector('.lm-canvas');
 
   // ---------- contas ----------
-  const used = () => { const m = new Map(); data.items.forEach((it) => [it.gear_id, it.lens_id, it.mod_id, it.stand_id].filter(Boolean).forEach((g) => m.set(g, (m.get(g) || 0) + 1))); return m; };
+  // unidades em uso. Câmaras ligadas a planos são posições (setups) da mesma câmara, umas a seguir às outras: contam uma vez
+  const used = () => {
+    const m = new Map(), once = new Set(); const add = (g) => g && m.set(g, (m.get(g) || 0) + 1);
+    data.items.forEach((it) => {
+      if (it.kind === 'camera' && it.shot_id) { [it.gear_id, it.lens_id, it.stand_id].forEach((g) => { if (g && !once.has(g)) { once.add(g); add(g); } }); return; }
+      [it.gear_id, it.lens_id, it.mod_id, it.stand_id].forEach(add);
+    });
+    return m;
+  };
   const lightInfo = (it) => {
     const g = G(it.gear_id); const s = g?.specs || {};
     const cct = s.cct ? clamp(+it.cct || s.cct[1], s.cct[0], s.cct[1]) : (+it.cct || +it.temp || 5600);
@@ -106,7 +121,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
     const color = s.color === 'rgb' && it.rgb ? it.rgb : kColor(k);
     return { g, s, cct, k, beam, level, watts, draw, color, mod };
   };
-  const labels = () => { let l = 0, c = 0, n = 0; const m = {}; data.items.forEach((it) => { if (it.kind === 'light') m[it.id] = 'L' + ++l; if (it.kind === 'camera') m[it.id] = it.code || 'C' + ++c; if (it.kind === 'natural') m[it.id] = 'N' + ++n; }); return m; };
+  const labels = () => { let l = 0, c = 0, n = 0; const m = {}; data.items.forEach((it) => { if (it.kind === 'light') m[it.id] = 'L' + ++l; if (it.kind === 'camera') m[it.id] = (it.shot_id && shotOf(it.shot_id)?.code) || it.code || 'C' + ++c; if (it.kind === 'natural') m[it.id] = 'N' + ++n; }); return m; };
 
   function size() { const r = canvas.getBoundingClientRect(); return { w: r.width, h: r.height, r }; }
   function fit() {
@@ -190,19 +205,66 @@ export function lightmapTool(main, p, tool, opts = {}) {
   function draw() { drawSvg(); props(); kit(); }
   function drawSvg() {
     const { w, h } = size(); const v = st.view; if (!v) return; const lab = labels();
-    const sel = data.items.find((x) => x.id === st.sel);
+    const t = st.anim || 0; const shown = t ? data.items.map((it) => posAt(it, t)) : data.items;
+    const sel = t ? null : data.items.find((x) => x.id === st.sel);
     const handle = sel ? `<g transform="translate(${sel.x} ${sel.y}) rotate(${sel.rot || 0})"><line x1="0" y1="0" x2="1.1" y2="0" stroke="#6F7BFF" stroke-width="0.02"/><circle class="lm-rot" cx="1.1" cy="0" r="0.13" fill="#6F7BFF" stroke="#fff" stroke-width="0.02"/></g><circle cx="${sel.x}" cy="${sel.y}" r="0.5" fill="none" stroke="#6F7BFF" stroke-width="0.03" stroke-dasharray="0.08 0.06" pointer-events="none"/>` : '';
     const order = ['set', 'natural', 'stand', 'light', 'mod', 'person', 'camera'];
-    const items = [...data.items].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+    const items = [...shown].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
     const defs = [];
-    const body = items.map((it) => itemSvg(it, lab[it.id], it.id === st.sel, defs)).join('');
+    const body = pathsSvg() + items.map((it) => itemSvg(it, lab[it.id], it.id === st.sel, defs)).join('');
     svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
     svg.innerHTML = `<defs><pattern id="lmgrid-${tool.id}" width="${v.k}" height="${v.k}" patternUnits="userSpaceOnUse" x="${v.x}" y="${v.y}"><path d="M ${v.k} 0 L 0 0 0 ${v.k}" fill="none" stroke="rgba(244,241,232,0.08)" stroke-width="1"/></pattern>${defs.join('')}</defs>
       <rect width="${w}" height="${h}" fill="#101017"/><rect width="${w}" height="${h}" fill="url(#lmgrid-${tool.id})"/>
       <g transform="translate(${v.x} ${v.y}) scale(${v.k})" style="mix-blend-mode:normal">${body}${handle}</g>`;
     main.querySelector('.lm-scale i').style.width = v.k + 'px';
-    foot(lab);
+    foot(lab); animBar(); drawView();
   }
+  // marcas de movimento: linha tracejada com setas a meio de cada troço e as marcas numeradas (1 é onde começa)
+  function pathsSvg() {
+    return data.items.filter((it) => it.path?.length && (it.kind === 'person' || it.kind === 'camera')).map((it) => {
+      const col = it.kind === 'person' ? '#E5579B' : '#8A95FF'; const pts = [{ x: it.x, y: it.y }, ...it.path];
+      const d = pts.map((q, i) => `${i ? 'L' : 'M'}${q.x} ${q.y}`).join(' ');
+      const arrows = pts.slice(1).map((q, i) => { const a = pts[i]; const ang = Math.atan2(q.y - a.y, q.x - a.x); const mx = (a.x + q.x) / 2, my = (a.y + q.y) / 2; return `M${mx - 0.2 * Math.cos(ang - 0.5)} ${my - 0.2 * Math.sin(ang - 0.5)} L${mx} ${my} L${mx - 0.2 * Math.cos(ang + 0.5)} ${my - 0.2 * Math.sin(ang + 0.5)}`; }).join(' ');
+      const marks = it.path.map((q, i) => `<g class="lm-mark" data-mark="${it.id}:${i}"><circle cx="${q.x}" cy="${q.y}" r="0.2" fill="#101017" stroke="${col}" stroke-width="0.045"/></g>${T(q.x, q.y + 0.065, 0.19, String(i + 2), { fill: col, w: 700 })}`).join('');
+      return `<path d="${d}" stroke="${col}" stroke-opacity="0.8" stroke-width="0.04" stroke-dasharray="0.14 0.1" fill="none" pointer-events="none"/><path d="${arrows}" stroke="${col}" stroke-width="0.05" fill="none" stroke-linecap="round" pointer-events="none"/>${marks}`;
+    }).join('');
+  }
+  // o que a câmara (a última selecionada) vê, no instante da animação
+  function drawView() {
+    const box = main.querySelector('[data-cv]'); const cam = data.items.find((x) => x.id === st.viewCam && x.kind === 'camera');
+    if (!cam) { box.hidden = true; box.innerHTML = ''; return; }
+    const t = st.anim || 0; const shown = t ? data.items.map((it) => posAt(it, t)) : data.items; const lab = labels();
+    const v = camView(shown.find((x) => x.id === cam.id), shown, { G, sensors: SENSORS, labels: lab, W: Math.min(380, window.innerWidth - 48) });
+    box.hidden = false;
+    box.innerHTML = `<div class="lm-cv-h"><b>${esc(lab[cam.id] || 'Câmara')}</b><span>${esc(v.li.f)}mm · ${v.li.hfov.toFixed(0)}°</span>${v.framing ? `<span class="lm-cv-f" title="Estimado a partir do mapa">${esc(v.framing)}</span>` : ''}<button type="button" class="lm-cv-x" data-cvx aria-label="Fechar a vista da câmara" title="Fechar">${ICON.close}</button></div>${v.svg}
+      <p class="lm-cv-n">${v.inFrame.length ? `Em campo: ${esc(v.inFrame.join(', '))}` : 'Ninguém em campo'}${v.lights.length ? ` · <b class="lm-cv-w">${esc(v.lights.join(', '))} ${v.lights.length > 1 ? 'aparecem' : 'aparece'} no plano</b>` : ''}${v.cams.length ? ` · <b class="lm-cv-w">${esc(v.cams.join(', '))} em campo</b>` : ''}</p>`;
+    box.querySelector('[data-cvx]').onclick = () => { st.viewCam = null; drawView(); props(); };
+  }
+  // ---------- animação das marcas ----------
+  const PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor" stroke="none"/></svg>', PAUSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor" stroke="none"/></svg>';
+  let rafA = 0;
+  function animBar() {
+    const box = main.querySelector('[data-animbar]'); if (!box) return;
+    const any = data.items.some((x) => x.path?.length);
+    if (!any) { if (box.innerHTML) box.innerHTML = ''; if (st.anim != null) stopAnim(true); return; }
+    if (!box.innerHTML) {
+      box.innerHTML = `<button type="button" class="lm-ab lm-play primary" data-play title="Ver o movimento (as marcas)">${PLAY}<span>Movimento</span></button><input type="range" class="lm-t" data-t min="0" max="1000" value="0" aria-label="Momento do movimento"><span class="lm-tl-n" data-tn></span>`;
+      box.querySelector('[data-play]').addEventListener('click', () => (st.playing ? stopAnim() : play()));
+      box.querySelector('[data-t]').addEventListener('input', (e) => { stopAnim(); st.anim = +e.target.value / 1000; drawSvg(); });
+    }
+    box.querySelector('[data-t]').value = Math.round((st.anim || 0) * 1000);
+    box.querySelector('[data-tn]').textContent = `${Math.round((st.anim || 0) * 100)}%`;
+    box.querySelector('[data-play]').innerHTML = `${st.playing ? PAUSE : PLAY}<span>${st.playing ? 'Pausa' : 'Movimento'}</span>`;
+  }
+  function play() {
+    if (st.anim == null || st.anim >= 1) st.anim = 0;
+    const L = Math.max(...data.items.map((it) => (it.path?.length ? pathLen(it) : 0)));
+    const dur = Math.max(2.5, Math.min(12, L / 1.1)) * 1000; let last = performance.now();
+    st.playing = true; st.markFor = null; canvas.classList.remove('marking');
+    const step = (now) => { st.anim = Math.min(1, st.anim + (now - last) / dur); last = now; drawSvg(); if (st.anim < 1 && st.playing) rafA = requestAnimationFrame(step); else { st.playing = false; animBar(); } };
+    rafA = requestAnimationFrame(step); animBar();
+  }
+  function stopAnim(reset = false) { cancelAnimationFrame(rafA); st.playing = false; if (reset) st.anim = null; animBar(); }
 
   // ---------- ferramentas da direita: listas do equipamento (e do catálogo, se não estiver limitado) ----------
   const POP_CAT = { light: 'light', camera: 'camera', mod: 'modifier', stand: 'stand' };
@@ -329,14 +391,15 @@ export function lightmapTool(main, p, tool, opts = {}) {
       const cam = G(it.gear_id); const lens = G(it.lens_id); const focals = lens ? lensFocals(lens) : null;
       head = cam ? `<p class="lm-gear"><b>${esc(gearName(cam))}</b><small>${esc(specLine(cam))}</small></p>` : '<p class="lm-warn">Esta câmara não está no equipamento. Escolhe uma da lista:</p>';
       const lenses = gear.filter((g) => g.category === 'lens');
-      f = `<label class="mini">Câmara<select data-k="gear_id">${opt(gear.filter((g) => g.category === 'camera'), it.gear_id, cam ? null : '— escolher —')}</select></label>
-        ${fld('code', 'Plano / câmara', it.code, 'text', 'placeholder="ex: 5.1 ou A-cam"')}
+      f = `${planBlock(it)}<label class="mini">Câmara<select data-k="gear_id">${opt(gear.filter((g) => g.category === 'camera'), it.gear_id, cam ? null : '— escolher —')}</select></label>
+        ${it.shot_id && shotOf(it.shot_id) ? '' : fld('code', 'Plano / câmara', it.code, 'text', 'placeholder="ex: 5.1 ou A-cam"')}
         <label class="mini">Objetiva<select data-k="lens_id">${opt(lenses, it.lens_id, lenses.length ? '— escolher —' : 'Nenhuma no equipamento')}</select></label>
         ${focals && focals.length ? `<label class="mini">Focal<select data-k="focal">${focals.map((x) => `<option value="${x}" ${+x === +it.focal ? 'selected' : ''}>${x} mm</option>`).join('')}</select></label>`
           : fld('focal', `Focal (mm)${lens?.specs?.zoom ? ` · ${lens.specs.zoom[0]}–${lens.specs.zoom[1]}` : ''}`, it.focal, 'number', `min="${lens?.specs?.zoom?.[0] || 4}" max="${lens?.specs?.zoom?.[1] || 1200}"`)}
         ${standSel(it, 'camera')}
         <div class="lm-pair">${fld('height', 'Altura (m)', it.height, 'number', 'step="0.1" min="0"')}${fld('tilt', 'Inclinação (°)', it.tilt, 'number', 'step="5" min="-90" max="90"')}</div>
-        <p class="lm-read" data-read></p>`;
+        <p class="lm-read" data-read></p>${movBlock(it)}
+        <button type="button" class="btn ghost sm" data-view>${st.viewCam === it.id ? 'Esconder a vista da câmara' : 'Ver a vista da câmara'}</button>`;
     }
     if (it.kind === 'stand') {
       const g = G(it.gear_id);
@@ -353,7 +416,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
     if (it.kind === 'natural') f = `<label class="mini">Tipo<select data-k="type">${Object.entries(NATURAL).map(([k, v]) => `<option value="${k}" ${k === it.type ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
       <label class="mini lm-range">Temperatura <b data-out="cct">${+it.cct || 5600}K</b><input data-k="cct" type="range" min="2000" max="12000" step="100" value="${+it.cct || 5600}"></label>
       <label class="mini lm-range">Força <b data-out="intensity">${Math.round(+it.intensity || 0)}%</b><input data-k="intensity" type="range" min="0" max="100" value="${+it.intensity || 0}"></label>${fld('notes', 'Notas (hora, direção…)', it.notes)}`;
-    if (it.kind === 'person') f = `<label class="mini">Nome<input data-k="name" list="lm-chars" value="${esc(it.name || '')}"><datalist id="lm-chars">${characters.map((c) => `<option value="${esc(c)}">`).join('')}</datalist></label>`;
+    if (it.kind === 'person') f = `<label class="mini">Nome<input data-k="name" list="lm-chars" value="${esc(it.name || '')}"><datalist id="lm-chars">${characters.map((c) => `<option value="${esc(c)}">`).join('')}</datalist></label>${movBlock(it)}`;
     if (it.kind === 'set') f = `<label class="mini">Peça<select data-k="piece">${Object.entries(SET).map(([k, v]) => `<option value="${k}" ${k === it.piece ? 'selected' : ''}>${v[0]}</option>`).join('')}</select></label><div class="lm-pair">${fld('w', 'Largura (m)', it.w, 'number', 'step="0.1" min="0.1"')}${fld('h', 'Profundidade (m)', it.h, 'number', 'step="0.05" min="0.05"')}</div>`;
     const title = { light: 'Luz', camera: 'Câmara', person: 'Pessoa', set: 'Décor', mod: 'Modificador', natural: 'Luz natural', stand: 'Tripé / suporte' }[it.kind];
     box.innerHTML = `<h3 class="h3">${title} <span class="muted">${esc(labels()[it.id] || '')}</span></h3>${head}${f}${fld('rot', 'Rotação (°)', Math.round(it.rot || 0), 'number', 'step="5"')}
@@ -361,7 +424,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
     const readout = () => {
       const r = box.querySelector('[data-read]'); if (!r) return;
       if (it.kind === 'light') { const L = lightInfo(it); r.innerHTML = `<span><b>${L.s.color === 'rgb' && it.rgb ? 'RGB' : `${L.k}K`}</b> efetivos${it.gel && gelOf(it.gel)[2] ? ` (com ${esc(it.gel)})` : ''}</span><span>Feixe <b>${L.beam >= 300 ? '360°' : Math.round(L.beam) + '°'}</b></span><span>Consumo <b>${Math.round(L.draw)} W</b>${L.watts ? ` de ${L.watts}` : ''}${it.battery ? ' · bateria' : ''}</span>${gelOf(it.gel)[3] ? `<span>−${gelOf(it.gel)[3]} stop${gelOf(it.gel)[3] > 1 ? 's' : ''} (ND)</span>` : ''}`; }
-      if (it.kind === 'camera') { const cam = G(it.gear_id); const lens = G(it.lens_id); const sw = cam?.specs?.sensor_w || 24.89; const sq = lens?.specs?.squeeze || 1; const hf = (2 * Math.atan((sw * sq) / (2 * (+it.focal || 35))) * 180) / Math.PI; r.innerHTML = `<span>Campo horizontal <b>${hf.toFixed(1)}°</b></span><span>Sensor <b>${sw} mm</b>${sq > 1 ? ` · anamórfica ${sq}x` : ''}</span>`; }
+      if (it.kind === 'camera') { const cam = G(it.gear_id); const lens = G(it.lens_id); const sw = cam?.specs?.sensor_w || 24.89; const sq = lens?.specs?.squeeze || 1; const hf = (2 * Math.atan((sw * sq) / (2 * (+it.focal || 35))) * 180) / Math.PI; const est = estimate(it); r.innerHTML = `<span>Campo horizontal <b>${hf.toFixed(1)}°</b></span><span>Sensor <b>${sw} mm</b>${sq > 1 ? ` · anamórfica ${sq}x` : ''}</span>${est.framing ? `<span>Daqui: <b>${esc(est.framing)}</b>${est.subject ? ` de ${esc(est.subject)}` : ''}</span>` : ''}`; }
     };
     readout();
     box.querySelectorAll('[data-k]').forEach((inp) => {
@@ -387,17 +450,108 @@ export function lightmapTool(main, p, tool, opts = {}) {
       });
     });
     box.querySelector('[data-norgb]')?.addEventListener('click', () => { hist.push('alterar'); delete it.rgb; draw(); save(); });
+    // plano da câmara e movimento
+    box.querySelector('[data-mkshot]')?.addEventListener('click', (e) => { e.currentTarget.disabled = true; createShot(it); });
+    box.querySelector('[data-linkshot]')?.addEventListener('change', (e) => { if (e.target.value) linkShot(it, e.target.value, e.target); });
+    box.querySelector('[data-unlink]')?.addEventListener('click', () => { hist.push('desligar plano'); delete it.shot_id; delete it.auto; draw(); save(); });
+    box.querySelector('[data-marks]')?.addEventListener('click', () => { st.markFor = st.markFor === it.id ? null : it.id; if (st.markFor && st.anim) stopAnim(true); canvas.classList.toggle('marking', !!st.markFor); canvas.focus({ preventScroll: true }); props(); drawSvg(); });
+    box.querySelectorAll('[data-rmmark]').forEach((b) => b.addEventListener('click', () => { hist.push('tirar marca'); it.path.splice(+b.dataset.rmmark, 1); if (!it.path.length) delete it.path; draw(); save(); }));
+    box.querySelector('[data-clearpath]')?.addEventListener('click', () => { hist.push('tirar movimento'); delete it.path; st.markFor = null; canvas.classList.remove('marking'); draw(); save(); });
+    box.querySelector('[data-view]')?.addEventListener('click', () => { st.viewCam = st.viewCam === it.id ? null : it.id; props(); drawView(); });
     box.querySelector('[data-dup]').addEventListener('click', duplicate);
     box.querySelector('[data-del]').addEventListener('click', remove);
   }
   async function duplicate() {
     const it = data.items.find((x) => x.id === st.sel); if (!it) return;
-    for (const k of ['gear_id', 'mod_id', 'lens_id', 'stand_id']) { const g = it[k] && G(it[k]); if (g && !(await ensureUnit(g))) return; }
+    // outra câmara é normalmente outro plano (a mesma câmara noutra posição): não pede mais uma unidade
+    if (it.kind !== 'camera') for (const k of ['gear_id', 'mod_id', 'lens_id', 'stand_id']) { const g = it[k] && G(it[k]); if (g && !(await ensureUnit(g))) return; }
     hist.push('duplicar');
-    const c = { ...JSON.parse(JSON.stringify(it)), id: uid(), x: it.x + 0.6, y: it.y + 0.6 }; if (c.kind === 'camera') c.code = '';
-    data.items.push(c); st.sel = c.id; draw(); save();
+    const c = { ...JSON.parse(JSON.stringify(it)), id: uid(), x: it.x + 0.6, y: it.y + 0.6 }; if (c.kind === 'camera') { c.code = ''; delete c.shot_id; delete c.auto; } // a cópia é outra câmara: outro plano
+    data.items.push(c); st.sel = c.id; if (c.kind === 'camera') st.viewCam = c.id; draw(); save();
   }
-  function remove() { hist.push('apagar'); data.items = data.items.filter((x) => x.id !== st.sel); st.sel = null; draw(); save(); }
+  function remove() {
+    const it = data.items.find((x) => x.id === st.sel); const sh = it?.shot_id && shotOf(it.shot_id);
+    hist.push('apagar'); data.items = data.items.filter((x) => x.id !== st.sel); if (st.viewCam === st.sel) st.viewCam = null; if (st.markFor === st.sel) st.markFor = null; st.sel = null; draw(); save();
+    if (sh) toast(`O plano ${sh.code || ''} continua na shotlist.`);
+  }
+
+  // ---------- câmaras = planos ----------
+  const lensStr = (cam) => `${cam.focal || '?'}mm${(+G(cam.lens_id)?.specs?.squeeze || 1) > 1 ? ' anamórfica' : ''}`;
+  const estimate = (cam) => camView(cam, data.items, { G, sensors: SENSORS, labels: labels(), W: 320 });
+  const mapScene = () => data.scene_id || (data.shot_id && shotOf(data.shot_id)?.scene_id) || null;
+  function planBlock(cam) {
+    const sh = cam.shot_id && shotOf(cam.shot_id);
+    if (sh) return `<div class="lm-plan"><div class="row between"><a class="chip" href="${base}/plano/${sh.id}">${ICON.camera} Plano ${esc(sh.code || '')}</a><button type="button" class="link-btn small" data-unlink title="A câmara deixa de estar ligada a este plano (o plano continua na shotlist)">Desligar</button></div>
+      <p class="small muted">A lente${cam.path?.length ? ', o travelling' : ''} e o enquadramento estimado passam para o plano. O que escreveres à mão no plano não muda.</p></div>`;
+    const here = new Set(data.items.filter((x) => x.kind === 'camera' && x.shot_id).map((x) => x.shot_id));
+    const sc = mapScene(); const free = shots.filter((x) => !here.has(x.id) && (!sc || x.scene_id === sc));
+    return `<div class="lm-plan"><button type="button" class="btn primary sm" data-mkshot>${ICON.plus} Criar plano na shotlist</button>
+      ${free.length ? `<label class="mini">Ou ligar a um plano que já existe<select data-linkshot><option value="">— escolher —</option>${free.map((x) => `<option value="${x.id}">${esc(x.code || 'Plano')}${x.description ? ' · ' + esc(String(x.description).slice(0, 40)) : ''}</option>`).join('')}</select></label>` : ''}</div>`;
+  }
+  function movBlock(it) {
+    const n = it.path?.length || 0, on = st.markFor === it.id;
+    return `<div class="lm-mov"><span class="lm-mov-h">Movimento${n ? ` <span class="muted">· ${(pathLen(it)).toLocaleString('pt-PT', { maximumFractionDigits: 1 })} m${it.kind === 'camera' ? ' de travelling' : ''}</span>` : ''}</span>
+      ${n ? `<ol class="lm-marks">${it.path.map((_, i) => `<li>Marca ${i + 2}<button type="button" class="icon-btn sm" data-rmmark="${i}" aria-label="Tirar a marca ${i + 2}">${ICON.close}</button></li>`).join('')}</ol>` : ''}
+      <div class="row wrap-gap"><button type="button" class="btn ${on ? 'primary' : 'ghost'} sm" data-marks aria-pressed="${on}">${on ? 'Acabar de marcar' : n ? 'Juntar marcas' : 'Marcar movimento'}</button>${n ? '<button type="button" class="btn ghost sm" data-clearpath>Tirar o movimento</button>' : ''}</div>
+      ${on ? `<p class="small lm-markhint">Clica no mapa onde ${it.kind === 'camera' ? 'a câmara' : esc(it.name || 'a pessoa')} vai a seguir. Esc acaba.</p>` : n ? '<p class="small muted">Arrasta as marcas para as mudar. "Movimento", em baixo, mostra tudo a andar ao mesmo tempo.</p>' : ''}</div>`;
+  }
+  function pickScene() {
+    return new Promise((resolve) => {
+      let done = false; const fin = (v) => { if (!done) { done = true; resolve(v); } };
+      const m = modal(`<h2>De que cena é este plano?</h2><form class="stack"><div class="field"><label for="lmsc">Cena</label><select id="lmsc">${scenes.map((s) => `<option value="${s.id}">${esc([s.number, s.heading].filter(Boolean).join(' · ') || 'Cena')}</option>`).join('')}<option value="">Sem cena</option></select></div>
+        <p class="muted small">O mapa fica ligado a esta cena: as outras câmaras também criam planos nela.</p><div class="row end"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn primary">Criar plano</button></div></form>`, { onClose: () => fin(undefined) });
+      m.el.querySelector('form').addEventListener('submit', (e) => { e.preventDefault(); fin(m.el.querySelector('#lmsc').value || null); m.close(); });
+    });
+  }
+  async function createShot(cam) {
+    let sceneId = mapScene();
+    if (!sceneId && scenes.length) { const v = await pickScene(); if (v === undefined) return props(); sceneId = v; if (v) data.scene_id = v; }
+    const scene = scenes.find((x) => x.id === sceneId);
+    const used = new Set(shots.map((x) => String(x.code || '').trim()));
+    const inScene = shots.filter((x) => (x.scene_id || null) === (sceneId || null));
+    let k = inScene.length + 1, code;
+    do { code = scene?.number ? `${scene.number}.${k}` : String(k); k++; } while (used.has(code));
+    const est = estimate(cam); const lens = lensStr(cam); const movement = cam.path?.length ? 'Travelling' : '';
+    const castIds = [...new Set(est.inFrame.map((n) => chars.find((c) => c.name === n)?.id).filter(Boolean))];
+    const position = Math.max(0, ...inScene.map((x) => +x.position || 0)) + 1;
+    const { data: row, error } = await sb.from('shots').insert({ project_id: p.id, scene_id: sceneId, code, position, lens, framing: est.framing || '', movement, lightmap_id: tool.id, cast_ids: castIds }).select().single();
+    if (error) { toast(error.message); return props(); }
+    shots.push(row);
+    hist.push('ligar plano'); cam.shot_id = row.id; cam.code = code; cam.auto = { lens, framing: est.framing || '', movement };
+    draw(); clearTimeout(saveT); saveT = setTimeout(() => cdoc.write(), 300);
+    toast(`Plano ${code} criado na shotlist${est.framing ? ` (${est.framing.toLowerCase()}, ${lens})` : ''}.`);
+  }
+  async function linkShot(cam, sid, sel) {
+    const sh = shotOf(sid); if (!sh) return;
+    if (sh.lightmap_id && sh.lightmap_id !== tool.id && !(await confirmBox(`O plano ${sh.code || ''} já tem outro mapa de luz. Passa a abrir este?`, 'Ligar'))) { if (sel) sel.value = ''; return; }
+    hist.push('ligar plano'); cam.shot_id = sid; cam.code = sh.code || cam.code; cam.auto = {};
+    if (sh.lightmap_id !== tool.id) { const { error } = await sb.from('shots').update({ lightmap_id: tool.id }).eq('id', sid); if (error) toast(error.message); else sh.lightmap_id = tool.id; }
+    draw(); save();
+  }
+  // a lente, o enquadramento estimado e o travelling passam para os planos ligados — só onde o plano está vazio
+  // ou ainda tem o que o mapa lá pôs (o que alguém escreveu à mão fica)
+  let syncT;
+  function syncSoon() { clearTimeout(syncT); if (data.items.some((x) => x.kind === 'camera' && x.shot_id)) syncT = setTimeout(syncShots, 1500); }
+  async function syncShots() {
+    let changed = false;
+    for (const cam of data.items.filter((x) => x.kind === 'camera' && x.shot_id)) {
+      const sh = shotOf(cam.shot_id); if (!sh) continue;
+      const want = { lens: lensStr(cam), framing: estimate(cam).framing || '', movement: cam.path?.length ? 'Travelling' : '' };
+      const auto = { ...(cam.auto || {}) }; const patch = {};
+      for (const k of ['lens', 'framing', 'movement']) {
+        const v = want[k], cur = sh[k] || '';
+        if (v === cur) { if ((auto[k] || '') !== v) { auto[k] = v; changed = true; } continue; }
+        if (!cur || cur === auto[k]) { patch[k] = v; auto[k] = v; changed = true; }
+      }
+      cam.auto = auto;
+      if (Object.keys(patch).length) {
+        const { error } = await sb.from('shots').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', sh.id);
+        if (error) { toast(error.message); continue; }
+        Object.assign(sh, patch);
+      }
+    }
+    if (changed) cdoc.write();
+  }
 
   // ---------- legenda, consumo e material ----------
   function legendRows(lab) {
@@ -442,8 +596,16 @@ export function lightmapTool(main, p, tool, opts = {}) {
   svg.addEventListener('pointerdown', (e) => {
     canvas.focus({ preventScroll: true });
     if (e.target.classList.contains('lm-rot')) { hist.push('rodar'); st.drag = { mode: 'rot' }; e.preventDefault(); return; }
+    const mk = e.target.closest('[data-mark]');
+    if (mk && !st.markFor) { const [mid, mi] = mk.dataset.mark.split(':'); if (st.anim) stopAnim(true); st.sel = mid; st.drag = { mode: 'mark', id: mid, i: +mi, snap: JSON.stringify(data.items) }; draw(); e.preventDefault(); return; }
+    if (st.markFor) { // a marcar: cada clique é a marca seguinte
+      const it = data.items.find((x) => x.id === st.markFor);
+      if (it) { const m = toM(e); hist.push('marcar'); (it.path ||= []).push({ x: Math.round(m.x * 20) / 20, y: Math.round(m.y * 20) / 20 }); draw(); save(); }
+      e.preventDefault(); return;
+    }
+    if (st.anim) stopAnim(true);
     const g = e.target.closest('[data-id]');
-    if (g) { const it = data.items.find((x) => x.id === g.dataset.id); const changed = st.sel !== it.id; st.sel = it.id; const m = toM(e); st.drag = { mode: 'move', dx: it.x - m.x, dy: it.y - m.y, snap: JSON.stringify(data.items) }; if (changed) draw(); else drawSvg(); }
+    if (g) { const it = data.items.find((x) => x.id === g.dataset.id); const changed = st.sel !== it.id; st.sel = it.id; if (it.kind === 'camera') st.viewCam = it.id; const m = toM(e); st.drag = { mode: 'move', dx: it.x - m.x, dy: it.y - m.y, snap: JSON.stringify(data.items) }; if (changed) draw(); else drawSvg(); }
     else { const had = st.sel; st.sel = null; st.drag = { mode: 'pan', sx: e.clientX, sy: e.clientY, vx: st.view.x, vy: st.view.y }; if (had) draw(); }
     e.preventDefault();
   });
@@ -452,6 +614,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
     if (d.mode === 'pan') { st.view.x = d.vx + e.clientX - d.sx; st.view.y = d.vy + e.clientY - d.sy; drawSvg(); return; }
     const it = data.items.find((x) => x.id === st.sel); if (!it) return;
     const m = toM(e);
+    if (d.mode === 'mark') { const ow = data.items.find((x) => x.id === d.id); if (!ow?.path?.[d.i]) return; if (!d.moved && d.snap) hist.push('mover marca', d.snap); ow.path[d.i] = { x: Math.round(m.x * 20) / 20, y: Math.round(m.y * 20) / 20 }; d.moved = true; drawSvg(); return; }
     if (d.mode === 'move') { if (!d.moved && d.snap) hist.push('mover', d.snap); it.x = Math.round((m.x + d.dx) * 20) / 20; it.y = Math.round((m.y + d.dy) * 20) / 20; }
     else { let a = (Math.atan2(m.y - it.y, m.x - it.x) * 180) / Math.PI; if (!e.shiftKey) a = Math.round(a / 5) * 5; it.rot = a; }
     d.moved = true; drawSvg();
@@ -468,6 +631,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
   canvas.addEventListener('drop', (e) => { const id = e.dataTransfer.getData('text/x-gear'); canvas.classList.remove('drop'); if (!id) return; e.preventDefault(); const m = toM(e); addGear(G(id), { x: Math.round(m.x * 10) / 10, y: Math.round(m.y * 10) / 10 }); });
   let nudgeT;
   canvas.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && st.markFor) { st.markFor = null; canvas.classList.remove('marking'); props(); drawSvg(); return; }
     if (!st.sel) return;
     const it = data.items.find((x) => x.id === st.sel);
     if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); remove(); }
@@ -524,12 +688,29 @@ export function lightmapTool(main, p, tool, opts = {}) {
   })();
 
   // equipamento: carrega e volta a ler quando se regressa à janela (alguém pode ter mudado a lista)
-  const refresh = async () => { gear = await loadGear(p.id); if (st.view) draw(); };
+  const loadShots = async () => {
+    const [a, b2, c] = await Promise.all([
+      sb.from('shots').select('id, code, scene_id, description, lens, framing, movement, position, lightmap_id').eq('project_id', p.id).order('position'),
+      sb.from('scenes').select('id, number, heading, position').eq('project_id', p.id).order('position'),
+      sb.from('characters').select('id, name').eq('project_id', p.id),
+    ]);
+    shots = a.data || []; scenes = b2.data || []; chars = c.data || [];
+    // mapa feito para um plano: a câmara dele fica ligada a esse plano (só aqui; grava-se na próxima mudança)
+    if (data.shot_id && !data.items.some((x) => x.kind === 'camera' && x.shot_id === data.shot_id) && shotOf(data.shot_id)) {
+      const cams = data.items.filter((x) => x.kind === 'camera' && !x.shot_id); const sh = shotOf(data.shot_id);
+      const pick = cams.find((x) => x.code && x.code === sh.code) || (cams.length === 1 ? cams[0] : null);
+      if (pick) pick.shot_id = data.shot_id;
+    }
+    let fid = null; try { fid = sessionStorage.getItem('lm-focus'); sessionStorage.removeItem('lm-focus'); } catch { /* nada */ }
+    const fc = fid && data.items.find((x) => x.kind === 'camera' && x.shot_id === fid);
+    if (fc) { st.sel = fc.id; st.viewCam = fc.id; }
+  };
+  const refresh = async () => { [gear] = await Promise.all([loadGear(p.id), loadShots()]); if (st.view) draw(); };
   const onVis = () => { if (document.visibilityState === 'visible') refresh(); };
   document.addEventListener('visibilitychange', onVis);
   refresh().then(() => requestAnimationFrame(fit));
   const ro = new ResizeObserver(() => st.view && drawSvg()); ro.observe(canvas);
-  return { destroy() { ro.disconnect(); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); document.removeEventListener('visibilitychange', onVis); document.removeEventListener('pointerdown', popOut, true); } };
+  return { destroy() { cancelAnimationFrame(rafA); clearTimeout(syncT); ro.disconnect(); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); document.removeEventListener('visibilitychange', onVis); document.removeEventListener('pointerdown', popOut, true); } };
 }
 
 async function svgPng(svg, scale = 2) {

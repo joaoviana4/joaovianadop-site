@@ -1668,3 +1668,37 @@ button.ov-chip:hover { border-color: color-mix(in srgb, var(--tc, var(--text)) 5
   .pv-flt:not(.on) span { display: none; }
   .bf-pop { top: 58px; right: 8px; }
 }
+
+/* ---------- mapa de luz: câmaras = planos, movimento e vista da câmara (blocking.js) ---------- */
+.lm-cv { position: absolute; left: 12px; top: 72px; z-index: 11; width: min(404px, calc(100vw - 24px)); padding: 10px 12px; border-radius: 14px; background: rgba(16, 16, 22, .94); border: 1px solid rgba(255, 255, 255, .1); box-shadow: 0 18px 50px rgba(0, 0, 0, .35); color: #f4f1e8; backdrop-filter: blur(8px); }
+.lm-cv[hidden] { display: none; }
+.lm-cv svg { display: block; width: 100%; height: auto; border-radius: 8px; }
+.lm-cv-h { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 8px; min-height: 28px; }
+.lm-cv-h > span { color: #a1a1a6; }
+.lm-cv-f { margin-left: auto; color: #fff !important; background: #1E2AD4; padding: 2px 9px; border-radius: 99px; font-size: 12px; font-weight: 600; }
+.lm-cv-x { margin-left: auto; border: 0; background: none; color: #a1a1a6; width: 28px; height: 28px; border-radius: 8px; cursor: pointer; display: grid; place-items: center; }
+.lm-cv-f + .lm-cv-x { margin-left: 0; }
+.lm-cv-x:hover { background: rgba(255, 255, 255, .1); color: #fff; }
+.lm-cv-x svg { width: 15px; height: 15px; }
+.lm-cv-n { margin: 8px 0 0; font-size: 12.5px; color: #c7c7cc; line-height: 1.4; }
+.lm-cv-w { color: #FFD27A; font-weight: 600; }
+.lm-plan { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 10px; background: color-mix(in srgb, var(--blue) 12%, transparent); border: 1px solid color-mix(in srgb, var(--blue) 35%, transparent); }
+.lm-plan .btn { align-self: flex-start; }
+.lm-plan .small { margin: 0; }
+.lm-mov { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
+.lm-mov-h { font-size: 12px; color: var(--muted); }
+.lm-marks { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.lm-marks li { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; padding: 1px 2px 1px 9px; border-radius: 99px; background: var(--panel2); border: 1px solid var(--line); }
+.lm-marks .icon-btn { width: 24px; height: 24px; }
+.lm-markhint { margin: 0; color: #E5579B; font-weight: 600; }
+.lm-canvas.marking svg { cursor: crosshair; }
+.lm-mark { cursor: grab; }
+.lm-tl { position: absolute; left: 50%; bottom: 92px; transform: translateX(-50%); z-index: 11; display: flex; align-items: center; gap: 12px; padding: 6px 16px 6px 6px; border-radius: 999px; background: color-mix(in srgb, var(--panel) 94%, transparent); border: 1px solid var(--line); box-shadow: 0 12px 34px rgba(0, 0, 0, .16); color: var(--text); }
+.lm-tl:empty { display: none; }
+.lm-play { padding: 0 14px; border-radius: 999px; color: #fff; }
+.lm-play svg { width: 14px; height: 14px; }
+.lm-t { width: 260px; accent-color: var(--blue); }
+.lm-tl-n { font-size: 12px; color: var(--muted); min-width: 34px; font-variant-numeric: tabular-nums; }
+.lmh-h { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.lmh-h .btn { margin-left: auto; }
+@media (max-width: 700px) { .lm-cv { top: auto; bottom: 150px; } .lm-t { width: 120px; } .lm-tl { bottom: 100px; } }
