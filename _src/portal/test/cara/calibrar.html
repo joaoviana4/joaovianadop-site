@@ -1,0 +1,44 @@
+<!doctype html>
+<!-- Página para medir a calibração da cara a partir de uma foto (test/cara-calibrar.mjs): renderiza a pessoa da ara3d de frente e passa o MediaPipe Face Mesh por cima. Servida da raiz do repositório (porta 4176); os dados da ara3d na porta 4177. -->
+<html><head><meta charset="utf-8">
+<script type="importmap">{"imports":{"three":"/_src/portal/node_modules/three/build/three.module.js","three/examples/":"/_src/portal/node_modules/three/examples/"}}</script>
+<script src="/_src/portal/node_modules/@mediapipe/face_mesh/face_mesh.js"></script>
+</head><body style="margin:0;background:#222">
+<canvas id="c" width="512" height="512"></canvas>
+<script type="module">
+import * as THREE from 'three';
+import { createCharacter } from '/_src/portal/node_modules/ara3d/dist/index.js';
+import { faceFeatures } from '/_src/portal/src/facephoto.js';
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, preserveDrawingBuffer: true, antialias: true });
+renderer.setSize(512, 512, false); renderer.outputColorSpace = THREE.SRGBColorSpace;
+let fm = null;
+async function mesh() {
+  if (fm) return fm;
+  fm = new window.FaceMesh({ locateFile: (f) => '/_src/portal/node_modules/@mediapipe/face_mesh/' + f });
+  fm.setOptions({ maxNumFaces: 1, refineLandmarks: true, minDetectionConfidence: 0.3, minTrackingConfidence: 0.3, staticImageMode: true });
+  await fm.initialize();
+  return fm;
+}
+window.landmarks = async (img) => { const f = await mesh(); return new Promise((res) => { f.reset(); f.onResults((r) => res(r.multiFaceLandmarks && r.multiFaceLandmarks[0] ? r.multiFaceLandmarks[0].map((p) => [p.x, p.y, p.z]) : null)); f.send({ image: img }); }); };
+window.renderHead = async (params, opts = {}) => {
+  const hero = await createCharacter(params, { animations: 'none', detail: 'medium', assetsUrl: 'http://localhost:4177/' });
+  const scene = new THREE.Scene(); scene.background = new THREE.Color(opts.bg || '#808080');
+  scene.add(hero.scene);
+  scene.add(new THREE.AmbientLight('#ffffff', 1.2));
+  const key = new THREE.DirectionalLight('#ffffff', 2.2); key.position.set(0.3, 0.4, 2); scene.add(key);
+  hero.scene.updateMatrixWorld(true);
+  let head = null; hero.scene.traverse((o) => { if (o.isBone && /^head$/i.test(o.name)) head = o; });
+  const hp = new THREE.Vector3(); if (head) head.getWorldPosition(hp);
+  const box = new THREE.Box3().setFromObject(hero.scene);
+  const top = box.max.y; const cy = head ? (hp.y + top) / 2 - 0.02 : top - 0.12;
+  const cam = new THREE.PerspectiveCamera(opts.fov || 14, 1, 0.05, 20);
+  const dir = opts.back ? -1 : 1; const dist = opts.dist || 1.35;
+  cam.position.set(head ? hp.x : 0, cy, (head ? hp.z : 0) + dir * dist); cam.lookAt(head ? hp.x : 0, cy, head ? hp.z : 0);
+  renderer.render(scene, cam);
+  hero.scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
+  return { head: !!head, hp: [hp.x, hp.y, hp.z], top, h: hero.height };
+};
+window.measure = async (params, opts) => { const r = await window.renderHead(params, opts); const lm = await window.landmarks(canvas); return lm ? { ...faceFeatures(lm, 512, 512), r } : null; };
+window.ready = true;
+</script></body></html>

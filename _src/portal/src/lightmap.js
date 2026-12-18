@@ -7,6 +7,7 @@ import { camView, pathLen, schedule, stateAt, SPEED_LABEL, lensInfo } from './bl
 import { modImpact, ON_LIGHT, ACCESSORY, PLACED, fab, SURFACES, NETS, impactLine, beamOf, fixtureFocus, spotAngle } from './modifiers.js';
 import { mountFit, accFit } from './mounts.js';
 import { KINDS as LOOK_KINDS, HAIRS, HAIR_COLORS, SKINS as LOOK_SKINS, OUTFITS, defaultLook } from './people3d.js';
+import { analyzePhoto, faceWords, KEY_POINTS } from './facephoto.js';
 import { sunPos, zonedToUtc, dayInfo, sunLux, sunCct, rumo, bearingOfRot, rotOfBearing, sunTravelRot, sunVsCamera, placeInfo, tiles, UNDER, windowPatch, windowHours, timeForScene, SKIES, toMin, fromMin } from './sunplace.js';
 import { buildScene, lightAt, facing, FACE_H, DEF_EXPO, T_STOPS, luxFor, stopFor, tLabel, stopsLabel, fmtLux, sourceSeen, heatImage, BANDS, native } from './photometry.js';
 
@@ -902,6 +903,50 @@ export function lightmapTool(main, p, tool, opts = {}) {
     return `<label class="mini lm-range">Spot / flood <b data-out="spot">${v}°</b><input data-k="spot" type="range" min="${r.sp}" max="${r.fl}" step="1" value="${v}"></label><p class="small muted lm-spotx"><span>spot ${r.sp}°</span><span>flood ${r.fl}°</span></p>`;
   }
   // aspeto no 3D: manequim, ou uma pessoa realista (mulher/homem, idade, pele, cabelo, roupa) montada no browser (people3d.js)
+  // cara a partir de uma foto: o MediaPipe mede as proporções no browser; no mapa só ficam os números (facephoto.js)
+  function facePhotoModal(it) {
+    const kind = it.look?.k === 'm' ? 'm' : 'f';
+    const m = modal(`<h2>Cara a partir de uma foto</h2>
+      <p class="muted small">Uma foto de frente, com a cara inteira, expressão neutra e boa luz. A foto não sai do teu computador: o MediaPipe (Google, gratuito) encontra os pontos da cara aqui no browser e no mapa só ficam as proporções. Fica parecido, não é um scan.</p>
+      <label class="btn ghost lm-fp-pick">${ICON.image || ''} Escolher foto<input type="file" accept="image/*" data-fpfile class="vh"></label>
+      <div class="lm-fp-out" data-fpout></div>
+      <div class="row end lm-fp-acts"><button type="button" class="btn ghost" data-close>Cancelar</button><button type="button" class="btn primary" data-fpok disabled>Usar esta cara</button></div>`, { wide: true });
+    let res = null, fs = it.look?.fs ?? 1;
+    const out = m.el.querySelector('[data-fpout]'), okb = m.el.querySelector('[data-fpok]');
+    const show = () => {
+      const { canvas, lm } = res;
+      // recorte à volta da cara, com os pontos principais
+      const xs = lm.map((p) => p[0] * canvas.width), ys = lm.map((p) => p[1] * canvas.height);
+      const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), pad = 0.25 * Math.max(x1 - x0, y1 - y0);
+      const sx = Math.max(0, x0 - pad), sy = Math.max(0, y0 - pad), sw = Math.min(canvas.width - sx, x1 - x0 + 2 * pad), sh = Math.min(canvas.height - sy, y1 - y0 + 2 * pad);
+      const S = 320 / Math.max(sw, sh); const c = document.createElement('canvas'); c.width = Math.round(sw * S); c.height = Math.round(sh * S); c.className = 'lm-fp-img';
+      const g = c.getContext('2d'); g.drawImage(canvas, sx, sy, sw, sh, 0, 0, c.width, c.height);
+      g.fillStyle = '#7CF2C8'; KEY_POINTS.forEach((i) => { g.beginPath(); g.arc((xs[i] - sx) * S, (ys[i] - sy) * S, 2.2, 0, Math.PI * 2); g.fill(); });
+      const words = faceWords(res.fp, kind);
+      out.innerHTML = `<div class="lm-fp-res"><div data-fpimg></div><div class="lm-fp-txt">
+          <p><b>Cara encontrada.</b> ${words.length ? `Nota-se: ${esc(words.join(', '))}.` : 'Proporções perto da pessoa base.'}</p>
+          ${res.warn.map((w) => `<p class="lm-warn">${esc(w)}</p>`).join('')}
+          <label class="mini lm-range">Força <b data-fpsv>${Math.round(fs * 100)}%</b><input type="range" min="0.3" max="1.6" step="0.1" value="${fs}" data-fps></label>
+          <p class="small muted">Menos de 100% fica mais perto da pessoa base; mais de 100% carrega nas diferenças.</p></div></div>`;
+      out.querySelector('[data-fpimg]').appendChild(c);
+      out.querySelector('[data-fps]').addEventListener('input', (e) => { fs = +e.target.value; out.querySelector('[data-fpsv]').textContent = `${Math.round(fs * 100)}%`; });
+      okb.disabled = false;
+    };
+    m.el.querySelector('[data-fpfile]').addEventListener('change', async (e) => {
+      const f = e.target.files?.[0]; if (!f) return;
+      okb.disabled = true; out.innerHTML = '<p class="muted">A procurar a cara… (a primeira vez demora uns segundos)</p>';
+      try {
+        res = await analyzePhoto(f, kind);
+        if (res.error) { out.innerHTML = `<p class="lm-warn">${esc(res.error)}</p>`; res = null; return; }
+        show();
+      } catch (err) { res = null; out.innerHTML = `<p class="lm-warn">${esc(err.message || 'Não foi possível ler a foto.')}</p>`; }
+    });
+    okb.addEventListener('click', () => {
+      if (!res) return; hist.push('cara da foto');
+      it.look = { ...(it.look?.k ? it.look : defaultLook(kind)), fp: res.fp, fs: Math.round(fs * 10) / 10 };
+      m.close(); draw(); save(); toast('A montar a pessoa com a cara da foto…');
+    });
+  }
   function lookBlock(it) {
     const L = it.look || {}; const o = (list, cur) => list.map(([v, l]) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(l)}</option>`).join('');
     return `<details class="lm-more lm-look" ${L.k ? 'open' : ''}><summary>Aspeto no 3D${L.k ? `: ${L.k === 'f' ? 'mulher' : 'homem'}` : ''}</summary>
@@ -909,6 +954,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
       ${L.k ? `<div class="lm-pair"><label class="mini">Idade<input data-look="age" type="number" min="5" max="90" step="1" value="${+L.age || 30}"></label><label class="mini">Pele<select data-look="skin">${o(LOOK_SKINS, L.skin || 'clara')}</select></label></div>
       <div class="lm-pair"><label class="mini">Cabelo<select data-look="hair">${o(HAIRS, L.hair || '')}</select></label><label class="mini">Cor<select data-look="hc">${o(HAIR_COLORS, L.hc || '')}</select></label></div>
       <label class="mini">Roupa<select data-look="out">${o(OUTFITS, L.out || 'casual')}</select></label>
+      <div class="lm-fpb">${Array.isArray(L.fp) ? `<span>Cara de uma foto · ${Math.round((L.fs ?? 1) * 100)}%</span><button type="button" class="link-btn small" data-facephoto>Outra foto</button><button type="button" class="link-btn small" data-faceoff>Tirar</button>` : '<button type="button" class="btn ghost sm" data-facephoto>📷 Cara a partir de uma foto</button>'}</div>
       <p class="small muted">Montada no teu computador (a primeira vez demora uns segundos). Dados abertos do MakeHuman (CC0).</p>` : '<p class="small muted">O manequim é o mais leve. Mulher e homem são pessoas realistas, com cabelo e roupa.</p>'}
     </details>`;
   }
@@ -1009,9 +1055,11 @@ export function lightmapTool(main, p, tool, opts = {}) {
     });
     box.querySelector('[data-norgb]')?.addEventListener('click', () => { hist.push('alterar'); delete it.rgb; draw(); save(); });
     box.querySelector('[data-opensun]')?.addEventListener('click', () => setSunOpen(true));
+    box.querySelector('[data-facephoto]')?.addEventListener('click', () => facePhotoModal(it));
+    box.querySelector('[data-faceoff]')?.addEventListener('click', () => { hist.push('cara'); if (it.look) { delete it.look.fp; delete it.look.fs; } draw(); save(); });
     box.querySelectorAll('[data-look]').forEach((inp) => inp.addEventListener('change', () => {
       const k = inp.dataset.look; hist.push('aspeto');
-      if (k === 'k') { if (!inp.value) delete it.look; else it.look = { ...defaultLook(inp.value), ...(it.look?.k === inp.value ? it.look : {}), k: inp.value }; }
+      if (k === 'k') { if (!inp.value) delete it.look; else it.look = { ...defaultLook(inp.value), ...(it.look?.k === inp.value ? it.look : {}), ...(it.look && it.look.k !== inp.value ? { age: it.look.age, skin: it.look.skin, hc: it.look.hc } : {}), ...(Array.isArray(it.look?.fp) ? { fp: it.look.fp, fs: it.look.fs } : {}), k: inp.value }; }
       else { it.look = { ...(it.look || defaultLook('f')), [k]: k === 'age' ? Math.max(5, Math.min(90, Math.round(+inp.value || 30))) : inp.value }; }
       draw(); save();
     }));

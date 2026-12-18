@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { faceMods } from './facephoto.js';
 
 export const KINDS = [['', 'Manequim (rápido)'], ['f', 'Mulher'], ['m', 'Homem']];
 export const HAIRS = [
@@ -21,7 +22,7 @@ const OUT = { f: { casual: 'female_casualsuit01', elegante: 'female_elegantsuit0
 const SKIN = { clara: ['caucasian', ''], media: ['caucasian', '#e3b993'], morena: ['caucasian', '#b98660'], escura: ['african', ''], asiatica: ['asian', ''] };
 const ETH = { caucasian: { caucasian: 1, african: 0, asian: 0 }, african: { caucasian: 0, african: 1, asian: 0 }, asian: { caucasian: 0, african: 0, asian: 1 } };
 
-export const lookKey = (L) => (L?.k ? [L.k, L.age || 30, L.skin || 'clara', L.hair || '', L.hc || '', L.out || 'casual'].join('|') : '');
+export const lookKey = (L) => (L?.k ? [L.k, L.age || 30, L.skin || 'clara', L.hair || '', L.hc || '', L.out || 'casual', Array.isArray(L.fp) ? `${L.fp.join(',')}@${L.fs ?? 1}` : ''].join('|') : '');
 export const defaultLook = (k) => ({ k, age: 30, skin: 'clara', hair: k === 'f' ? 'long01' : 'short02', hc: '#2a1d15', out: 'casual' });
 
 // receita para a ara3d (HumanParams parcial)
@@ -34,6 +35,7 @@ function paramsOf(L) {
     hair: L.hair || (L.k === 'f' ? 'long01' : 'short02'), hairTint: L.hc || '#2a1d15', hairColor: L.hc || '#2a1d15',
     outfit: (OUT[L.k] || OUT.f)[L.out || 'casual'], shoes: 'shoes01', eyes: 'brown', detail: 'medium',
     facialHair: 'none', makeup: 0, faceShapes: false, speechShapes: false, animations: false, restPose: 'A',
+    ...(faceMods(L) ? { modifiers: faceMods(L) } : {}),   // a cara a partir de uma foto (facephoto.js)
   };
 }
 

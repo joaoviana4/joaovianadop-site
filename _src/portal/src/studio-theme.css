@@ -1936,3 +1936,17 @@ body:has(.lm-full) .toast { bottom: 92px; }
 .lm-full .lm-left.lm-flow > * { position: absolute; bottom: auto; right: auto; margin: 0; }
 .lm-full .lm-left.lm-flow > .lm-lux, .lm-full .lm-left.lm-flow > .lm-layers { overflow: auto; }
 .lm-full .lm-left.lm-under { display: none !important; }
+
+/* cara a partir de uma foto (mapa de luz) */
+.lm-fpb { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; color: var(--muted); }
+.lm-fpb span { color: var(--text); font-weight: 600; }
+.lm-fp-pick { position: relative; cursor: pointer; align-self: flex-start; }
+.lm-fp-out:empty { display: none; }
+.lm-fp-res { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; align-items: start; margin: 12px 0; }
+@media (max-width: 640px) { .lm-fp-res { grid-template-columns: 1fr; } }
+.lm-fp-img { display: block; max-width: 100%; border-radius: 10px; }
+.lm-fp-txt { display: flex; flex-direction: column; gap: 8px; font-size: 13.5px; } .lm-fp-txt p { margin: 0; }
+.lm-fp-txt .lm-range { display: grid; grid-template-columns: 50px minmax(0, 1fr) 46px; align-items: center; gap: 8px; }
+.lm-fp-txt .lm-range b { order: 2; text-align: right; } .lm-fp-txt .lm-range input { order: 1; }
+.lm-fp-acts { margin-top: 12px; }
+.lm-fp-out .lm-warn { color: var(--late); }
