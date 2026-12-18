@@ -109,27 +109,36 @@ export async function create3d(host, { onStatus = () => {} } = {}) {
       const o = keep(`p:${p.id}:${(p.h || 1.75).toFixed(2)}`, () => person(p));
       o.position.copy(P3(p.x, p.y, 0)); o.rotation.set(0, Math.PI / 2 - rad(p.rot || 0), 0);
     }
-    // bandeiras, frames e rebatedores
+    // bandeiras, nets, frames e rebatedores (tamanho real). Bandeiras e rebatedores fazem sombra; nets e telas leves deixam
+    // passar; telas pesadas cortam a luz direta e passam a ser a fonte (luz de área do outro lado)
     for (const md of m.mods) {
-      const o = keep(`m:${md.id}:${md.size}:${md.kind}`, () => {
-        const a = md.kind === 'flag' ? 0.02 : md.kind === 'bounce' ? 0.8 : 0.7;
-        const pl = new THREE.Mesh(new THREE.PlaneGeometry(md.size, md.size), mat(a, { side: THREE.DoubleSide, ...(md.kind === 'frame' ? { transparent: true, opacity: 0.45 } : {}) }));
-        pl.castShadow = md.kind !== 'frame'; pl.receiveShadow = true; return pl;
+      const o = keep(`m:${md.id}:${md.w}:${md.h}:${md.kind}:${md.cloth}`, () => {
+        let mt;
+        if (md.kind === 'flag') mt = mat(0.02, { side: THREE.DoubleSide });
+        else if (md.kind === 'bounce') { const tint = /dourado/i.test(md.cloth) ? [0.7, 0.55, 0.32] : /prata/i.test(md.cloth) ? [0.8, 0.82, 0.85] : [0.8, 0.8, 0.8]; mt = new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(...tint, THREE.LinearSRGBColorSpace), roughness: /prata|dourado/i.test(md.cloth) ? 0.45 : 0.9, metalness: /prata|dourado/i.test(md.cloth) ? 0.6 : 0, side: THREE.DoubleSide }); }
+        else if (md.kind === 'net') mt = new THREE.MeshStandardMaterial({ color: 0x050505, transparent: true, opacity: 1 - md.T, roughness: 1, side: THREE.DoubleSide, depthWrite: false });
+        else mt = new THREE.MeshPhysicalMaterial({ color: 0xf2f2f2, roughness: 1, transmission: Math.min(1, md.T * 1.4), thickness: 0, transparent: true, opacity: 0.55, side: THREE.DoubleSide });
+        const pl = new THREE.Mesh(new THREE.PlaneGeometry(md.w, md.h), mt);
+        pl.castShadow = md.kind === 'flag' || md.kind === 'bounce' || (md.kind === 'frame' && md.T * (1 - md.d) < 0.3); pl.receiveShadow = true;
+        const fr = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(md.w, md.h)), new THREE.LineBasicMaterial({ color: 0x222222 })); pl.add(fr);
+        return pl;
       });
       o.position.copy(P3(md.x, md.y, 1.6)); o.rotation.set(0, Math.PI / 2 - rad(md.rot || 0), 0);
     }
-    // rebatedores: no tempo real entram como fontes suaves (no render a luz ressalta sozinha na placa)
+    // rebatedores e telas: no tempo real entram como fontes suaves (no render a luz ressalta e atravessa sozinha)
     for (const b of m.bounces) {
       [0, 1].forEach((side) => {
         if (!(b.L[side] > 0.01)) return;
-        const s = Math.sqrt(b.A), n = side ? -1 : 1;
-        const l = keep(`bl:${b.id}:${side}:${s}`, () => { const r = new THREE.RectAreaLight(0xffffff, 1, s, s); r.userData.fake = true; return r; });
-        l.intensity = b.L[side]; l.color.setRGB(1, 0.98, 0.95, THREE.LinearSRGBColorSpace);
+        const bw = b.w || Math.sqrt(b.A), bh = b.h || Math.sqrt(b.A), n = side ? -1 : 1;
+        const l = keep(`bl:${b.id}:${side}:${bw}:${bh}`, () => { const r = new THREE.RectAreaLight(0xffffff, 1, bw, bh); r.userData.fake = true; return r; });
+        l.intensity = b.L[side];
+        if (b.tint) l.color.setRGB(b.tint[0], b.tint[1], b.tint[2], THREE.LinearSRGBColorSpace); else l.color.setRGB(1, 0.98, 0.95, THREE.LinearSRGBColorSpace);
         const c = P3(b.x, b.y, b.z).add(new THREE.Vector3(b.nrm[0] * 0.02 * n, 0, b.nrm[1] * 0.02 * n)); l.position.copy(c);
         l.lookAt(c.clone().add(new THREE.Vector3(b.nrm[0] * n, 0, b.nrm[1] * n))); l.visible = mode === 'live';
       });
     }
-    // luzes
+    // luzes: forma e tamanho do modificador (softbox, strip, octa → luz de área; lanterna → esfera; fresnel, projetor,
+    // snoot → spot; grelha numa fonte grande → spot com o tamanho da fonte; abas → quatro folhas pretas à frente)
     let sky = null;
     for (const s of m.src) {
       if (s.kind === 'sky') { sky = s; continue; }
@@ -139,22 +148,42 @@ export async function create3d(host, { onStatus = () => {} } = {}) {
         const ctr = P3(C.x, C.y, 0); l.intensity = s.E; l.color.copy(col); l.target.position.copy(ctr); l.position.copy(ctr).add(new THREE.Vector3(-s.r[0] * 30, -s.r[2] * 30, -s.r[1] * 30)); continue;
       }
       const pos = P3(s.x, s.y, s.z), dir = new THREE.Vector3(s.d[0], s.d[2], s.d[1]);
-      if (s.cap || s.tube || s.window) { // fonte grande: luz de área (luminância = intensidade ÷ área)
-        const sh = s.shape || { w: 0.5, h: 0.5 };
-        const l = keep(`a:${s.id}:${sh.w}:${sh.h}`, () => { const r = new THREE.RectAreaLight(0xffffff, 1, sh.w, sh.h); r.userData.circ = !!sh.circ; return r; });
-        l.userData.I = s.I; l.intensity = s.I / (sh.w * sh.h); l.isCircular = false; l.color.copy(col); l.position.copy(pos); l.lookAt(pos.clone().add(dir));
-        if (!s.window) { const body = keep(`ab:${s.id}:${sh.w}:${sh.h}`, () => { const bx = new THREE.Mesh(new THREE.BoxGeometry(sh.w * 1.05, sh.h * 1.05, 0.04), mat(0.03)); return bx; }); body.position.copy(pos).addScaledVector(dir, -0.04); body.lookAt(pos.clone().add(dir)); }
-      } else if (s.n === 0) {
+      const sh = s.shape || { w: 0.2, h: 0.2, circ: true };
+      const look = (o, back = 0) => { o.position.copy(pos).addScaledVector(dir, -back); o.lookAt(pos.clone().add(dir)); };
+      if (sh.sphere || s.n === 0) { // lanterna / prático: para todos os lados
         const l = keep(`pt:${s.id}`, () => { const p = new THREE.PointLight(0xffffff, 1, 0, 2); p.castShadow = true; p.shadow.mapSize.set(512, 512); p.shadow.bias = -0.002; return p; });
-        l.intensity = s.I; l.color.copy(col); l.position.copy(pos);
-        const bulb = keep(`pb:${s.id}`, () => new THREE.Mesh(new THREE.SphereGeometry(0.03, 12, 8), new THREE.MeshBasicMaterial({ color: 0xfff2d8 }))); bulb.position.copy(pos);
-      } else {
+        l.intensity = s.I; l.color.copy(col); l.position.copy(pos); l.radius = sh.sphere ? sh.w / 2 : 0.03;
+        const r = sh.sphere ? sh.w / 2 : 0.03;
+        const ball = keep(`pb:${s.id}:${r}`, () => { const b = new THREE.Mesh(new THREE.SphereGeometry(r, 24, 16), new THREE.MeshBasicMaterial({ color: 0xfff2d8, transparent: r > 0.05, opacity: r > 0.05 ? 0.55 : 1 })); b.castShadow = false; return b; }); ball.position.copy(pos);
+      } else if ((s.cap || s.tube || s.window) && s.acc !== 'grid' && s.acc !== 'snoot') { // fonte grande: luz de área (luminância = intensidade ÷ área)
+        const l = keep(`a:${s.id}:${sh.w}:${sh.h}`, () => { const r = new THREE.RectAreaLight(0xffffff, 1, sh.w, sh.h); r.userData.circ = !!sh.circ; return r; });
+        l.userData.I = s.I; l.intensity = s.I / (sh.w * sh.h); l.isCircular = false; l.color.copy(col); look(l);
+        if (!s.window) { const body = keep(`ab:${s.id}:${sh.w}:${sh.h}:${sh.circ ? 1 : 0}`, () => (sh.circ ? new THREE.Mesh(new THREE.CylinderGeometry(sh.w / 2 * 1.04, sh.w / 6, 0.3, 24, 1, true).rotateX(Math.PI / 2).translate(0, 0, -0.15), mat(0.03, { side: THREE.DoubleSide })) : new THREE.Mesh(new THREE.BoxGeometry(sh.w * 1.05, sh.h * 1.05, 0.04), mat(0.03)))); look(body, 0.01); }
+      } else { // spot (com raio: sombras suaves no render)
         const l = keep(`sp:${s.id}`, () => { const p = new THREE.SpotLight(0xffffff, 1, 0, Math.PI / 4, 0.7, 2); p.radius = 0; p.castShadow = true; p.shadow.mapSize.set(1024, 1024); p.shadow.camera.near = 0.1; p.shadow.camera.far = 40; p.shadow.bias = -0.0003; p.shadow.normalBias = 0.02; return p; });
-        const half = Math.acos(Math.pow(0.5, 1 / s.n)); // ângulo de metade da luz
-        l.intensity = s.I; l.color.copy(col); l.angle = Math.min(rad(80), half * 1.8); l.penumbra = 0.72; l.decay = 2; l.distance = 0; l.radius = 0.08;
+        const half = Math.acos(Math.pow(0.5, 1 / Math.max(0.3, s.n)));
+        l.intensity = s.I; l.color.copy(col); l.angle = Math.min(rad(80), half * 1.8); l.penumbra = s.acc === 'snoot' || s.mod === 'projector' ? 0.25 : 0.72; l.decay = 2; l.distance = 0;
+        l.radius = s.cap ? Math.sqrt(s.area / Math.PI) : s.mod === 'projector' ? 0.02 : 0.08;
         l.position.copy(pos); l.target.position.copy(pos.clone().add(dir));
-        const body = keep(`sb:${s.id}`, () => { const bx = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.26, 16), mat(0.04)); bx.geometry.rotateX(Math.PI / 2); return bx; });
-        body.position.copy(pos).addScaledVector(dir, -0.16); body.lookAt(pos.clone().add(dir));
+        const big = s.cap && sh.w > 0.3;
+        const body = keep(`sb:${s.id}:${big ? sh.w : 0}`, () => (big ? new THREE.Mesh(new THREE.BoxGeometry(sh.w * 1.05, sh.h * 1.05, 0.12), mat(0.03)) : new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, s.acc === 'snoot' ? 0.45 : 0.26, 16).rotateX(Math.PI / 2), mat(0.04))));
+        look(body, big ? 0.07 : s.acc === 'snoot' ? 0.24 : 0.16);
+      }
+      if (s.acc === 'barndoors') {
+        const fw = Math.max(0.22, sh.w), fh = Math.max(0.22, sh.h);
+        const doors = keep(`bd:${s.id}:${fw}:${fh}`, () => {
+          const g = new THREE.Group(); const fm = mat(0.02, { side: THREE.DoubleSide });
+          // cada folha presa à borda da frente e aberta ~45° para fora (o grupo olha na direção da luz: +Z)
+          [[0, 1, fw], [0, -1, fw], [1, 0, fh], [-1, 0, fh]].forEach(([sx, sy, len]) => {
+            const pivot = new THREE.Group(); pivot.position.set(sx * fw / 2, sy * fh / 2, 0);
+            const pl = new THREE.Mesh(sy ? new THREE.PlaneGeometry(len, 0.2) : new THREE.PlaneGeometry(0.2, len), fm); pl.castShadow = true;
+            if (sy) { pl.rotation.x = Math.PI / 2; pl.position.z = 0.1; pivot.rotation.x = -sy * 0.8; }
+            else { pl.rotation.y = -Math.PI / 2; pl.position.z = 0.1; pivot.rotation.y = sx * 0.8; }
+            pivot.add(pl); g.add(pivot);
+          });
+          return g;
+        });
+        look(doors, -0.02);
       }
     }
     // céu: ambiente vindo de cima (radiância = E / π)

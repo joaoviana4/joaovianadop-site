@@ -8,6 +8,8 @@
 // · Exposição pela fórmula da ASC (fc = 25·T²/(ISO·t)): lux = 269·T²/(ISO·t), mais o ND da câmara.
 // Tudo aproximado — serve para planear e comparar, não substitui o fotómetro no décor.
 
+import { modImpact, fresnelStops, fab, SURF } from './modifiers.js';
+
 const rad = (d) => (d * Math.PI) / 180;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const FACE_H = 1.6; // altura da cara (m)
@@ -43,11 +45,8 @@ export function native(g, s = g?.specs || {}) {
 // expoente do feixe: cosⁿ(metade do feixe) = ½. 0 = igual para todos os lados (lanterna, lâmpada nua)
 export const nOf = (beam) => (beam >= 300 ? 0 : beam >= 170 ? 0.4 : Math.log(0.5) / Math.log(Math.cos(rad(Math.min(beam, 169) / 2))));
 
-// o que cada coisa tira à luz (transmissão no eixo)
-export const FAB_T = { 'Full Grid Cloth': 0.25, '1/2 Grid Cloth': 0.4, '1/4 Grid Cloth': 0.6, Silk: 0.5, Ultrabounce: 0.1, Muslin: 0.25, 'Negativo (Duvetyne)': 0.02, 'Lee 216': 0.35, 'Lee 250': 0.6, 'Lee 251': 0.75, Opal: 0.7 };
+// o que as gelatinas de cor tiram à luz (transmissão)
 const GEL_T = { 'Full CTO': 0.63, '3/4 CTO': 0.7, '1/2 CTO': 0.8, '1/4 CTO': 0.89, '1/8 CTO': 0.94, 'Full CTB': 0.36, '1/2 CTB': 0.6, '1/4 CTB': 0.8, '1/8 CTB': 0.9, 'Plus Green': 0.9, 'Minus Green': 0.85 };
-// modificadores montados na luz, no eixo, comparados com um refletor de 55° (Light Dome 150 + 1,5 stop num 600x: ≈ 0,2)
-const MOD_K = { softbox: 0.2, dome: 0.3, lantern: 0.09, grid: 0.16 };
 // área que brilha (m²): para a luminância de uma fonte em campo e para não exagerar ao pé de fontes grandes
 const AREA = { 'COB / LED pontual': 0.03, Fresnel: 0.03, HMI: 0.05, 'Tungsténio': 0.03, 'Painel LED': 0.2, Softlight: 0.5, 'Prático': 0.01 };
 
@@ -58,17 +57,24 @@ export function buildScene(items, { info, G }) {
   for (const it of items) {
     const r = rad(it.rot || 0), c = Math.cos(r), sn = Math.sin(r);
     if (it.kind === 'light') {
+      // aparelho → modificador (modifiers.js) → acessório (grelha, snoot, abas) → difusão na luz → gelatina → intensidade
       const L = info(it); const s = L.s || {}; const nat = native(L.g, s);
-      const mk = L.mod?.specs?.mod, ms = +L.mod?.specs?.size_m || 0.9;
-      const cd55 = nat.cd * Math.min(1, Math.pow(nat.beam / 55, 1.1));
+      const m = modImpact(L.mod), acc = modImpact(L.acc);
+      const cd55 = nat.cd * Math.min(1, Math.pow(nat.beam / 55, 1.1)); // o mesmo fluxo num refletor de 55°
       let I = nat.cd, area = s.type === 'Tubo LED' ? (+s.length_m || 1.2) * 0.04 : AREA[s.type] || 0.05;
       let shape = s.type === 'Tubo LED' ? { w: +s.length_m || 1.2, h: 0.04 } : s.type === 'Painel LED' ? { w: 0.65, h: 0.3 } : s.type === 'Softlight' ? { w: 1.2, h: 0.4 } : { w: 0.18, h: 0.18, circ: true };
-      if (MOD_K[mk] != null) { I = cd55 * MOD_K[mk]; area = Math.PI * (ms / 2) ** 2; shape = { w: ms, h: ms, circ: true }; }
-      if (mk === 'fresnel') { I = cd55 * 1.3 * Math.pow(45 / clamp(+it.spot || 25, 12, 50), 1.05); area = 0.05; }
-      if (it.diff) { I *= FAB_T[it.diff] ?? 0.5; if (area < 0.25) { area = 0.25; shape = { w: 0.5, h: 0.5 }; } }
+      if (m) {
+        if (m.kind === 'fresnel') I = nat.cd * 2 ** fresnelStops(m, +it.spot || 25);
+        else I = (m.diffusing ? cd55 : nat.cd) * 2 ** m.stops;
+        if (m.diffusing) { area = m.round ? Math.PI * (m.w / 2) ** 2 : m.w * m.h; shape = { w: m.w, h: m.h, circ: m.round, sphere: m.kind === 'lantern' }; }
+        else { area = Math.max(0.02, Math.PI * (m.w / 2) ** 2); shape = { w: m.w, h: m.w, circ: true }; }
+      }
+      if (acc) I *= 2 ** acc.stops;
+      const df = it.diff && fab(it.diff);
+      if (df) { I *= df.T; if (df.d >= 0.5 && area < 0.25) { area = 0.25; shape = { w: 0.5, h: 0.5 }; } }
       I *= (GEL_T[it.gel] ?? 1) * L.level;
       const t = rad(+it.tilt || 0), ct = Math.cos(t);
-      src.push({ id: it.id, kind: 'light', x: it.x, y: it.y, z: it.height == null || it.height === '' ? 2.2 : +it.height, d: [c * ct, sn * ct, Math.sin(t)], I, n: nOf(L.beam), tube: s.type === 'Tubo LED' && !mk, axis: [-sn, c, 0], area, cap: area >= 0.15, from: nat.from, shape, cct: L.k || 5600, rgb: s.color === 'rgb' && it.rgb ? it.rgb : null });
+      src.push({ id: it.id, kind: 'light', x: it.x, y: it.y, z: it.height == null || it.height === '' ? 2.2 : +it.height, d: [c * ct, sn * ct, Math.sin(t)], I, n: nOf(L.beam), tube: s.type === 'Tubo LED' && !m, axis: [-sn, c, 0], area, cap: area >= 0.15, from: nat.from, shape, cct: L.k || 5600, rgb: s.color === 'rgb' && it.rgb ? it.rgb : null, mod: m?.kind || null, acc: acc?.kind || null, beam: L.beam });
     }
     if (it.kind === 'natural') {
       const lev = clamp(it.intensity == null || it.intensity === '' ? 100 : +it.intensity, 0, 100) / 100;
@@ -77,23 +83,29 @@ export function buildScene(items, { info, G }) {
       else src.push({ id: it.id, kind: 'sky', x: it.x, y: it.y, E: 10000 * lev, cct: +it.cct || 7000 });
     }
     if (it.kind === 'mod') {
-      const g = G(it.gear_id); const s = g?.specs || {}; const size = +s.size_m || 1.2; const fab = it.fabric ?? s.fabric ?? '';
-      const isBounce = s.mod === 'bounce' || /ultrabounce/i.test(fab);
-      const t = isBounce ? 0.05 : s.mod === 'flag' || /negativo|duvetyne/i.test(fab) ? 0.03 : fab ? FAB_T[fab] ?? 0.5 : 1;
-      if (t < 1) occ.push({ id: it.id, type: 'seg', x: it.x, y: it.y, ux: -sn, uy: c, half: size / 2, z0: Math.max(0.2, FACE_H - size / 2), z1: FACE_H + size / 2, t });
-      if (isBounce) bounces.push({ id: it.id, kind: 'bounce', x: it.x, y: it.y, z: FACE_H, nrm: [c, sn, 0], A: size * size, rho: /muslin/i.test(fab) ? 0.6 : /prata|silver/i.test(g?.name || '') ? 0.8 : 0.75 });
+      // bandeiras cortam; nets só tiram luz; frames com tela tiram e espalham (a tela vira uma fonte suave do outro lado);
+      // rebatedores devolvem a luz do lado de onde vem
+      const g = G(it.gear_id); const m = modImpact(g) || { kind: 'frame', w: 1.2, h: 1.2 }; const W = m.w, H = m.h;
+      const cloth = it.fabric ?? g?.specs?.fabric ?? '';
+      const seg = (t) => occ.push({ id: it.id, type: 'seg', x: it.x, y: it.y, ux: -sn, uy: c, half: W / 2, z0: Math.max(0.2, FACE_H - H / 2), z1: FACE_H + H / 2, t });
+      const panel = (kind, extra) => bounces.push({ id: it.id, kind, x: it.x, y: it.y, z: FACE_H, nrm: [c, sn, 0], A: W * H, w: W, h: H, ...extra });
+      if (m.kind === 'bounce' || /ultrabounce/i.test(cloth)) { const sf = SURF[cloth] || SURF.Branco; seg(0.05); panel('bounce', { rho: sf[0], tint: sf[1] || null }); }
+      else if (m.kind === 'flag' || /negativo|duvetyne/i.test(cloth)) seg(0.02);
+      else {
+        const f = fab(cloth || (m.kind === 'net' ? 'Single Net' : '')); if (!f) continue;
+        seg(f.T * (1 - f.d) + 1e-4);
+        if (f.d > 0) panel('frame', { T: f.T * f.d });
+      }
     }
     if (it.kind === 'set' && WALL_H[it.piece]) occ.push({ id: it.id, type: 'rect', x: it.x, y: it.y, c, s: sn, hw: (+it.w || 1) / 2, hh: (+it.h || 0.2) / 2, zTop: WALL_H[it.piece], t: it.piece === 'janela' ? 0.85 : 0 });
   }
   const scene = { src, occ, bounces };
-  // luminância de cada lado de cada rebatedor (a luz que lá chega, devolvida em difuso)
+  // luminância de cada lado de cada rebatedor e frame com tela: o rebatedor devolve a luz para o lado de onde vem (ρ·E/π);
+  // a tela deixa sair do outro lado a parte espalhada (T·E/π)
   for (const b of bounces) {
-    b.L = [0, 0];
-    [1, -1].forEach((sg, k) => {
-      const nn = [b.nrm[0] * sg, b.nrm[1] * sg, 0];
-      const E = direct(scene, b, null, { skip: b.id, surface: nn }).E;
-      b.L[k] = (b.rho * E) / Math.PI;
-    });
+    const E = [1, -1].map((sg) => direct(scene, b, null, { skip: b.id, surface: [b.nrm[0] * sg, b.nrm[1] * sg, 0] }).E);
+    b.E = E;
+    b.L = b.kind === 'bounce' ? [(b.rho * E[0]) / Math.PI, (b.rho * E[1]) / Math.PI] : [(b.T * E[1]) / Math.PI, (b.T * E[0]) / Math.PI];
   }
   return scene;
 }

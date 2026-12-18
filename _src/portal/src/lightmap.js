@@ -4,6 +4,7 @@ import { newLightmapData } from './lmdata.js';
 import { loadGear, addGearModal, gearName, specLine, lensFocals, MOD_KINDS, FABRICS, CATALOG, loadCatalog } from './gear.js';
 import { makeHistory, bindUndoKeys } from './tablekit.js';
 import { camView, pathLen, schedule, stateAt, SPEED_LABEL, lensInfo } from './blocking.js';
+import { modImpact, ON_LIGHT, ACCESSORY, PLACED, fab, SURFACES, NETS, impactLine, beamOf } from './modifiers.js';
 import { buildScene, lightAt, facing, FACE_H, DEF_EXPO, T_STOPS, luxFor, stopFor, tLabel, stopsLabel, fmtLux, sourceSeen, heatImage, BANDS, native } from './photometry.js';
 
 // Mapa de luz (planta vista de cima) para DF e gaffers.
@@ -32,8 +33,9 @@ export const GELS = [['', 'Sem gelatina', 0, 0], ['Full CTO', 'Full CTO', 159, 0
   ['Full CTB', 'Full CTB', -131, 0], ['1/2 CTB', '1/2 CTB', -68, 0], ['1/4 CTB', '1/4 CTB', -30, 0], ['1/8 CTB', '1/8 CTB', -12, 0],
   ['Plus Green', 'Plus Green', 0, 0], ['Minus Green', 'Minus Green', 0, 0], ['ND .3', 'ND 0.3 (−1 stop)', 0, 1], ['ND .6', 'ND 0.6 (−2 stops)', 0, 2], ['ND .9', 'ND 0.9 (−3 stops)', 0, 3]];
 const NATURAL = { sol: 'Sol', janela: 'Luz de janela', ceu: 'Céu / ambiente' };
-const ATTACH = ['softbox', 'lantern', 'dome', 'fresnel', 'grid']; // modificadores que vão montados na luz
-const PLACE = ['frame', 'flag', 'bounce']; // modificadores que se põem no chão do mapa
+const ATTACH = ON_LIGHT; // modificadores que vão montados na luz (softbox, lanterna, fresnel…)
+const PLACE = PLACED; // os que se põem no chão do mapa (frames, bandeiras, nets, rebatedores)
+const WB_OPTS = [['auto', 'Da luz chave'], ['2700', '2700K'], ['3200', '3200K'], ['4300', '4300K'], ['5600', '5600K'], ['6500', '6500K']];
 
 // temperatura de cor -> cor no ecrã (aproximação de Tanner Helland)
 function kColor(k) {
@@ -114,7 +116,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
     const m = new Map(), once = new Set(); const add = (g) => g && m.set(g, (m.get(g) || 0) + 1);
     data.items.forEach((it) => {
       if (it.kind === 'camera' && it.shot_id) { [it.gear_id, it.lens_id, it.stand_id].forEach((g) => { if (g && !once.has(g)) { once.add(g); add(g); } }); return; }
-      [it.gear_id, it.lens_id, it.mod_id, it.stand_id].forEach(add);
+      [it.gear_id, it.lens_id, it.mod_id, it.acc_id, it.stand_id].forEach(add);
     });
     return m;
   };
@@ -122,22 +124,24 @@ export function lightmapTool(main, p, tool, opts = {}) {
     const g = G(it.gear_id); const s = g?.specs || {};
     const cct = s.cct ? clamp(+it.cct || s.cct[1], s.cct[0], s.cct[1]) : (+it.cct || +it.temp || 5600);
     const k = effK(cct, it.gel);
-    const mod = G(it.mod_id); const mk = mod?.specs?.mod;
-    let beam = g ? native(g, s).beam : +it.beam || 50;
-    if (mk === 'softbox') beam = 110; else if (mk === 'dome') beam = 90; else if (mk === 'lantern') beam = 360; else if (mk === 'grid') beam = 40; else if (mk === 'fresnel') beam = clamp(+it.spot || 25, 12, 50);
-    if (it.diff) beam = Math.min(360, beam + (/grid cloth|216|opal|250/i.test(it.diff) ? 30 : 15));
-    if (s.type === 'Prático' && !mk) beam = 360;
+    const mod = G(it.mod_id), acc = G(it.acc_id); const m = modImpact(mod), ma = modImpact(acc);
+    let beam = beamOf(g ? native(g, s).beam : +it.beam || 50, m, ma, it);
+    if (s.type === 'Prático' && !m) beam = 360;
     const nd = gelOf(it.gel)[3];
     const level = clamp(inten(it), 0, 100) / 100 / Math.pow(2, nd);
     const watts = +s.watts || 0;
     const draw = watts * (['HMI'].includes(s.type) ? 1 : Math.max(0.08, clamp(inten(it), 0, 100) / 100));
     const color = s.color === 'rgb' && it.rgb ? it.rgb : kColor(k);
-    return { g, s, cct, k, beam, level, watts, draw, color, mod };
+    return { g, s, cct, k, beam, level, watts, draw, color, mod, acc, m, ma };
   };
   const labels = () => { let l = 0, c = 0, n = 0; const m = {}; data.items.forEach((it) => { if (it.kind === 'light') m[it.id] = 'L' + ++l; if (it.kind === 'camera') m[it.id] = (it.shot_id && shotOf(it.shot_id)?.code) || it.code || 'C' + ++c; if (it.kind === 'natural') m[it.id] = 'N' + ++n; }); return m; };
 
   // ---------- luz: lux, diafragma e mapa de calor (photometry.js) ----------
-  const expo = () => ({ ...DEF_EXPO, ...(data.expo || {}) });
+  // exposição: cada câmara tem a sua (diafragma, ISO, ND, balanço de brancos, fps, obturador); o que não mudou vem da
+  // referência do mapa (data.expo). Sem câmara, conta a referência.
+  const refCamItem = () => data.items.find((x) => x.kind === 'camera' && x.id === st.viewCam) || data.items.find((x) => x.kind === 'camera' && x.id === st.sel) || data.items.find((x) => x.kind === 'camera') || null;
+  const expo = (cam = refCamItem()) => ({ ...DEF_EXPO, wb: 5600, ...(data.expo || {}), ...(cam?.expo || {}) });
+  const setExpo = (cam, k, v) => { if (cam) { const it = data.items.find((x) => x.id === cam.id) || cam; it.expo = { ...(it.expo || {}), [k]: v }; } else data.expo = { ...(data.expo || {}), [k]: v }; };
   let scn = null, heat = null, heatKey = '', readings = null;
   const camZ = (c) => (c.height == null || c.height === '' ? 1.5 : +c.height);
   const faceZ = (q) => (q.ph ? Math.round(q.ph * 0.93 * 100) / 100 : FACE_H); // olhos/cara a ~93% da altura
@@ -145,7 +149,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
   const sceneOf = (shown) => buildScene(shown, { info: lightInfo, G });
   // na cara de uma pessoa (fotómetro virado para a câmara): lux, diafragma, stops face ao T de trabalho e contraste
   function reading(person, scene, cam) {
-    const P = { x: person.x, y: person.y, z: faceZ(person) }; const ex = expo();
+    const P = { x: person.x, y: person.y, z: faceZ(person) }; const ex = expo(cam ? data.items.find((x) => x.id === cam.id) || cam : null);
     const r = lightAt(scene, P, cam ? facing(P, cam, camZ(cam)) : null);
     const key = r.parts[0]; const rest = r.E - (key?.E || 0);
     return { E: r.E, parts: r.parts, N: stopFor(r.E, ex), rel: r.E > 0 ? Math.log2(r.E / luxFor(+ex.t, ex)) : -Infinity, key, ratio: key && rest > key.E * 0.02 ? r.E / rest : null };
@@ -174,11 +178,12 @@ export function lightmapTool(main, p, tool, opts = {}) {
           <label>Obturador<input data-ex="shutter" type="number" min="1" max="360" step="0.5" value="${ex.shutter}"></label>
           <label title="ND na câmara (filtro na matte box ou interno)">ND<select data-ex="nd">${ND_OPTS.map(([v, l]) => `<option value="${v}" ${v === +ex.nd ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
           <label title="O diafragma a que queres filmar: o mapa de calor mostra os stops acima e abaixo dele">Diafragma<select data-ex="t">${T_STOPS.map((v) => `<option value="${v}" ${v === +ex.t ? 'selected' : ''}>T${v}</option>`).join('')}</select></label>
-        </div><div data-luxdyn></div>
+          <label title="Balanço de brancos da câmara">Balanço<select data-ex="wb">${WB_OPTS.map(([v, l]) => `<option value="${v}" ${String(v) === String(ex.wb) ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        </div><p class="lm-lux-cam" data-luxcam></p><div data-luxdyn></div>
         <p class="lm-lux-n">Aproximado: fichas técnicas ou estimativa pelo consumo. Confirma com o fotómetro.</p>`;
       box.querySelectorAll('[data-ex]').forEach((inp) => {
         inp.addEventListener('focus', () => hist.push('exposição'), { once: true });
-        inp.addEventListener(inp.tagName === 'SELECT' ? 'change' : 'input', () => { const v = Number(inp.value); if (!(v > 0) && inp.dataset.ex !== 'nd') return; data.expo = { ...expo(), [inp.dataset.ex]: v }; drawSvg(); props(); save(); });
+        inp.addEventListener(inp.tagName === 'SELECT' ? 'change' : 'input', () => { const k = inp.dataset.ex; const v = k === 'wb' && inp.value === 'auto' ? 'auto' : Number(inp.value); if (k !== 'wb' && !(v > 0) && k !== 'nd') return; setExpo(refCamItem(), k, v); drawSvg(); props(); save(); });
       });
       box.querySelector('[data-luxx]').onclick = (e) => { e.stopPropagation(); setLux(false); };
       const tog = () => { luxMin = !luxMin; luxPanel(); };
@@ -186,7 +191,10 @@ export function lightmapTool(main, p, tool, opts = {}) {
       box.querySelector('[data-luxmin]').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tog(); } };
     }
     box.classList.toggle('min', luxMin);
+    // os valores são os da câmara de referência: atualizam quando se escolhe outra câmara ou se mexe noutro sítio
+    box.querySelectorAll('[data-ex]').forEach((inp) => { if (document.activeElement !== inp) inp.value = String(ex[inp.dataset.ex] ?? ''); });
     const shown = shownAt(); const cam = refCam(shown); const lab = labels(); const req = luxFor(+ex.t, ex);
+    box.querySelector('[data-luxcam]').textContent = cam ? `Exposição da câmara ${lab[cam.id] || ''} (cada câmara tem a sua)` : 'Exposição de referência do mapa';
     box.querySelector('[data-luxwho]').textContent = luxMin ? `T${ex.t} · ${fmtLux(req)}` : `a ${FACE_H.toLocaleString('pt-PT')} m${cam ? `, virada para ${lab[cam.id] || 'a câmara'}` : ''}`;
     const t = (+ex.shutter / 360) / (+ex.fps || 25);
     box.querySelector('[data-luxdyn]').innerHTML = `<p class="lm-lux-req">Para <b>T${ex.t}</b> a cara precisa de <b>${fmtLux(req)}</b><small>1/${Math.round(1 / t)} s${+ex.nd ? ` · ND −${ex.nd} stops` : ''}</small></p>
@@ -216,7 +224,9 @@ export function lightmapTool(main, p, tool, opts = {}) {
     const wrap = (inner) => `<g class="lm-item${sel}" data-id="${it.id}" transform="translate(${it.x} ${it.y}) rotate(${it.rot || 0})">${inner}</g>`;
     if (it.kind === 'light') {
       const L = lightInfo(it); const off = !L.g;
-      const R = clamp(1 + 5 * Math.sqrt((L.watts || 300) / 600) * Math.sqrt(L.level), 0.8, 10);
+      // alcance desenhado: até onde esta luz, sozinha, chega para o diafragma da câmara (com modificador, difusão e intensidade)
+      const S = scn?.src.find((x) => x.id === it.id); const ex0 = expo();
+      const R = S ? clamp(Math.sqrt(S.I / luxFor(+ex0.t, ex0)) * (L.beam >= 300 ? 0.75 : 1), 0.6, 12) : clamp(1 + 5 * Math.sqrt((L.watts || 300) / 600) * Math.sqrt(L.level), 0.8, 10);
       const gid = `lg-${tool.id}-${it.id}`;
       defs.push(`<radialGradient id="${gid}" cx="0" cy="0" r="${R}" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="${L.color}" stop-opacity="${0.15 + 0.4 * L.level}"/><stop offset="0.6" stop-color="${L.color}" stop-opacity="${0.06 + 0.15 * L.level}"/><stop offset="1" stop-color="${L.color}" stop-opacity="0"/></radialGradient>`);
       const a = rad(Math.min(L.beam, 359) / 2);
@@ -231,12 +241,23 @@ export function lightmapTool(main, p, tool, opts = {}) {
       else if (t === 'Prático') body = `<circle r="0.15" fill="${L.color}" stroke="${stroke}" stroke-width="0.02"/>`;
       else if (t === 'HMI') body = `<rect x="-0.3" y="-0.22" width="0.42" height="0.44" rx="0.06" fill="#2a2a33" stroke="${off ? stroke : '#F4F1E8'}" stroke-width="0.025"/><circle cx="0.12" r="0.16" fill="${L.color}"/>`;
       else body = `<circle r="0.2" fill="${L.color}" stroke="${stroke}" stroke-width="0.03"/><rect x="0.13" y="-0.13" width="0.15" height="0.26" fill="#0B0B14" stroke="${L.color}" stroke-width="0.015"/>`;
-      const mk = L.mod?.specs?.mod; const ms = L.mod?.specs?.size_m || 0.9;
-      let modSvg = '';
-      if (mk === 'softbox' || mk === 'dome') modSvg = `<path d="M0.25 -0.14 L0.65 ${-ms / 2} L0.65 ${ms / 2} L0.25 0.14 Z" fill="#F4F1E8" fill-opacity="0.85" stroke="#0B0B14" stroke-width="0.02"/>`;
-      if (mk === 'lantern') modSvg = `<circle r="${ms / 2}" fill="#F4F1E8" fill-opacity="0.35" stroke="#F4F1E8" stroke-width="0.02"/>`;
-      if (mk === 'grid') modSvg = `<path d="M0.62 ${-ms / 2} V${ms / 2}" stroke="#0B0B14" stroke-width="0.06"/><path d="M0.25 -0.14 L0.62 ${-ms / 2} L0.62 ${ms / 2} L0.25 0.14 Z" fill="#F4F1E8" fill-opacity="0.75"/>`;
-      if (mk === 'fresnel') modSvg = '<rect x="0.26" y="-0.17" width="0.07" height="0.34" fill="#86B6FF" stroke="#0B0B14" stroke-width="0.015"/>';
+      // modificador e acessório desenhados à escala (vista de cima; a luz sai para +x)
+      const m = L.m, ma = L.ma; let modSvg = '';
+      if (m) {
+        const w = m.w, f = '#F4F1E8', k = m.kind;
+        if (['softbox', 'octa', 'strip', 'dome'].includes(k)) { const d = k === 'dome' ? 0.55 : 0.42; modSvg = `<path d="M0.22 -0.12 L${0.22 + d} ${-w / 2} L${0.22 + d} ${w / 2} L0.22 0.12 Z" fill="${f}" fill-opacity="0.85" stroke="#0B0B14" stroke-width="0.02"/>${k === 'octa' ? `<path d="M${0.22 + d} ${-w / 2} V${w / 2}" stroke="#0B0B14" stroke-width="0.02" stroke-dasharray="0.05 0.04"/>` : ''}`; }
+        if (k === 'umbrella' || k === 'umbrella_st') modSvg = `<path d="M0.3 ${-w / 2} Q-0.25 0 0.3 ${w / 2}" fill="none" stroke="${f}" stroke-width="0.05" stroke-opacity="${k === 'umbrella' ? 1 : 0.6}"/><line x1="0" y1="0" x2="0.3" y2="0" stroke="${f}" stroke-width="0.015"/>`;
+        if (k === 'lantern') modSvg = `<circle r="${w / 2}" fill="${f}" fill-opacity="0.35" stroke="${f}" stroke-width="0.02"/>`;
+        if (k === 'fresnel') modSvg = '<rect x="0.24" y="-0.17" width="0.08" height="0.34" rx="0.02" fill="#86B6FF" stroke="#0B0B14" stroke-width="0.015"/>';
+        if (k === 'projector') modSvg = '<rect x="0.24" y="-0.13" width="0.42" height="0.26" rx="0.03" fill="#2a2a33" stroke="#F4F1E8" stroke-width="0.02"/><rect x="0.62" y="-0.11" width="0.05" height="0.22" fill="#86B6FF"/>';
+        if (k === 'reflector') modSvg = '<path d="M0.22 -0.12 L0.42 -0.22 L0.42 0.22 L0.22 0.12 Z" fill="#9aa0ad" stroke="#0B0B14" stroke-width="0.015"/>';
+      }
+      if (ma) {
+        const x0 = m && ['softbox', 'octa', 'strip'].includes(m.kind) ? 0.66 : m?.kind === 'dome' ? 0.79 : 0.3, hw = m && m.diffusing ? m.w / 2 : 0.15;
+        if (ma.kind === 'grid') modSvg += `<path d="M${x0} ${-hw} V${hw}" stroke="#0B0B14" stroke-width="0.05"/><path d="M${x0} ${-hw} V${hw}" stroke="#F4F1E8" stroke-width="0.012" stroke-dasharray="0.03 0.03"/>`;
+        if (ma.kind === 'snoot') modSvg += `<rect x="0.24" y="-0.07" width="0.36" height="0.14" fill="#0B0B14" stroke="#F4F1E8" stroke-width="0.015"/>`;
+        if (ma.kind === 'barndoors') modSvg += `<path d="M${x0} ${-hw} L${x0 + 0.2} ${-hw - 0.14} M${x0} ${hw} L${x0 + 0.2} ${hw + 0.14}" stroke="#0B0B14" stroke-width="0.06" stroke-linecap="round"/><path d="M${x0} ${-hw} L${x0 + 0.2} ${-hw - 0.14} M${x0} ${hw} L${x0 + 0.2} ${hw + 0.14}" stroke="#F4F1E8" stroke-width="0.015" stroke-linecap="round"/>`;
+      }
       const tag = `${lab}${it.intensity != null ? ` · ${Math.round(+it.intensity)}%` : ''}`;
       return `${wrap(`${beam}<circle r="0.42" fill="#000" fill-opacity="0"/>${modSvg}${body}`)}${T(it.x, it.y - 0.5, 0.26, tag)}${st.view.k > 55 && L.g ? T(it.x, it.y + 0.62, 0.17, `${L.g.name}${L.k ? ` · ${L.k}K` : ''}`, { op: 0.75, w: 500 }) : ''}${off ? T(it.x, it.y + 0.62, 0.17, 'fora da lista', { fill: '#FF6B5E' }) : ''}`;
     }
@@ -250,12 +271,15 @@ export function lightmapTool(main, p, tool, opts = {}) {
         ${T(it.x, it.y - 0.45, 0.27, `${lab} · ${it.focal || '?'}mm${sq > 1 ? ' ana' : ''}`, { w: 700 })}${st.view.k > 55 && cam ? T(it.x, it.y + 0.55, 0.17, cam.name, { op: 0.75, w: 500 }) : ''}`;
     }
     if (it.kind === 'mod') {
-      const g = G(it.gear_id); const s = g?.specs || {}; const w = s.size_m || 1.2; const fab = it.fabric ?? s.fabric ?? '';
-      const neg = s.mod === 'flag' || /negativo|duvetyne/i.test(fab); const bounce = s.mod === 'bounce' || /ultrabounce/i.test(fab);
-      const fill = neg ? '#0B0B14' : bounce ? '#F4F1E8' : '#cfd3e0';
-      const op = neg || bounce ? 1 : 0.55;
-      return `${wrap(`<rect x="-0.05" y="${-w / 2}" width="0.1" height="${w}" fill="${fill}" fill-opacity="${op}" stroke="${g ? '#F4F1E8' : '#FF6B5E'}" stroke-width="0.02" ${!neg && !bounce ? 'stroke-dasharray="0.08 0.05"' : ''}/>`)}${T(it.x, it.y - w / 2 - 0.12, 0.18, g ? `${g.name}${fab && fab !== s.fabric ? ' · ' + fab : ''}` : 'fora da lista', { op: 0.85, w: 500, fill: g ? '#F4F1E8' : '#FF6B5E' })}`;
+      // vista de cima: a peça é uma tira com a largura real; a cor diz o que faz
+      const g = G(it.gear_id); const s = g?.specs || {}; const m = modImpact(g); const w = m?.w || +s.size_m || 1.2; const cloth = it.fabric ?? s.fabric ?? '';
+      const neg = s.mod === 'flag' || /negativo|duvetyne/i.test(cloth); const bounce = s.mod === 'bounce' || /ultrabounce/i.test(cloth); const net = s.mod === 'net' || /net$/i.test(cloth);
+      const fill = neg ? '#0B0B14' : bounce ? (/dourado/i.test(cloth) ? '#E8C36A' : /prata/i.test(cloth) ? '#C9CED8' : '#F4F1E8') : net ? '#3a3a48' : '#cfd3e0';
+      const op = neg || bounce ? 1 : net ? 0.8 : 0.55;
+      const txt = g ? `${g.name}${cloth && cloth !== s.fabric ? ' · ' + cloth : ''}` : 'fora da lista';
+      return `${wrap(`<rect x="-0.05" y="${-w / 2}" width="0.1" height="${w}" fill="${fill}" fill-opacity="${op}" stroke="${g ? '#F4F1E8' : '#FF6B5E'}" stroke-width="0.02" ${!neg && !bounce ? `stroke-dasharray="${net ? '0.03 0.03' : '0.08 0.05'}"` : ''}/>`)}${T(it.x, it.y - w / 2 - 0.12, 0.18, txt, { op: 0.85, w: 500, fill: g ? '#F4F1E8' : '#FF6B5E' })}`;
     }
+
     if (it.kind === 'stand') {
       const g = G(it.gear_id);
       return `${wrap(`<circle r="0.07" fill="#F4F1E8"/>${[0, 120, 240].map((a2) => `<line x1="0" y1="0" x2="${0.32 * Math.cos(rad(a2 - 90))}" y2="${0.32 * Math.sin(rad(a2 - 90))}" stroke="${g ? '#F4F1E8' : '#FF6B5E'}" stroke-width="0.035" stroke-linecap="round"/>`).join('')}`)}${T(it.x, it.y + 0.5, 0.17, g ? g.name : 'fora da lista', { op: 0.8, w: 500, fill: g ? '#F4F1E8' : '#FF6B5E' })}`;
@@ -322,10 +346,10 @@ export function lightmapTool(main, p, tool, opts = {}) {
     const box = main.querySelector('[data-cv]'); const cam = data.items.find((x) => x.id === st.viewCam && x.kind === 'camera');
     if (!cam) { close3d(); box.hidden = true; box.innerHTML = ''; box.classList.remove('v3', 'big'); return; }
     const shown = shownAt(); const lab = labels();
-    const v = camView(shown.find((x) => x.id === cam.id), shown, { G, sensors: SENSORS, labels: lab, W: Math.min(380, window.innerWidth - 48) });
+    const v = camView(shown.find((x) => x.id === cam.id), shown, { G, sensors: SENSORS, labels: lab, W: Math.min(380, window.innerWidth - 48), srcs: scn ? Object.fromEntries(scn.src.map((q) => [q.id, q])) : null });
     box.hidden = false;
     if (st.v3) return draw3d(box, cam, v, shown, lab);
-    const ex = expo(); const scene = scn || sceneOf(shown); const camS = shown.find((x) => x.id === cam.id); const eye = { x: camS.x, y: camS.y, z: camZ(camS) };
+    const ex = expo(cam); const scene = scn || sceneOf(shown); const camS = shown.find((x) => x.id === cam.id); const eye = { x: camS.x, y: camS.y, z: camZ(camS) };
     const sub = v.subjectId && shown.find((x) => x.id === v.subjectId); const R = sub && reading(sub, scene, camS);
     const burn = v.lightIds.map((id, i) => { const q = sourceSeen(scene, id, eye, ex); return q && Number.isFinite(q.stops) ? `${v.lights[i]} ${q.stops > 6 ? 'queima' : stopsLabel(q.stops)}` : v.lights[i]; });
     box.innerHTML = `<div class="lm-cv-h"><b>${esc(lab[cam.id] || 'Câmara')}</b><span>${esc(v.li.f)}mm · ${v.li.hfov.toFixed(0)}°</span>${v.framing ? `<span class="lm-cv-f" title="Estimado a partir do mapa">${esc(v.framing)}</span>` : ''}<button type="button" class="lm-cv-b" data-cv3d title="Ver em 3D, com caras e a luz do mapa">3D</button><button type="button" class="lm-cv-x" data-cvx aria-label="Fechar a vista da câmara" title="Fechar">${ICON.close}</button></div>${v.svg}
@@ -336,11 +360,11 @@ export function lightmapTool(main, p, tool, opts = {}) {
   }
   // ---------- vista 3D (view3d.js, carrega à parte: three.js só vem quando se abre) ----------
   let v3 = null;
-  const v3opt = { skin: 'clara', wb: 'auto' };
+  const v3opt = { skin: 'clara' };
   function close3d() { st.v3 = false; v3?.destroy(); v3 = null; }
   function model3d(cam, shown, scene, subjectId) {
-    const li = lensInfo(cam, G, SENSORS); const ex = expo();
-    let wbK = +v3opt.wb || 0;
+    const li = lensInfo(cam, G, SENSORS); const ex = expo(data.items.find((x) => x.id === cam.id) || cam);
+    let wbK = ex.wb === 'auto' ? 0 : +ex.wb || 5600; // balanço de brancos da câmara
     if (!wbK) { // automático: a temperatura da luz chave na cara do sujeito
       const sub = (subjectId && shown.find((x) => x.id === subjectId)) || shown.find((x) => x.kind === 'person');
       const key = sub && reading(sub, scene, cam).key; const ks = key && scene.src.find((x) => x.id === key.id);
@@ -350,19 +374,20 @@ export function lightmapTool(main, p, tool, opts = {}) {
       cam: { x: cam.x, y: cam.y, z: camZ(cam), rot: cam.rot || 0, tilt: +cam.tilt || 0, fov: (2 * Math.atan(li.tv) * 180) / Math.PI, aspect: li.aspect },
       people: shown.filter((x) => x.kind === 'person').map((q) => ({ id: q.id, x: q.x, y: q.y, rot: q.rot || 0, h: q.ph || 1.75 })),
       sets: shown.filter((x) => x.kind === 'set').map((q) => ({ id: q.id, piece: q.piece, x: q.x, y: q.y, rot: q.rot || 0, w: +q.w || 1, d: +q.h || 0.2 })),
-      mods: shown.filter((x) => x.kind === 'mod' && G(x.gear_id)).map((q) => { const g = G(q.gear_id); const fab = q.fabric ?? g.specs?.fabric ?? ''; const kind = g.specs?.mod === 'bounce' || /ultrabounce/i.test(fab) ? 'bounce' : g.specs?.mod === 'flag' || /negativo|duvetyne/i.test(fab) ? 'flag' : 'frame'; return { id: q.id, x: q.x, y: q.y, rot: q.rot || 0, size: +g.specs?.size_m || 1.2, kind }; }),
       src: scene.src, bounces: scene.bounces, Ereq: luxFor(+ex.t, ex), skin: v3opt.skin, wbK,
+      mods: shown.filter((x) => x.kind === 'mod' && G(x.gear_id)).map((q) => { const g = G(q.gear_id); const m = modImpact(g); const cloth = q.fabric ?? g.specs?.fabric ?? ''; const f = fab(cloth); const kind = m.kind === 'bounce' || /ultrabounce/i.test(cloth) ? 'bounce' : m.kind === 'flag' || /negativo|duvetyne/i.test(cloth) ? 'flag' : m.kind === 'net' ? 'net' : 'frame'; return { id: q.id, x: q.x, y: q.y, rot: q.rot || 0, w: m.w, h: m.h, kind, cloth, T: f ? f.T : 1, d: f ? f.d : 0 }; }),
     };
   }
   function draw3d(box, cam, v, shown, lab) {
-    const ex = expo(); const scene = scn || sceneOf(shown); const camS = shown.find((x) => x.id === cam.id);
+    const ex = expo(cam); const scene = scn || sceneOf(shown); const camS = shown.find((x) => x.id === cam.id);
     box.classList.add('v3');
     if (!box.querySelector('[data-v3]')) {
       box.innerHTML = `<div class="lm-cv-h"><b data-v3t></b><span data-v3f></span><button type="button" class="lm-cv-b on" data-cv2d title="Voltar à vista simples">3D</button><button type="button" class="lm-cv-b" data-v3big title="Ampliar / reduzir">${ICON.fit}</button><button type="button" class="lm-cv-x" data-cvx aria-label="Fechar a vista da câmara" title="Fechar">${ICON.close}</button></div>
         <div class="lm-v3" data-v3><p class="lm-v3-msg">A preparar o 3D…</p></div>
         <div class="lm-v3-bar"><button type="button" class="btn primary sm" data-v3r disabled>Render</button><span class="lm-v3-s" data-v3s>Tempo real</span>
           <label>Pele<select data-v3skin>${Object.entries({ clara: 'Clara', media: 'Média', escura: 'Escura' }).map(([k, l]) => `<option value="${k}" ${k === v3opt.skin ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-          <label>Balanço<select data-v3wb>${[['auto', 'Da luz chave'], ['3200', '3200K'], ['4300', '4300K'], ['5600', '5600K']].map(([k, l]) => `<option value="${k}" ${k === v3opt.wb ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+          <label>Diafragma<select data-v3c="t">${T_STOPS.map((v) => `<option value="${v}">T${v}</option>`).join('')}</select></label>
+          <label>Balanço<select data-v3c="wb">${WB_OPTS.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>
           <button type="button" class="lm-cv-b" data-v3png title="Guardar a imagem">PNG</button></div>
         <p class="lm-v3-n" data-v3n></p>
         <p class="lm-v3-c">Cabeça: “Infinite” de Lee Perry-Smith (Infinite-Realities), CC BY 3.0. A pele muda só de refletância. Aproximado.</p>`;
@@ -370,7 +395,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
       box.querySelector('[data-cv2d]').onclick = () => { close3d(); box.innerHTML = ''; box.classList.remove('v3', 'big'); drawView(); };
       box.querySelector('[data-v3big]').onclick = () => { box.classList.toggle('big'); };
       box.querySelector('[data-v3skin]').onchange = (e) => { v3opt.skin = e.target.value; drawView(); };
-      box.querySelector('[data-v3wb]').onchange = (e) => { v3opt.wb = e.target.value; drawView(); };
+      box.querySelectorAll('[data-v3c]').forEach((sel) => { sel.onchange = () => { const c = data.items.find((x) => x.id === st.viewCam); if (!c) return; const k = sel.dataset.v3c; hist.push('exposição'); setExpo(c, k, k === 'wb' && sel.value === 'auto' ? 'auto' : Number(sel.value)); draw(); save(); }; });
       box.querySelector('[data-v3png]').onclick = () => v3?.save(`${tool.title} ${lab[cam.id] || ''}`);
       const rb = box.querySelector('[data-v3r]'), stx = box.querySelector('[data-v3s]');
       rb.onclick = () => v3?.render();
@@ -389,6 +414,8 @@ export function lightmapTool(main, p, tool, opts = {}) {
       }).catch((err) => { host.innerHTML = `<p class="lm-v3-msg">Não deu para abrir o 3D (${esc(err.message || err)}).</p>`; });
     }
     box.querySelector('[data-v3t]').textContent = lab[cam.id] || 'Câmara';
+    box.querySelectorAll('[data-v3c]').forEach((sel) => { if (document.activeElement !== sel) sel.value = String(ex[sel.dataset.v3c]); });
+    const wbOpt = box.querySelector('[data-v3c="wb"] option[value="auto"]'); if (wbOpt) { const m3 = model3d(camS, shown, scene, v.subjectId); wbOpt.textContent = `Da luz chave (${m3.wbK}K)`; }
     box.querySelector('[data-v3f]').textContent = `${v.li.f}mm · ${v.li.hfov.toFixed(0)}°${v.framing ? ` · ${v.framing}` : ''}`;
     const sub = v.subjectId && shown.find((x) => x.id === v.subjectId); const R = sub && reading(sub, scene, camS);
     box.querySelector('[data-v3n]').innerHTML = `T${ex.t} · ISO ${ex.iso} · ${ex.fps} fps ${ex.shutter}°${+ex.nd ? ` · ND ${(ex.nd * 0.3).toFixed(1)}` : ''}${R ? ` — ${esc(sub.name || 'Pessoa')}: <b>${R.E > 0 ? tLabel(R.N) : 'sem luz'}</b>${R.E > 0 ? ` (${fmtLux(R.E)}, ${stopsLabel(R.rel)})` : ''}` : ''}`;
@@ -530,6 +557,20 @@ export function lightmapTool(main, p, tool, opts = {}) {
   const fld = (k, label, val, type = 'text', extra = '') => `<label class="mini">${label}<input data-k="${k}" type="${type}" value="${esc(val ?? '')}" ${extra}></label>`;
   const standSel = (it, use) => { const list = gear.filter((g) => g.category === 'stand'); const pref = list.filter((g) => (g.specs?.stand || 'light') === use); const rest = list.filter((g) => !pref.includes(g)); return list.length ? `<label class="mini">Tripé / suporte<select data-k="stand_id"><option value="">—</option>${[...pref, ...rest].map((g) => `<option value="${g.id}" ${g.id === it.stand_id ? 'selected' : ''}>${esc(gearName(g))}</option>`).join('')}</select></label>` : ''; };
   const opt = (list, cur, none) => `${none != null ? `<option value="">${none}</option>` : ''}${list.map((g) => `<option value="${g.id}" ${g.id === cur ? 'selected' : ''}>${esc(gearName(g))}</option>`).join('')}`;
+  // escolher um modificador: os do equipamento do projeto e, sem "Só a lista", também os do catálogo geral (entram na lista)
+  const catMods = (kinds) => (data.limit ? [] : CATALOG.map((c, i) => ({ c, i })).filter(({ c }) => c.category === 'modifier' && kinds.includes(c.specs?.mod) && !gear.some((g) => g.category === 'modifier' && norm(g.name) === norm(c.name) && norm(g.brand) === norm(c.brand))));
+  function modClothSel(it, g) {
+    const k = g?.specs?.mod || 'frame'; if (k === 'flag') return '';
+    const list = k === 'bounce' ? SURFACES : k === 'net' ? NETS : FABRICS.filter((x) => !NETS.includes(x));
+    const cur = it.fabric ?? g?.specs?.fabric ?? '';
+    return `<label class="mini">${k === 'bounce' ? 'Superfície' : 'Tela'}<select data-k="fabric">${list.map((x) => { const f = fab(x); return `<option value="${esc(x)}" ${x === cur ? 'selected' : ''}>${x ? `${x}${f && k !== 'bounce' ? ` (−${String(f.stops).replace('.', ',')})` : ''}` : '—'}</option>`; }).join('')}</select></label>`;
+  }
+  function modSel(it, key, label, mine, kinds) {
+    const cat = catMods(kinds); const cur = G(it[key]);
+    const o = (g, v) => `<option value="${v}" ${v === it[key] ? 'selected' : ''}>${esc(gearName(g))} — ${esc(impactLine(g))}</option>`;
+    return `<label class="mini">${label}<select data-k="${key}"><option value="">${mine.length || cat.length ? 'Nenhum' : 'Nenhum no equipamento'}</option>${mine.map((g) => o(g, g.id)).join('')}${cat.length ? `<optgroup label="Catálogo geral (entra na lista)">${cat.map(({ c, i }) => o(c, `cat:${i}`)).join('')}</optgroup>` : ''}</select></label>
+      ${cur ? `<p class="small muted lm-modfx">${esc(impactLine(cur))}</p>` : !mine.length && data.limit ? `<p class="small muted lm-modfx">Só a lista de equipamento: <button type="button" class="link-btn small" data-addmod="${key}">juntar do catálogo…</button></p>` : ''}`;
+  }
   function props() {
     const it = data.items.find((x) => x.id === st.sel); const box = main.querySelector('[data-props]');
     box.hidden = !it;
@@ -537,16 +578,17 @@ export function lightmapTool(main, p, tool, opts = {}) {
     let f = ''; let head = '';
     if (it.kind === 'light') {
       const L = lightInfo(it); const s = L.s; const fixed = s.cct && s.cct[0] === s.cct[1];
-      const mods = gear.filter((g) => g.category === 'modifier' && ATTACH.includes(g.specs?.mod));
+      const mods = gear.filter((g) => g.category === 'modifier' && ATTACH.includes(g.specs?.mod)); const accs = gear.filter((g) => g.category === 'modifier' && ACCESSORY.includes(g.specs?.mod));
       head = L.g ? `<p class="lm-gear"><b>${esc(gearName(L.g))}</b><small>${esc(specLine(L.g))}</small></p>` : `<p class="lm-warn">Esta luz não está no equipamento do projeto. Escolhe uma da lista:</p>`;
       f = `<label class="mini">Aparelho<select data-k="gear_id">${opt(gear.filter((g) => g.category === 'light'), it.gear_id, L.g ? null : '— escolher —')}</select></label>
         <label class="mini lm-range">Intensidade <b data-out="intensity">${Math.round(+it.intensity || 0)}%</b><input data-k="intensity" type="range" min="0" max="100" step="1" value="${+it.intensity || 0}"></label>
         ${s.color === 'rgb' ? `<div class="lm-pair"><label class="mini">Cor RGB<input data-k="rgb" type="color" value="${esc(it.rgb || '#ffffff')}"></label><button type="button" class="btn ghost sm" data-norgb ${it.rgb ? '' : 'hidden'}>Usar temperatura</button></div>` : ''}
         ${fixed ? `<p class="small muted">Temperatura fixa: ${s.cct[0]}K</p>` : `<label class="mini lm-range">Temperatura <b data-out="cct">${L.cct}K</b><input data-k="cct" type="range" min="${s.cct?.[0] || 2000}" max="${s.cct?.[1] || 10000}" step="50" value="${L.cct}"></label>`}
         <label class="mini">Gelatina<select data-k="gel">${GELS.map(([k, l]) => `<option value="${esc(k)}" ${k === (it.gel || '') ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-        <label class="mini">Difusão<select data-k="diff">${FABRICS.filter((x) => !/negativo|ultrabounce/i.test(x)).map((x) => `<option value="${esc(x)}" ${x === (it.diff || '') ? 'selected' : ''}>${x || 'Sem difusão'}</option>`).join('')}</select></label>
-        <label class="mini">Modificador<select data-k="mod_id">${opt(mods, it.mod_id, mods.length ? 'Sem modificador' : 'Nenhum no equipamento')}</select></label>
-        ${L.mod?.specs?.mod === 'fresnel' ? `<label class="mini lm-range">Spot / flood <b data-out="spot">${clamp(+it.spot || 25, 12, 50)}°</b><input data-k="spot" type="range" min="12" max="50" step="1" value="${clamp(+it.spot || 25, 12, 50)}"></label>` : ''}
+        <label class="mini">Difusão na luz<select data-k="diff">${FABRICS.filter((x) => !/negativo|ultrabounce/i.test(x)).map((x) => { const f = fab(x); return `<option value="${esc(x)}" ${x === (it.diff || '') ? 'selected' : ''}>${x ? `${x} (−${String(f.stops).replace('.', ',')})` : 'Sem difusão'}</option>`; }).join('')}</select></label>
+        ${modSel(it, 'mod_id', 'Modificador', mods, ATTACH)}
+        ${L.m?.kind === 'fresnel' ? `<label class="mini lm-range">Spot / flood <b data-out="spot">${clamp(+it.spot || 25, L.m.sp, L.m.fl)}°</b><input data-k="spot" type="range" min="${L.m.sp}" max="${L.m.fl}" step="1" value="${clamp(+it.spot || 25, L.m.sp, L.m.fl)}"></label>` : ''}
+        ${modSel(it, 'acc_id', 'Acessório (grelha, snoot, abas)', accs, ACCESSORY)}
         ${standSel(it, 'light')}
         <div class="lm-pair">${fld('height', 'Altura (m)', it.height, 'number', 'step="0.1" min="0"')}${fld('tilt', 'Inclinação (°)', it.tilt, 'number', 'step="5" min="-90" max="90"')}</div>
         <div class="lm-pair">${fld('dmx', 'Canal DMX', it.dmx, 'text', 'placeholder="ex: U1 / 101"')}${s.battery ? `<label class="check mini-check"><input type="checkbox" data-k="battery" ${it.battery ? 'checked' : ''}> A bateria</label>` : ''}</div>
@@ -564,6 +606,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
           : fld('focal', `Focal (mm)${lens?.specs?.zoom ? ` · ${lens.specs.zoom[0]}–${lens.specs.zoom[1]}` : ''}`, it.focal, 'number', `min="${lens?.specs?.zoom?.[0] || 4}" max="${lens?.specs?.zoom?.[1] || 1200}"`)}
         ${standSel(it, 'camera')}
         <div class="lm-pair">${fld('height', 'Altura (m)', it.height, 'number', 'step="0.1" min="0"')}${fld('tilt', 'Inclinação (°)', it.tilt, 'number', 'step="5" min="-90" max="90"')}</div>
+        ${camExpoBlock(it)}
         ${data.items.some((x) => x.kind === 'person') ? `<label class="mini">Segue<select data-k="aim"><option value="">Ninguém (direção fixa)</option>${data.items.filter((x) => x.kind === 'person').map((x) => `<option value="${x.id}" ${x.id === it.aim ? 'selected' : ''}>${esc(x.name || 'Pessoa')}</option>`).join('')}</select></label>` : ''}
         <p class="lm-read" data-read></p>${movBlock(it)}
         <button type="button" class="btn ghost sm" data-view>${st.viewCam === it.id ? 'Esconder a vista da câmara' : 'Ver a vista da câmara'}</button>`;
@@ -578,7 +621,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
       head = g ? `<p class="lm-gear"><b>${esc(gearName(g))}</b><small>${esc(specLine(g))}</small></p>` : '<p class="lm-warn">Não está no equipamento.</p>';
       f = `<label class="mini">Peça<select data-k="gear_id">${opt(gear.filter((x) => x.category === 'modifier' && PLACE.includes(x.specs?.mod)), it.gear_id, g ? null : '— escolher —')}</select></label>
         ${standSel(it, 'light')}
-        <label class="mini">Tela<select data-k="fabric">${FABRICS.map((x) => `<option value="${esc(x)}" ${x === (it.fabric ?? '') ? 'selected' : ''}>${x || '—'}</option>`).join('')}</select></label>${fld('notes', 'Notas', it.notes)}`;
+        ${modClothSel(it, g)}<p class="lm-read" data-read></p>${fld('notes', 'Notas', it.notes)}`;
     }
     if (it.kind === 'natural') f = `<label class="mini">Tipo<select data-k="type">${Object.entries(NATURAL).map(([k, v]) => `<option value="${k}" ${k === it.type ? 'selected' : ''}>${v}</option>`).join('')}</select></label>${it.type === 'sol' ? `<label class="mini lm-range">Altura do sol <b data-out="elev">${it.elev ?? 35}°</b><input data-k="elev" type="range" min="2" max="90" step="1" value="${it.elev ?? 35}"></label>` : ''}
       <label class="mini lm-range">Temperatura <b data-out="cct">${+it.cct || 5600}K</b><input data-k="cct" type="range" min="2000" max="12000" step="100" value="${+it.cct || 5600}"></label>
@@ -594,6 +637,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
       if (it.kind === 'camera') { const cam = G(it.gear_id); const lens = G(it.lens_id); const sw = cam?.specs?.sensor_w || 24.89; const sq = lens?.specs?.squeeze || 1; const hf = (2 * Math.atan((sw * sq) / (2 * (+it.focal || 35))) * 180) / Math.PI; const est = estimate(it); r.innerHTML = `<span>Campo horizontal <b>${hf.toFixed(1)}°</b></span><span>Sensor <b>${sw} mm</b>${sq > 1 ? ` · anamórfica ${sq}x` : ''}</span>${est.framing ? `<span>Daqui: <b>${esc(est.framing)}</b>${est.subject ? ` de ${esc(est.subject)}` : ''}</span>` : ''}${expoLine(it, est)}`; }
       if (it.kind === 'light') r.insertAdjacentHTML('beforeend', lightLux(it));
       if (it.kind === 'person') r.innerHTML = personLux(it);
+      if (it.kind === 'mod') r.innerHTML = modLux(it);
     };
     readout();
     box.querySelectorAll('[data-k]').forEach((inp) => {
@@ -603,8 +647,9 @@ export function lightmapTool(main, p, tool, opts = {}) {
       inp.addEventListener(ev, async () => {
         const k = inp.dataset.k;
         let v = inp.type === 'checkbox' ? inp.checked : inp.type === 'number' || inp.type === 'range' ? Number(inp.value) : inp.value;
-        if (['gear_id', 'mod_id', 'lens_id', 'stand_id'].includes(k)) {
+        if (['gear_id', 'mod_id', 'acc_id', 'lens_id', 'stand_id'].includes(k)) {
           v = v || null;
+          if (typeof v === 'string' && v.startsWith('cat:')) { const row = await fromCatalog(CATALOG[+v.slice(4)]); if (!row) { inp.value = it[k] || ''; return; } hist.push('alterar'); it[k] = row.id; draw(); save(); return; }
           if (v && v !== it[k]) { const g = G(v); if (!(await ensureUnit(g))) { inp.value = it[k] || ''; return; } }
         }
         if (k === 'focal') v = Number(inp.value);
@@ -614,11 +659,13 @@ export function lightmapTool(main, p, tool, opts = {}) {
         if (k === 'lens_id') { const fs = lensFocals(G(v)); if (fs?.length && !fs.includes(+it.focal)) it.focal = fs[Math.min(2, fs.length - 1)]; }
         const out = box.querySelector(`[data-out="${k}"]`); if (out) out.textContent = k === 'cct' ? `${v}K` : k === 'spot' || k === 'elev' ? `${v}°` : `${Math.round(v)}%`;
         if (k === 'rgb') box.querySelector('[data-norgb]')?.removeAttribute('hidden');
-        if (['gear_id', 'mod_id', 'lens_id', 'stand_id', 'piece', 'type'].includes(k) || inp.tagName === 'SELECT') draw(); else { drawSvg(); readout(); }
+        if (['gear_id', 'mod_id', 'acc_id', 'lens_id', 'stand_id', 'piece', 'type'].includes(k) || inp.tagName === 'SELECT') draw(); else { drawSvg(); readout(); }
         save();
       });
     });
     box.querySelector('[data-norgb]')?.addEventListener('click', () => { hist.push('alterar'); delete it.rgb; draw(); save(); });
+    box.querySelectorAll('[data-addmod]').forEach((b) => b.addEventListener('click', () => addGearModal(p, { cat: 'modifier', onDone: async (row) => { gear = await loadGear(p.id); if (row && ON_LIGHT.concat(ACCESSORY).includes(row.specs?.mod)) { hist.push('alterar'); it[b.dataset.addmod === 'acc_id' && ACCESSORY.includes(row.specs?.mod) ? 'acc_id' : 'mod_id'] = row.id; save(); } draw(); } })));
+    box.querySelectorAll('[data-ce]').forEach((inp) => inp.addEventListener('change', () => { const k2 = inp.dataset.ce; const v = k2 === 'wb' && inp.value === 'auto' ? 'auto' : Number(inp.value); hist.push('exposição'); setExpo(it, k2, v); draw(); save(); }));
     // plano da câmara e movimento
     box.querySelector('[data-mkshot]')?.addEventListener('click', (e) => { e.currentTarget.disabled = true; createShot(it); });
     box.querySelector('[data-linkshot]')?.addEventListener('change', (e) => { if (e.target.value) linkShot(it, e.target.value, e.target); });
@@ -651,6 +698,22 @@ export function lightmapTool(main, p, tool, opts = {}) {
   // enquadramento no começo do plano (com a câmara já virada para quem segue)
   const estimate = (cam) => { const sh = withH(stateAt(data.items, 0)); return camView(sh.find((x) => x.id === cam.id) || cam, sh, { G, sensors: SENSORS, labels: labels(), W: 320 }); };
   const mapScene = () => data.scene_id || (data.shot_id && shotOf(data.shot_id)?.scene_id) || null;
+  // exposição desta câmara (o resto — fps, obturador — no painel do Lux)
+  function camExpoBlock(cam) {
+    const ex = expo(cam); const own = cam.expo || {};
+    const sel = (k, opts, lab) => `<label class="mini">${lab}<select data-ce="${k}">${opts.map(([v, l]) => `<option value="${v}" ${String(v) === String(ex[k]) ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
+    return `<div class="lm-camexpo"><span class="lm-camexpo-h">Exposição${Object.keys(own).length ? '' : ' <small>(a do mapa)</small>'}</span>
+      <div class="lm-pair">${sel('t', T_STOPS.map((v) => [v, `T${v}`]), 'Diafragma')}${sel('iso', [100, 200, 400, 640, 800, 1250, 1600, 2500, 3200, 4000, 6400, 12800].map((v) => [v, `ISO ${v}`]).concat(ISO_EXTRA(ex.iso)), 'ISO')}</div>
+      <div class="lm-pair">${sel('nd', ND_OPTS.map(([v, l]) => [v, v ? `ND ${l}` : 'Sem ND']), 'ND')}${sel('wb', WB_OPTS, 'Balanço de brancos')}</div></div>`;
+  }
+  const ISO_EXTRA = (v) => ([100, 200, 400, 640, 800, 1250, 1600, 2500, 3200, 4000, 6400, 12800].includes(+v) ? [] : [[v, `ISO ${v}`]]);
+  function modLux(it) {
+    const g = G(it.gear_id); if (!g) return '';
+    const shown = shownAt(); const scene = scn || sceneOf(shown); const cam = refCam(shown); const panel = scene.bounces.find((b) => b.id === it.id);
+    const hits = shown.filter((x) => x.kind === 'person').map((q) => ({ q, part: reading(q, scene, cam).parts.find((x) => x.id === it.id) })).filter((h) => h.part && h.part.E >= 1).sort((a, b) => b.part.E - a.part.E);
+    const fx = impactLine({ ...g, specs: { ...g.specs, fabric: it.fabric ?? g.specs?.fabric } });
+    return `<span>${esc(fx)}</span>${panel ? `<span>Recebe <b>${fmtLux(Math.max(...panel.E))}</b></span>` : ''}${hits.length ? `<span>Na cara: ${hits.map((h) => `${esc(h.q.name || 'Pessoa')} <b>${fmtLux(h.part.E)}</b>`).join(' · ')}</span>` : ''}`;
+  }
   function heightBlock(it) {
     const ch = charH(it.name);
     return `${fld('h', 'Altura (m)', +it.h > 0 ? it.h : '', 'number', `step="0.01" min="0.5" max="2.5" placeholder="${ch ? String(ch).replace('.', ',') : '1,75'}"`)}
@@ -675,7 +738,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
   }
   function expoLine(it, est) {
     const shown = withH(stateAt(data.items, 0)); const me = shown.find((x) => x.id === it.id); const sub = est.subjectId && shown.find((x) => x.id === est.subjectId); if (!me || !sub) return '';
-    const R = reading(sub, sceneOf(shown), me); const ex = expo();
+    const R = reading(sub, sceneOf(shown), me); const ex = expo(it);
     const lens = G(it.lens_id); const max = parseFloat(String(lens?.specs?.tstop || '').replace(',', '.').replace(/^[^\d]*/, ''));
     const short = R.E > 0 && max > 0 && R.N < max * 0.95;
     return `<span>Exposição de ${esc(sub.name || 'Pessoa')}: <b>${R.E > 0 ? tLabel(R.N) : 'sem luz'}</b>${R.E > 0 ? ` (${fmtLux(R.E)} · ISO ${ex.iso})` : ''}</span>${short ? `<span class="danger-text">A objetiva só abre a T${max}: falta ${stopsLabel(2 * Math.log2(max / R.N)).replace('+', '')} stop de luz</span>` : ''}`;

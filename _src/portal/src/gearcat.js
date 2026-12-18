@@ -483,14 +483,39 @@ export const BUILTIN = [
   O('Kowa', 'B&H 2x (adaptador anamórfico)', { tstop: '—', mount: 'Adaptador à frente da lente', squeeze: 2, vintage: true }),
 
   // ---------------- MODIFICADORES E FRAMES ----------------
-  M('Aputure', 'Light Dome II', 'softbox', 0.9), M('Aputure', 'Light Dome 150', 'softbox', 1.5), M('Aputure', 'Lantern 90', 'lantern', 0.9), M('Aputure', 'Lantern 26"', 'lantern', 0.65),
-  M('Aputure', 'F10 Fresnel', 'fresnel', 0.3), M('Aputure', 'Spotlight Max', 'fresnel', 0.3),
-  M('', 'Grelha 40°', 'grid', 0.9), M('', 'Chimera Medium', 'softbox', 0.9), M('', 'Chimera Large', 'softbox', 1.4), M('', 'Snapbag para SkyPanel S60', 'softbox', 0.7),
+  // Modificadores — "stops" = luz no eixo comparada com a luz com o refletor normal; "beam" = feixe que sai (modifiers.js).
+  // Fontes: Light Dome 150 no 600x Pro (1,5 stop) 2569 lx a 2 m contra 13 530 com o refletor (≈ −2,4); F10 no 600d Pro a
+  // 3 m: 11 440 lx em flood 45° e 29 300 em spot 15°, contra 8 500; CF7 no STORM 400x a 3 m: 6 380 / 23 260 contra 5 090;
+  // Spotlight Max no 600d Pro a 3 m: 23 100 (19°), 8 200 (36°), 2 710 lx (50°); FL-11 na Forza 150 a 3 m: 2 009 / 7 658 contra
+  // 2 824. Os outros são valores típicos — corrige na ficha se tiveres a da rental.
+  M('Aputure', 'Light Dome II', 'softbox', 0.9, { stops: -2.4, beam: 100 }), M('Aputure', 'Light Dome III', 'softbox', 0.9, { stops: -2.4, beam: 100 }),
+  M('Aputure', 'Light Dome 150', 'softbox', 1.5, { stops: -2.4, beam: 100 }), M('Aputure', 'Light Dome Mini III', 'softbox', 0.55, { stops: -2.2, beam: 100 }),
+  M('Aputure', 'Light Dome SE', 'softbox', 0.85, { stops: -2.4, beam: 100 }), M('Aputure', 'Light Dome 40', 'softbox', 0.44, { stops: -1.8, beam: 100 }),
+  M('Aputure', 'Light Octadome 120', 'octa', 1.2, { stops: -2.5, beam: 105 }),
+  M('Aputure', 'Light Box 30x120', 'strip', 0.3, { size_h: 1.2, stops: -2.6, beam: 100 }), M('Aputure', 'Light Box 60x90', 'softbox', 0.6, { size_h: 0.9, shape: 'rect', stops: -2.4, beam: 100 }),
+  M('Aputure', 'Lantern 90', 'lantern', 0.9, { stops: -3.3, beam: 360 }), M('Aputure', 'Lantern 26"', 'lantern', 0.65, { stops: -3.0, beam: 360 }), M('Aputure', 'Lantern 120', 'lantern', 1.2, { stops: -3.5, beam: 360 }),
+  M('Aputure', 'F10 Fresnel', 'fresnel', 0.3, { fl: 45, fls: 0.43, sp: 15, sps: 1.79 }), M('Aputure', 'CF7 Fresnel', 'fresnel', 0.2, { fl: 40, fls: 0.33, sp: 15, sps: 2.19 }),
+  M('Aputure', 'Spotlight Max', 'projector', 0.3, { stops: -0.05, beam: 36 }), M('Aputure', 'Spotlight Max 19°', 'projector', 0.3, { stops: 1.44, beam: 19 }), M('Aputure', 'Spotlight Max 50°', 'projector', 0.3, { stops: -1.65, beam: 50 }),
+  M('Aputure', 'Spotlight Mount 19°', 'projector', 0.15, { stops: 0.6, beam: 19 }),
+  M('Nanlite', 'FL-11 Fresnel', 'fresnel', 0.15, { fl: 45, fls: -0.49, sp: 10, sps: 1.44 }), M('Nanlite', 'Para 90', 'dome', 0.9, { stops: -1.2, beam: 70 }), M('Nanlite', 'Para 120', 'dome', 1.2, { stops: -1.4, beam: 70 }),
+  M('Nanlite', 'Lantern LT-80', 'lantern', 0.8, { stops: -3.2, beam: 360 }),
+  M('Chimera', 'Video Pro Plus Small', 'softbox', 0.6, { size_h: 0.8, shape: 'rect', stops: -2.2 }), M('', 'Chimera Medium', 'softbox', 0.9, { size_h: 1.2, shape: 'rect', stops: -2.3 }), M('', 'Chimera Large', 'softbox', 1.4, { size_h: 1.8, shape: 'rect', stops: -2.4 }),
+  M('Chimera', 'Lantern 30"', 'lantern', 0.76, { stops: -3.1, beam: 360 }),
+  M('DoPchoice', 'Snapgrid 40° (S60)', 'grid', 0.7, { stops: -0.6, beam: 40 }), M('', 'Snapbag para SkyPanel S60', 'softbox', 0.7, { size_h: 0.35, shape: 'rect', stops: -0.5, beam: 90 }),
+  M('Westcott', "Chapéu parabólico 7'", 'umbrella', 2.1, { stops: -2, beam: 90 }), M('', 'Chapéu branco 1 m', 'umbrella', 1, { stops: -2.2, beam: 110 }), M('', 'Chapéu translúcido 1 m', 'umbrella_st', 1, { stops: -1.8, beam: 140 }),
+  M('', 'China ball 60 cm', 'lantern', 0.6, { stops: -3, beam: 360 }),
+  M('', 'Grelha 40°', 'grid', 0.9, { stops: -0.4, beam: 40 }), M('', 'Grelha 20°', 'grid', 0.9, { stops: -0.7, beam: 20 }),
+  M('', 'Snoot', 'snoot', 0.15, { stops: -0.3, beam: 20 }), M('', 'Abas (barndoors) 4 folhas', 'barndoors', 0.3),
   M('', 'Frame 4x4', 'frame', 1.2, { fabric: 'Full Grid Cloth' }), M('', 'Frame 6x6', 'frame', 1.8, { fabric: 'Full Grid Cloth' }), M('', 'Frame 8x8', 'frame', 2.4, { fabric: 'Silk' }),
+  M('', 'Frame 4x4 — 216', 'frame', 1.2, { fabric: 'Lee 216' }), M('', 'Frame 4x4 — 1/4 Grid', 'frame', 1.2, { fabric: '1/4 Grid Cloth' }), M('', 'Frame 6x6 — Magic Cloth', 'frame', 1.8, { fabric: 'Magic Cloth' }),
   M('', 'Butterfly 12x12', 'frame', 3.6, { fabric: 'Ultrabounce' }), M('', 'Butterfly 20x20', 'frame', 6, { fabric: 'Silk' }),
+  M('', 'Net simples 4x4', 'net', 1.2, { fabric: 'Single Net' }), M('', 'Net dupla 4x4', 'net', 1.2, { fabric: 'Double Net' }), M('', 'Net simples 18x24', 'net', 0.6, { fabric: 'Single Net' }),
   M('', 'Bandeira 18x24', 'flag', 0.6), M('', 'Bandeira 24x36', 'flag', 0.9), M('', 'Negativo 4x4', 'flag', 1.2, { fabric: 'Negativo (Duvetyne)' }),
-  M('', 'Esferovite / poly', 'bounce', 1.2), M('', 'Rebatedor 5 em 1 (1 m)', 'bounce', 1),
-  M('', 'Flanela preta (negativo)', 'flag', 1.5, { fabric: 'Negativo (Duvetyne)' }), M('', 'Rebatedor branco/prata 1x1', 'bounce', 1),
+  M('', 'Floppy 4x4', 'flag', 1.2), M('', 'Cutter 24x72', 'flag', 0.6, { size_h: 1.8 }),
+  M('', 'Esferovite / poly', 'bounce', 1.2, { fabric: 'Poly' }), M('', 'Poly 4x8', 'bounce', 1.2, { size_h: 2.4, fabric: 'Poly' }), M('', 'Foam core', 'bounce', 0.7, { size_h: 1, fabric: 'Branco' }),
+  M('', 'Rebatedor 5 em 1 (1 m)', 'bounce', 1, { fabric: 'Branco' }), M('', 'Rebatedor dourado 1 m', 'bounce', 1, { fabric: 'Dourado' }),
+  M('', 'Ultrabounce 8x8', 'bounce', 2.4, { fabric: 'Ultrabounce' }), M('', 'Muslin branco 12x12', 'bounce', 3.6, { fabric: 'Muslin' }), M('', 'Griffolyn 12x12', 'bounce', 3.6, { fabric: 'Griffolyn' }),
+  M('', 'Flanela preta (negativo)', 'flag', 1.5, { fabric: 'Negativo (Duvetyne)' }), M('', 'Rebatedor branco/prata 1x1', 'bounce', 1, { fabric: 'Branco' }),
 
   // ---------------- TRIPÉS E SUPORTES ----------------
   // para luz / frames

@@ -78,15 +78,16 @@ ok(after < before * 0.75 && after > before * 0.4, `intensidade 60% → 30%: Ana 
 // 4. pôr o Light Dome na luz: perde ~2,3 stops no eixo
 await pg.selectOption('.lm-props select[data-k="mod_id"]', DOME); await pg.waitForTimeout(400);
 const pd = await pg.locator('.lm-props').innerText();
-ok(/No eixo 1670 lx a 1 m/.test(pd.replace(/\u00a0|\u202f/g, ' ')), `com Light Dome II a 30%: ${(pd.match(/No eixo[^\n]*/) || [''])[0]}`);
+ok(/No eixo 1580 lx a 1 m/.test(pd.replace(/\u00a0|\u202f/g, ' ')), `com Light Dome II a 30%: ${(pd.match(/No eixo[^\n]*/) || [''])[0]}`);
 
 // 5. exposição de referência: T4 → 270 lx; fica guardada no mapa
 await pg.selectOption('[data-ex="t"]', '4'); await pg.waitForTimeout(1200);
 ok(/Para T4 a cara precisa de 270 lx/.test(await pg.locator('.lm-lux-req').innerText()), 'T4 → 270 lx na cara');
 await pg.fill('[data-ex="iso"]', '1600'); await pg.waitForTimeout(1200);
 ok(/precisa de 130 lx/.test(await pg.locator('.lm-lux-req').innerText()), 'ISO 1600 → metade da luz (130 lx)');
-const saved = log.filter((x) => x.patch === 'boards' && x.body?.data?.expo).pop();
-ok(saved?.body?.data?.expo?.t === 4 && saved.body.data.expo.iso === 1600, `exposição guardada no mapa: ${JSON.stringify(saved?.body?.data?.expo)}`);
+const saved = log.filter((x) => x.patch === 'boards' && x.body?.data?.items?.find((i) => i.id === 'c1')?.expo).pop();
+const ce = saved?.body?.data?.items?.find((i) => i.id === 'c1')?.expo;
+ok(ce?.t === 4 && ce.iso === 1600, `exposição guardada na câmara 1.1: ${JSON.stringify(ce)}`);
 
 // 6. vista da câmara: diafragma na cara do sujeito
 await clickAt(0.05, 3.4);

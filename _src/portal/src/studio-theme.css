@@ -1724,7 +1724,8 @@ button.ov-chip:hover { border-color: color-mix(in srgb, var(--tc, var(--text)) 5
 .lm-lux.min .lm-lux-h span { color: #f4f1e8; font-weight: 600; }
 .lm-lux-h b { font-size: 13px; }
 .lm-lux-h span { color: rgba(244, 241, 232, .6); flex: 1; }
-.lm-lux-f { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; margin: 8px 0 6px; }
+.lm-lux-f { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 6px; margin: 8px 0 4px; }
+.lm-lux-cam { margin: 0 0 6px; font-size: 11px; color: rgba(244, 241, 232, .55); }
 .lm-lux-f label { display: flex; flex-direction: column; gap: 2px; font-size: 10.5px; color: rgba(244, 241, 232, .6); }
 .lm-lux-f input, .lm-lux-f select { width: 100%; min-width: 0; height: 28px; padding: 0 4px; border-radius: 7px; border: 1px solid rgba(255, 255, 255, .14); background: rgba(255, 255, 255, .05); color: #f4f1e8; font: inherit; font-size: 12px; }
 .lm-lux-f select option { color: #111; }

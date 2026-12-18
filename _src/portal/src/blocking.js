@@ -112,7 +112,7 @@ function framingOf(C, W, H, person) {
 }
 
 // o que a câmara vê. items já na posição do instante (posAt). labels: { id → 'L1' }.
-export function camView(cam, items, { G, sensors, labels = {}, W = 380 } = {}) {
+export function camView(cam, items, { G, sensors, labels = {}, W = 380, srcs = null } = {}) {
   const li = lensInfo(cam, G, sensors), C = camera(cam, li), H = Math.round(W / li.aspect);
   const objs = []; // { d, svg }
   // chão: grelha de 1 m à volta da câmara
@@ -187,8 +187,12 @@ export function camView(cam, items, { G, sensors, labels = {}, W = 380 } = {}) {
     const lab = labels[it.id] || (it.kind === 'light' ? 'Luz' : 'Câmara');
     const size = Math.max(3, Math.min(16, 40 / q.d));
     if (it.kind === 'light') { lights.push(lab); lightIds.push(it.id); } else cams.push(lab);
+    // a fonte com o tamanho real (softbox, lanterna, painel…) quando se sabe (srcs: fotometria do mapa)
+    const sh = srcs?.[it.id]?.shape, ppm = (W / 2) / (C.th * q.d);
+    const face = sh && sh.w * ppm > 3 ? (sh.circ || sh.sphere ? `<circle cx="${s.x.toFixed(1)}" cy="${s.y.toFixed(1)}" r="${Math.max(2, (sh.w / 2) * ppm).toFixed(1)}" fill="#fff6d8" stroke="rgba(0,0,0,.5)" stroke-width="0.8"/>` : `<rect x="${(s.x - (sh.w / 2) * ppm).toFixed(1)}" y="${(s.y - (sh.h / 2) * ppm).toFixed(1)}" width="${(sh.w * ppm).toFixed(1)}" height="${(sh.h * ppm).toFixed(1)}" fill="#fff6d8" stroke="rgba(0,0,0,.5)" stroke-width="0.8"/>`) : `<circle cx="${s.x.toFixed(1)}" cy="${s.y.toFixed(1)}" r="${(size * 0.6).toFixed(1)}" fill="#fff6d8"/>`;
+    const glow = Math.max(size * 2.2, sh ? (sh.w / 2) * ppm * 1.6 : 0);
     objs.push({ d: q.d, svg: it.kind === 'light'
-      ? `<circle cx="${s.x.toFixed(1)}" cy="${s.y.toFixed(1)}" r="${(size * 2.2).toFixed(1)}" fill="url(#cvglow)"/><circle cx="${s.x.toFixed(1)}" cy="${s.y.toFixed(1)}" r="${(size * 0.6).toFixed(1)}" fill="#fff6d8"/><text x="${s.x.toFixed(1)}" y="${(s.y - size - 4).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="700" fill="#FFD27A" font-family="Archivo, sans-serif">${esc(lab)}</text>`
+      ? `<circle cx="${s.x.toFixed(1)}" cy="${s.y.toFixed(1)}" r="${glow.toFixed(1)}" fill="url(#cvglow)"/>${face}<text x="${s.x.toFixed(1)}" y="${(s.y - size - 4).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="700" fill="#FFD27A" font-family="Archivo, sans-serif">${esc(lab)}</text>`
       : `<rect x="${(s.x - size).toFixed(1)}" y="${(s.y - size * 0.6).toFixed(1)}" width="${(size * 2).toFixed(1)}" height="${(size * 1.2).toFixed(1)}" rx="2" fill="#1E2AD4" stroke="#fff" stroke-width="0.8"/><text x="${s.x.toFixed(1)}" y="${(s.y - size - 4).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="700" fill="#9DB0FF" font-family="Archivo, sans-serif">${esc(lab)}</text>` });
   }
   objs.sort((a, b) => b.d - a.d);

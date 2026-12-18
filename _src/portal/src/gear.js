@@ -1,6 +1,7 @@
 import { sb, esc, toast, modal, confirmBox, ICON, isStaff } from './lib.js';
 import { exportPdf } from './pdf.js';
 import { BUILTIN } from './gearcat.js';
+import { MOD_KINDS, FABRICS, SURFACES, NETS, modImpact, impactLine, sizeLine, kindLabel } from './modifiers.js';
 
 // Equipamento do projeto (sobretudo imagem): câmaras, objetivas, luzes, modificadores, maquinaria, elétrico, filtros.
 // O mapa de luz só usa o que está nesta lista: assim o plano de luz bate certo com o que vem da rental.
@@ -30,8 +31,7 @@ export function lightSource(g) {
   return 'led';
 }
 export const COLOR_KINDS = [['day', 'Daylight'], ['tungsten', 'Tungsténio'], ['bicolor', 'Bicolor'], ['rgb', 'RGB / cor total']];
-export const MOD_KINDS = [['softbox', 'Softbox'], ['lantern', 'Lanterna / china ball'], ['dome', 'Dome / parabólico'], ['fresnel', 'Lente Fresnel'], ['grid', 'Grelha (eggcrate)'], ['frame', 'Frame / butterfly'], ['flag', 'Bandeira / negativo'], ['bounce', 'Rebatedor']];
-export const FABRICS = ['', 'Full Grid Cloth', '1/2 Grid Cloth', '1/4 Grid Cloth', 'Silk', 'Ultrabounce', 'Muslin', 'Negativo (Duvetyne)', 'Lee 216', 'Lee 250', 'Lee 251', 'Opal'];
+export { MOD_KINDS, FABRICS, SURFACES } from './modifiers.js';
 
 // Base de dados geral de equipamento: tabela `gear_catalog` (a equipa junta e corrige); BUILTIN é só o ponto de partida
 // e serve enquanto a base de dados não responde. CATALOG é sempre o mesmo array (o mapa de luz lê-o diretamente).
@@ -69,7 +69,7 @@ export function specLine(g) {
   if (g.category === 'light') return [s.type, s.watts ? `${s.watts} W` : '', s.cct ? (s.cct[0] === s.cct[1] ? `${s.cct[0]}K` : `${s.cct[0]}–${s.cct[1]}K`) : '', (COLOR_KINDS.find((c) => c[0] === s.color) || [])[1], s.beam ? `${s.beam}°` : '', s.battery ? 'bateria' : ''].filter(Boolean).join(' · ');
   if (g.category === 'camera') return [s.format, s.sensor_w ? `sensor ${s.sensor_w} mm` : '', s.mount ? `encaixe ${s.mount}` : ''].filter(Boolean).join(' · ');
   if (g.category === 'lens') return [s.zoom ? `${s.zoom[0]}–${s.zoom[1]} mm` : (s.focals || []).join(', ') + ((s.focals || []).length ? ' mm' : ''), s.tstop, s.squeeze ? `anamórfica ${s.squeeze}x` : '', s.cover ? ({ S16: 'Super 16', S35: 'Super 35', FF: 'Full frame', LF: 'Large format', MF: 'Médio formato', 65: '65 mm' }[s.cover] || s.cover) : '', s.mount].filter(Boolean).join(' · ');
-  if (g.category === 'modifier') return [(MOD_KINDS.find((m) => m[0] === s.mod) || [])[1], s.size_m ? `${s.size_m} m` : '', s.fabric].filter(Boolean).join(' · ');
+  if (g.category === 'modifier') return [kindLabel(s.mod || 'frame'), sizeLine(g), impactLine(g), s.fabric && !['frame', 'net', 'bounce'].includes(s.mod) ? s.fabric : ''].filter(Boolean).join(' · ');
   if (g.category === 'stand') return [s.stand === 'camera' ? 'Para câmara' : s.stand === 'light' ? 'Para luz / frames' : '', s.max_h ? `até ${s.max_h} m` : '', s.max_kg ? `aguenta ${s.max_kg} kg` : ''].filter(Boolean).join(' · ');
   if (g.category === 'power') return [s.capacity_w ? `${s.capacity_w} W disponíveis` : '', s.battery ? 'bateria' : ''].filter(Boolean).join(' · ');
   return '';
@@ -155,8 +155,19 @@ export function editGearModal(g, { onDone, onDelete, table = 'gear' } = {}) {
       <label class="check"><input type="checkbox" name="battery" ${s.battery ? 'checked' : ''}> Funciona a bateria</label></div>`;
   if (g.category === 'camera') specs = `<div class="grid3">${num('format', 'Formato', s.format)}${num('sensor_w', 'Largura do sensor (mm)', s.sensor_w)}${num('mount', 'Encaixe (mount)', s.mount)}</div><p class="muted small">A largura do sensor serve para o mapa de luz desenhar o enquadramento certo.</p>`;
   if (g.category === 'lens') specs = `<div class="grid3">${num('focals', 'Focais do set (mm, separadas por vírgula)', (s.focals || []).join(', '))}${num('zoom', 'Ou zoom (ex: 24-70)', s.zoom ? s.zoom.join('-') : '')}${num('tstop', 'Abertura', s.tstop)}${num('squeeze', 'Anamórfica (squeeze, ex: 2)', s.squeeze)}${num('mount', 'Encaixe (mount)', s.mount)}<div class="field"><label>Cobre</label><select name="cover">${[['', '—'], ['S16', 'Super 16'], ['S35', 'Super 35'], ['FF', 'Full frame'], ['LF', 'Large format / VV'], ['MF', 'Médio formato'], ['65', '65 mm']].map(([k, l]) => `<option value="${k}" ${k === (s.cover || '') ? 'selected' : ''}>${l}</option>`).join('')}</select></div><label class="check"><input type="checkbox" name="vintage" ${s.vintage ? 'checked' : ''}> Vintage</label></div>`;
-  if (g.category === 'modifier') specs = `<div class="grid3"><div class="field"><label>Tipo</label><select name="mod">${MOD_KINDS.map(([k, l]) => `<option value="${k}" ${k === s.mod ? 'selected' : ''}>${l}</option>`).join('')}</select></div>${num('size_m', 'Tamanho (m)', s.size_m)}
-      <div class="field"><label>Tela</label><select name="fabric">${FABRICS.map((t) => `<option ${t === (s.fabric || '') ? 'selected' : ''} value="${esc(t)}">${t || '—'}</option>`).join('')}</select></div></div>`;
+  if (g.category === 'modifier') {
+    // o que a peça faz à luz: vazio = os valores de referência (aparecem como sugestão em cinzento)
+    const m = modImpact(g) || {}; const kind = s.mod || 'frame';
+    const ph = (v) => (v == null || v === '' ? '' : `placeholder="${String(Math.round(v * 100) / 100).replace('.', ',')}"`);
+    const cloth = kind === 'bounce' ? SURFACES : kind === 'net' ? ['', ...NETS] : FABRICS;
+    specs = `<div class="grid3"><div class="field"><label>Tipo</label><select name="mod">${MOD_KINDS.map(([k, l]) => `<option value="${k}" ${k === kind ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      ${num('size_m', 'Largura / diâmetro (m)', s.size_m, ph(m.w))}${num('size_h', 'Altura (m)', s.size_h, ph(m.h))}
+      <div class="field"><label>Forma</label><select name="shape"><option value="">${m.round ? 'Redonda' : 'Retangular'} (normal)</option><option value="round" ${s.shape === 'round' ? 'selected' : ''}>Redonda / octo</option><option value="rect" ${s.shape === 'rect' ? 'selected' : ''}>Retangular</option></select></div>
+      ${['frame', 'net', 'bounce', 'flag'].includes(kind) ? `<div class="field"><label>${kind === 'bounce' ? 'Superfície' : 'Tela'}</label><select name="fabric">${cloth.map((t) => `<option ${t === (s.fabric || '') ? 'selected' : ''} value="${esc(t)}">${t || '—'}</option>`).join('')}</select></div>` : ''}
+      ${kind === 'fresnel' ? `${num('fl', 'Flood (°)', s.fl, ph(m.fl))}${num('fls', 'Luz em flood (stops)', s.fls, ph(m.fls))}${num('sp', 'Spot (°)', s.sp, ph(m.sp))}${num('sps', 'Luz em spot (stops)', s.sps, ph(m.sps))}`
+        : !['frame', 'net', 'bounce', 'flag', 'barndoors'].includes(kind) ? `${num('stops', 'Luz no eixo (stops)', s.stops, ph(m.stops))}${num('beam', 'Feixe que sai (°)', s.beam, ph(m.beam))}` : ''}</div>
+      <p class="muted small">Stops comparados com a luz com o refletor normal (ex.: −2,3 num softbox; +1,4 num projetor de 19°). Em branco ficam os valores de referência${m.known ? ' desta peça' : ' do tipo'}. Tudo passa para o Lux, para o desenho do mapa e para o 3D.</p>`;
+  }
   if (g.category === 'stand') specs = `<div class="grid2"><div class="field"><label>Para</label><select name="stand"><option value="light" ${s.stand !== 'camera' ? 'selected' : ''}>Luz / frames / bandeiras</option><option value="camera" ${s.stand === 'camera' ? 'selected' : ''}>Câmara</option></select></div>${num('max_h', 'Altura máxima (m)', s.max_h)}${num('max_kg', 'Carga máxima (kg)', s.max_kg)}</div>`;
   if (g.category === 'power') specs = `<div class="grid2">${num('capacity_w', 'Potência disponível (W)', s.capacity_w)}<label class="check"><input type="checkbox" name="battery" ${s.battery ? 'checked' : ''}> Bateria / estação</label></div><p class="muted small">Geradores e baterias com potência entram na conta de consumo dos mapas de luz.</p>`;
   const m = modal(`<h2>${esc(gearName(g) || 'Equipamento')}</h2>
@@ -168,14 +179,17 @@ export function editGearModal(g, { onDone, onDelete, table = 'gear' } = {}) {
       <div class="row between"><span class="row wrap-gap">${g.id ? `<button type="button" class="btn ghost danger-text" data-del>${ICON.trash} ${isCat ? 'Apagar da base de dados' : 'Tirar da lista'}</button>` : ''}${!isCat && g.id ? '<button type="button" class="btn ghost" data-tocat title="Fica disponível em todos os projetos e nos mapas de luz">Guardar na base de dados</button>' : ''}</span><div class="row"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn primary">Guardar</button></div></div>
     </form>`, { wide: true });
   const f = m.el.querySelector('[data-f]');
-  const n = (v) => { const x = parseFloat(String(v ?? '').replace(',', '.')); return Number.isFinite(x) ? x : null; };
+  const n = (v) => { const x = parseFloat(String(v ?? '').replace(',', '.').replace('−', '-')); return Number.isFinite(x) ? x : null; };
   f.addEventListener('submit', async (e) => {
     e.preventDefault(); const v = Object.fromEntries(new FormData(f));
     const ns = { ...s };
     if (g.category === 'light' && v.category === 'light') Object.assign(ns, { source: v.source || undefined, type: v.type, color: v.color, watts: n(v.watts), cct: [n(v.cct0) || 5600, n(v.cct1) || n(v.cct0) || 5600], beam: n(v.beam), lux1m: n(v.lux1m) || undefined, battery: !!v.battery }); if (!ns.lux1m) delete ns.lux1m;
     if (g.category === 'camera') Object.assign(ns, { format: v.format, sensor_w: n(v.sensor_w), mount: v.mount || undefined });
     if (g.category === 'lens') { const z = String(v.zoom || '').split(/[-–]/).map(n).filter(Boolean); Object.assign(ns, { focals: String(v.focals || '').split(/[,;\s]+/).map(n).filter(Boolean), zoom: z.length === 2 ? z : null, tstop: v.tstop, squeeze: n(v.squeeze), mount: v.mount || undefined, cover: v.cover || undefined, vintage: !!v.vintage || undefined }); if (!ns.zoom) delete ns.zoom; if (!ns.squeeze) delete ns.squeeze; ['mount', 'cover', 'vintage'].forEach((k) => ns[k] === undefined && delete ns[k]); }
-    if (g.category === 'modifier') Object.assign(ns, { mod: v.mod, size_m: n(v.size_m), fabric: v.fabric });
+    if (g.category === 'modifier') {
+      Object.assign(ns, { mod: v.mod, size_m: n(v.size_m), size_h: n(v.size_h), shape: v.shape || '', fabric: v.fabric ?? ns.fabric ?? '', stops: n(v.stops), beam: n(v.beam), fl: n(v.fl), fls: n(v.fls), sp: n(v.sp), sps: n(v.sps) });
+      ['size_h', 'shape', 'stops', 'beam', 'fl', 'fls', 'sp', 'sps', 'fabric'].forEach((k) => { if (ns[k] == null || ns[k] === '') delete ns[k]; });
+    }
     if (g.category === 'stand') { Object.assign(ns, { stand: v.stand, max_h: n(v.max_h), max_kg: n(v.max_kg) }); if (!ns.max_kg) delete ns.max_kg; }
     if (g.category === 'power') Object.assign(ns, { capacity_w: n(v.capacity_w), battery: !!v.battery });
     const patch = { name: v.name.trim(), brand: v.brand.trim(), category: v.category, ...(isCat ? { owned: !!v.owned } : { qty: Math.max(0, Math.round(n(v.qty) ?? 1)) }), price_day: n(v.price_day), supplier: v.supplier.trim(), notes: v.notes.trim(), specs: ns, updated_at: new Date().toISOString() };
