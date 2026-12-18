@@ -26,7 +26,8 @@ const items = [
 const db = {
   profiles: [{ id: UID, display_name: 'Ana Teste', role: 'admin', color: '#1E2AD4', prefs: {} }],
   projects: [{ id: P, community_id: null, name: 'Curta de teste', kind: 'ficcao', status: 'active', stage: 'pre', is_central: false, departments: [{ id: 'imagem', name: 'Imagem', color: '#4F7BFF' }], created_by: UID, created_at: now, updated_at: now, layouts: { stages: ['pre'] }, modules: { list: [], removed: [] }, lead_ids: [], deleted_at: null }],
-  project_members: [], tasks: [], tool_folders: [], push_subscriptions: [], calendar_feeds: [], gear, scenes: [], characters: [], shots: [],
+  project_members: [], tasks: [], tool_folders: [], push_subscriptions: [], calendar_feeds: [], gear, scenes: [], shots: [],
+  characters: [{ id: 'ch000000-0000-4000-8000-000000000001', project_id: P, name: 'Ana', position: 0, info: { wardrobe: { measures: { altura: '1,62' } } } }, { id: 'ch000000-0000-4000-8000-000000000002', project_id: P, name: 'Rui', position: 1, info: {} }],
   boards: [{ id: LM, project_id: P, kind: 'lightmap', title: 'Mapa de teste', group_id: 'imagem', data: { items }, position: 0, parent_id: null, created_at: now, updated_at: now }],
 };
 const rpc = { project_boot: (a, d) => ({ project: d.projects[0], fin: null, grant: false, nScripts: 1, canEdit: true, tl: null, folders: [], boards: d.boards.map((b) => ({ id: b.id, kind: b.kind, title: b.title, position: 0, parent_id: null, group_id: b.group_id, folder_id: null, created_at: now })) }), can_edit_project: () => true, can_create_projects: () => true };
@@ -36,8 +37,12 @@ const ok = (c, m) => { console.log((c ? '✓ ' : '✗ ') + m); if (!c) process.e
 const pg = await page(B + `#/p/${P}/f/${LM}`); await pg.waitForTimeout(3500);
 const at = async (mx, my) => pg.evaluate(([mx2, my2]) => { const g = document.querySelector('[data-svg] > g'); const m = g.getAttribute('transform').match(/translate\(([-\d.]+) ([-\d.]+)\) scale\(([-\d.]+)\)/); const r = document.querySelector('[data-svg]').getBoundingClientRect(); return { x: r.left + +m[1] + mx2 * +m[3], y: r.top + +m[2] + my2 * +m[3] }; }, [mx, my]);
 const clickAt = async (mx, my) => { const q = await at(mx, my); await pg.mouse.click(q.x, q.y); await pg.waitForTimeout(200); };
-const luxLabel = async (name) => pg.evaluate((n) => { const t = [...document.querySelectorAll('[data-svg] text')]; const i = t.findIndex((x) => x.textContent === n); return t.slice(i + 1).find((x) => / lx|sem luz/.test(x.textContent))?.textContent || ''; }, name);
+const luxLabel = async (name) => pg.evaluate((n) => { const t = [...document.querySelectorAll('[data-svg] text')]; const i = t.findIndex((x) => x.textContent.split(' · ')[0] === n); return t.slice(i + 1).find((x) => / lx|sem luz/.test(x.textContent))?.textContent || ''; }, name);
 const luxNum = (s) => { const m = s.match(/([\d.,\s]+)(mil)? lx/); if (!m) return 0; return parseFloat(m[1].replace(/\s/g, '').replace(',', '.')) * (m[2] ? 1000 : 1); };
+
+// 0. alturas: a Ana tem 1,62 m na ficha de figurino; o Rui não tem
+const names = await pg.evaluate(() => [...document.querySelectorAll('[data-svg] text')].map((x) => x.textContent).filter((t) => /^(Ana|Rui)/.test(t)));
+ok(names.includes('Ana · 1,62 m') && names.includes('Rui'), `na planta: ${names.join(' | ')}`);
 
 // 1. ligar o Lux
 ok(!(await pg.locator('[data-luxp]').isVisible()), 'Lux desligado ao início');
@@ -55,6 +60,9 @@ const pa = await pg.locator('.lm-props').innerText();
 ok(/Luz na cara/.test(pa) && /virada para 1.1/.test(pa), 'propriedades da Ana: "Luz na cara", virada para a câmara 1.1');
 ok(/Contraste [\d,]+:1/.test(pa) && /chave L1/.test(pa), `contraste e luz chave: ${(pa.match(/Contraste[^\n]*/) || [''])[0]}`);
 ok(/Esferovite/.test(pa), 'o rebatedor aparece na lista do que ilumina a Ana');
+ok(/Da ficha de figurino de Ana: 1,62 m/.test(pa) && /a 1,51 m/.test(pa), 'altura da ficha (1,62 m) e cara a 1,51 m');
+await clickAt(1.6, 0.2); await pg.fill('.lm-props input[data-k="h"]', '1.95'); await pg.waitForTimeout(300);
+ok((await pg.evaluate(() => [...document.querySelectorAll('[data-svg] text')].map((x) => x.textContent))).includes('Rui · 1,95 m'), 'altura escrita à mão no Rui: 1,95 m');
 const before = luxNum(la);
 
 // 3. a luz: o que dá no eixo e a quem chega; baixar a intensidade baixa a leitura
@@ -99,6 +107,8 @@ ok(/Exposição/.test(pdf) && /ISO 1600/.test(pdf) && /Ana/.test(pdf), `PDF: ${(
 
 // 8. telemóvel
 await pg.setViewportSize({ width: 390, height: 844 }); await pg.reload(); await pg.waitForTimeout(3500);
+ok(!(await pg.locator('[data-luxp]').isVisible()) && !(await pg.locator('[data-svg] image').count()), 'ao voltar a abrir o mapa, o Lux está desligado');
+await pg.click('[data-lux]'); await pg.waitForTimeout(400);
 ok(await pg.locator('.lm-lux.min').isVisible(), `no telemóvel o Lux abre encolhido: "${(await pg.locator('.lm-lux').innerText()).replace(/\n/g, ' ')}"`);
 await pg.screenshot({ path: `${SHOTS}/lux-3-tel.png` });
 await pg.click('[data-luxmin]'); await pg.waitForTimeout(300);

@@ -95,11 +95,13 @@ const pts = (arr) => arr.map((q) => `${q.x.toFixed(1)},${q.y.toFixed(1)}`).join(
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 // enquadramento de uma pessoa: até onde o fundo do plano corta o corpo
+// (it.ph = altura da pessoa em metros, quando se sabe; os limites escalam com ela)
 function framingOf(C, W, H, person) {
+  const PH = person.ph || PERSON_H, k = PH / PERSON_H;
   const yAt = (z) => proj(C, W, H, toCam(C, person.x, person.y, z)).y;
-  const top = yAt(PERSON_H + 0.03), foot = yAt(0);
+  const top = yAt(PH + 0.03), foot = yAt(0);
   let cut = 0;
-  if (foot > H) { let lo = 0, hi = PERSON_H; for (let i = 0; i < 24; i++) { const m = (lo + hi) / 2; if (yAt(m) > H) lo = m; else hi = m; } cut = hi; }
+  if (foot > H) { let lo = 0, hi = PH; for (let i = 0; i < 24; i++) { const m = (lo + hi) / 2; if (yAt(m) > H) lo = m; else hi = m; } cut = hi / k; }
   const frac = (foot - top) / H;
   if (cut <= 0.05) return frac < 0.3 ? 'Plano geral' : 'Plano de conjunto';
   if (cut < 0.75) return 'Plano americano';
@@ -160,8 +162,9 @@ export function camView(cam, items, { G, sensors, labels = {}, W = 380 } = {}) {
   const inFrame = [], seen = [];
   for (const it of items) {
     if (it.kind !== 'person') continue;
-    const q0 = toCam(C, it.x, it.y, PERSON_H * 0.6); if (q0.d < NEAR + 0.2) continue;
-    const at = (o, z) => { const q = toCam(C, it.x + o * C.rx, it.y + o * C.ry, z); return q.d < NEAR ? null : proj(C, W, H, q); };
+    const kh = (it.ph || PERSON_H) / PERSON_H, kw = 0.6 + 0.4 * kh; // altura da pessoa (crianças mais estreitas)
+    const q0 = toCam(C, it.x, it.y, PERSON_H * kh * 0.6); if (q0.d < NEAR + 0.2) continue;
+    const at = (o, z) => { const q = toCam(C, it.x + o * kw * C.rx, it.y + o * kw * C.ry, z * kh); return q.d < NEAR ? null : proj(C, W, H, q); };
     const body = BODY.map(([o, z]) => at(o, z)); if (body.some((q) => !q)) continue;
     const hc = at(0, 1.64), hr = at(0.11, 1.64), ht = at(0, 1.77); if (!hc || !hr || !ht) continue;
     const rx = Math.abs(hr.x - hc.x), ry = Math.abs(ht.y - hc.y);
