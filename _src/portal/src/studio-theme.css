@@ -1775,3 +1775,20 @@ button.ov-chip:hover { border-color: color-mix(in srgb, var(--tc, var(--text)) 5
 .lm-v3-n b { color: #fff; }
 .lm-v3-c { margin: 4px 0 0; font-size: 10.5px; color: rgba(244, 241, 232, .45); }
 @media (max-width: 900px) { .lm-cv.v3, .lm-cv.v3.big { width: auto; right: 12px; } }
+
+/* Mapa de luz em 3D (editar) */
+.lm-3dmap { position: absolute; inset: 0; z-index: 1; outline: none; background: #0c0c11; }
+.lm-3dmap canvas { display: block; touch-action: none; }
+.v3-labs { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.v3-lab { position: absolute; left: 0; top: 0; pointer-events: auto; cursor: grab; user-select: none; white-space: nowrap; font-size: 12px; font-weight: 700; color: #f4f1e8; text-shadow: 0 1px 3px #000, 0 0 2px #000; padding: 1px 6px; border-radius: 99px; }
+.v3-lab.l { color: #ffd27a; } .v3-lab.c { color: #9db0ff; } .v3-lab.p { color: #f7a8cf; font-weight: 600; }
+.v3-lab.sel { background: rgba(111, 123, 255, .9); color: #fff; text-shadow: none; }
+.lm-3dhelp { position: absolute; left: 12px; top: 72px; z-index: 2; max-width: min(520px, calc(100% - 24px)); display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; border-radius: 12px; background: rgba(16, 16, 22, .86); color: #c7c7cc; font-size: 11.5px; line-height: 1.4; }
+.lm-3dhelp b { color: #fff; } .lm-3dhelp kbd { font: inherit; font-size: 10.5px; padding: 0 5px; border-radius: 4px; background: rgba(255, 255, 255, .12); color: #fff; }
+.lm-3dhelp label { color: #e5e5ea; }
+.lm-3dhelp details span { display: block; margin-top: 3px; } .lm-3dhelp summary { cursor: pointer; color: #9a9aa2; }
+@media (max-width: 700px) { .lm-3dhelp details { display: none; } }
+/* spot / flood: as pontas da barra */
+.lm-spotx { display: flex; justify-content: space-between; margin: -2px 0 2px; font-size: 11px; }
+.lm-warn.small { font-size: 12px; }
+.lm-props .lm-warn { color: var(--late); }

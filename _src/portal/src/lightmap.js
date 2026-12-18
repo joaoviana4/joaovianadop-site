@@ -4,7 +4,8 @@ import { newLightmapData } from './lmdata.js';
 import { loadGear, addGearModal, gearName, specLine, lensFocals, MOD_KINDS, FABRICS, CATALOG, loadCatalog } from './gear.js';
 import { makeHistory, bindUndoKeys } from './tablekit.js';
 import { camView, pathLen, schedule, stateAt, SPEED_LABEL, lensInfo } from './blocking.js';
-import { modImpact, ON_LIGHT, ACCESSORY, PLACED, fab, SURFACES, NETS, impactLine, beamOf } from './modifiers.js';
+import { modImpact, ON_LIGHT, ACCESSORY, PLACED, fab, SURFACES, NETS, impactLine, beamOf, fixtureFocus, spotAngle } from './modifiers.js';
+import { mountFit, accFit } from './mounts.js';
 import { buildScene, lightAt, facing, FACE_H, DEF_EXPO, T_STOPS, luxFor, stopFor, tLabel, stopsLabel, fmtLux, sourceSeen, heatImage, BANDS, native } from './photometry.js';
 
 // Mapa de luz (planta vista de cima) para DF e gaffers.
@@ -76,12 +77,13 @@ export function lightmapTool(main, p, tool, opts = {}) {
   const OTHER = [['person', 'Pessoa', ICON.team], ['natural', 'Luz natural', '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg>'], ['set', 'Décor', ICON.home]];
   main.innerHTML = `
     <div class="lm lm-full">
-      <div class="lm-canvas" tabindex="0" aria-label="Mapa de luz"><svg data-svg xmlns="http://www.w3.org/2000/svg"></svg><div class="lm-scale"><i></i><span>1 m</span></div><div class="lm-hint" data-hint></div></div>
+      <div class="lm-canvas" tabindex="0" aria-label="Mapa de luz"><svg data-svg xmlns="http://www.w3.org/2000/svg"></svg><div class="lm-3dmap" data-m3 hidden></div><div class="lm-scale"><i></i><span>1 m</span></div><div class="lm-hint" data-hint></div></div>
       <div class="lm-actions">
         ${data.shot_id || data.location_id ? '<span class="lm-links" data-links></span>' : ''}
         <label class="lm-limit" title="Ligado: só o que está na lista de equipamento. Desligado: também o catálogo geral, e o que juntares entra sozinho na lista."><input type="checkbox" data-limit ${data.limit ? 'checked' : ''}><span class="lm-sw"></span><span data-limitlabel>${data.limit ? 'Só a lista de equipamento' : 'Lista + catálogo geral'}</span></label>
         <button type="button" class="lm-ab" data-undo title="Desfazer (Ctrl+Z)" aria-label="Desfazer">↶</button>
         <button type="button" class="lm-ab${st.lux ? ' on' : ''}" data-lux aria-pressed="${st.lux}" title="Lux na cara de cada pessoa, diafragma e mapa de calor"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 16a7 7 0 0 1 14 0z"/><path d="M12 9v3M4 20h16"/></svg>Lux</button>
+        <button type="button" class="lm-ab" data-map3d aria-pressed="false" title="Ver e mexer no mapa em 3D (subir, descer, rodar e apontar as luzes)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg>3D</button>
         <button type="button" class="lm-ab" data-fit title="Ver tudo">${ICON.fit}</button>
         <button type="button" class="lm-ab" data-png title="Exportar imagem">PNG</button>
         <button type="button" class="lm-ab primary" data-pdf>${ICON.open} PDF</button>
@@ -125,15 +127,18 @@ export function lightmapTool(main, p, tool, opts = {}) {
     const cct = s.cct ? clamp(+it.cct || s.cct[1], s.cct[0], s.cct[1]) : (+it.cct || +it.temp || 5600);
     const k = effK(cct, it.gel);
     const mod = G(it.mod_id), acc = G(it.acc_id); const m = modImpact(mod), ma = modImpact(acc);
-    let beam = beamOf(g ? native(g, s).beam : +it.beam || 50, m, ma, it);
+    const F = fixtureFocus(g); // spot/flood do próprio aparelho (fresnéis, open face)
+    let beam = beamOf(g ? native(g, s).beam : +it.beam || 50, m, ma, it, F);
     if (s.type === 'Prático' && !m) beam = 360;
     const nd = gelOf(it.gel)[3];
     const level = clamp(inten(it), 0, 100) / 100 / Math.pow(2, nd);
     const watts = +s.watts || 0;
     const draw = watts * (['HMI'].includes(s.type) ? 1 : Math.max(0.08, clamp(inten(it), 0, 100) / 100));
     const color = s.color === 'rgb' && it.rgb ? it.rgb : kColor(k);
-    return { g, s, cct, k, beam, level, watts, draw, color, mod, acc, m, ma };
+    return { g, s, cct, k, beam, level, watts, draw, color, mod, acc, m, ma, F };
   };
+  // encaixe de um modificador / acessório nesta luz (só deixa escolher o que encaixa; os adaptadores da lista contam)
+  const fitOf = (it, key, g) => (key === 'acc_id' ? accFit(G(it.gear_id), G(it.mod_id), g, gear) : mountFit(G(it.gear_id), g, gear));
   const labels = () => { let l = 0, c = 0, n = 0; const m = {}; data.items.forEach((it) => { if (it.kind === 'light') m[it.id] = 'L' + ++l; if (it.kind === 'camera') m[it.id] = (it.shot_id && shotOf(it.shot_id)?.code) || it.code || 'C' + ++c; if (it.kind === 'natural') m[it.id] = 'N' + ++n; }); return m; };
 
   // ---------- luz: lux, diafragma e mapa de calor (photometry.js) ----------
@@ -305,6 +310,21 @@ export function lightmapTool(main, p, tool, opts = {}) {
   }
 
   function draw() { drawSvg(); props(); kit(); }
+  // desenhar no máximo uma vez por frame (arrastar dá muitos movimentos por frame)
+  let drawRaf = 0, drawnK = 0, zoomT = 0;
+  const requestDraw = () => { if (!drawRaf) drawRaf = requestAnimationFrame(() => { drawRaf = 0; drawSvg(); }); };
+  // deslocar e aproximar: só muda a transformação (o desenho fica igual); os rótulos que dependem do zoom refazem-se no fim
+  let viewRaf = 0;
+  function applyView() {
+    if (viewRaf) return;
+    viewRaf = requestAnimationFrame(() => {
+      viewRaf = 0; const v = st.view; const g = svg.querySelector('[data-world]'); if (!g) return drawSvg();
+      g.setAttribute('transform', `translate(${v.x} ${v.y}) scale(${v.k})`);
+      const pat = svg.querySelector('pattern'); if (pat) { pat.setAttribute('width', v.k); pat.setAttribute('height', v.k); pat.setAttribute('x', v.x); pat.setAttribute('y', v.y); pat.firstElementChild?.setAttribute('d', `M ${v.k} 0 L 0 0 0 ${v.k}`); }
+      main.querySelector('.lm-scale i').style.width = v.k + 'px';
+      if ((drawnK > 55) !== (v.k > 55)) { clearTimeout(zoomT); zoomT = setTimeout(drawSvg, 160); }
+    });
+  }
   function drawSvg() {
     const { w, h } = size(); const v = st.view; if (!v) return; const lab = labels();
     const shown = shownAt();
@@ -315,6 +335,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
     const defs = [];
     const scene = sceneOf(shown); scn = scene; const cam = refCam(shown);
     readings = st.lux ? Object.fromEntries(shown.filter((x) => x.kind === 'person').map((q) => [q.id, reading(q, scene, cam)])) : null;
+    if (st.map3d) { m3?.update(modelEdit(shown, scene, cam)); foot(lab); animBar(); drawView(); luxPanel(); return; }
     let heatSvg = '';
     const hb = st.lux && heatBounds();
     if (hb) {
@@ -327,7 +348,8 @@ export function lightmapTool(main, p, tool, opts = {}) {
     svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
     svg.innerHTML = `<defs><pattern id="lmgrid-${tool.id}" width="${v.k}" height="${v.k}" patternUnits="userSpaceOnUse" x="${v.x}" y="${v.y}"><path d="M ${v.k} 0 L 0 0 0 ${v.k}" fill="none" stroke="rgba(244,241,232,0.08)" stroke-width="1"/></pattern>${defs.join('')}</defs>
       <rect width="${w}" height="${h}" fill="#101017"/><rect width="${w}" height="${h}" fill="url(#lmgrid-${tool.id})"/>
-      <g transform="translate(${v.x} ${v.y}) scale(${v.k})" style="mix-blend-mode:normal">${body}${handle}</g>`;
+      <g data-world transform="translate(${v.x} ${v.y}) scale(${v.k})">${body}${handle}</g>`;
+    drawnK = v.k;
     main.querySelector('.lm-scale i').style.width = v.k + 'px';
     foot(lab); animBar(); drawView(); luxPanel();
   }
@@ -358,6 +380,55 @@ export function lightmapTool(main, p, tool, opts = {}) {
     box.querySelector('[data-cvx]').onclick = () => { st.viewCam = null; drawView(); props(); };
     box.querySelector('[data-cv3d]').onclick = () => { st.v3 = true; drawView(); };
   }
+  // ---------- o mapa em 3D (editar: mover, subir/descer, rodar e apontar luzes e câmaras) ----------
+  let m3 = null, m3snap = null;
+  function modelEdit(shown, scene, cam) {
+    const ex = expo(cam ? data.items.find((x) => x.id === cam.id) : null);
+    const base = cam ? model3d(cam, shown, scene, null) : {
+      cam: null, people: shown.filter((x) => x.kind === 'person').map((q) => ({ id: q.id, x: q.x, y: q.y, rot: q.rot || 0, h: q.ph || 1.75, name: q.name })),
+      sets: shown.filter((x) => x.kind === 'set').map((q) => ({ id: q.id, piece: q.piece, x: q.x, y: q.y, rot: q.rot || 0, w: +q.w || 1, d: +q.h || 0.2 })),
+      mods: [], src: scene.src, bounces: scene.bounces, Ereq: luxFor(+ex.t, ex), skin: v3opt.skin, wbK: +ex.wb || 5600,
+    };
+    if (cam) base.mods = model3d(cam, shown, scene, null).mods; else base.mods = shown.filter((x) => x.kind === 'mod' && G(x.gear_id)).map((q) => { const g = G(q.gear_id); const m = modImpact(g); const cloth = q.fabric ?? g.specs?.fabric ?? ''; const f = fab(cloth); return { id: q.id, x: q.x, y: q.y, rot: q.rot || 0, w: m.w, h: m.h, kind: m.kind === 'bounce' || /ultrabounce/i.test(cloth) ? 'bounce' : m.kind === 'flag' ? 'flag' : m.kind === 'net' ? 'net' : 'frame', cloth, T: f ? f.T : 1, d: f ? f.d : 0 }; });
+    base.people.forEach((pp) => { pp.name = shown.find((x) => x.id === pp.id)?.name || ''; });
+    const cams = shown.filter((x) => x.kind === 'camera').map((c) => { const li = lensInfo(c, G, SENSORS); return { id: c.id, x: c.x, y: c.y, z: camZ(c), rot: c.rot || 0, tilt: +c.tilt || 0, fov: (2 * Math.atan(li.tv) * 180) / Math.PI, aspect: li.aspect }; });
+    const items = shown.filter((x) => ['light', 'camera', 'person', 'set', 'mod'].includes(x.kind)).map((x) => ({ id: x.id, kind: x.kind, x: x.x, y: x.y, z: x.kind === 'light' ? (x.height == null || x.height === '' ? 2.2 : +x.height) : x.kind === 'camera' ? camZ(x) : 0, rot: x.rot || 0, tilt: +x.tilt || 0, size: x.kind === 'set' ? Math.max(+x.w || 1, +x.h || 0.2) / 2 : 0.6 }));
+    return { ...base, cams, items, sel: items.find((x) => x.id === st.sel) || null, labels: labels(), work: st.work3d !== false };
+  }
+  function setMap3d(on) {
+    st.map3d = on; const b = main.querySelector('[data-map3d]'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
+    const host = main.querySelector('[data-m3]'); svg.style.display = on ? 'none' : ''; host.hidden = !on;
+    main.querySelector('.lm-scale').style.display = on ? 'none' : '';
+    if (!on) { m3?.destroy(); m3 = null; host.innerHTML = ''; drawSvg(); return; }
+    host.innerHTML = `<p class="lm-v3-msg">A preparar o 3D…</p><div class="lm-3dhelp"><div class="row wrap-gap"><button type="button" class="btn primary sm" data-m3r disabled>Render</button><span class="lm-v3-s" data-m3s>Tempo real (leve)</span><label class="check"><input type="checkbox" data-work ${st.work3d !== false ? 'checked' : ''}> Luz de trabalho</label></div><details><summary>Comandos</summary><span>Botão do meio ou esquerdo: rodar · Shift+meio ou direito: deslocar · Roda: aproximar · <kbd>7</kbd> cima <kbd>1</kbd> frente <kbd>3</kbd> lado <kbd>0</kbd> câmara</span><span>Arrasta a peça ou o rótulo para mover · seta azul sobe/desce · anel roda · bola aponta · <kbd>G</kbd> mover <kbd>R</kbd> rodar <kbd>Z</kbd> subir/descer · clique confirma, <kbd>Esc</kbd> cancela</span></details></div>`;
+    host.querySelector('[data-work]').onchange = (e) => { st.work3d = e.target.checked; requestDraw(); };
+    host.querySelector('.lm-3dhelp').addEventListener('pointerdown', (e) => e.stopPropagation(), true);
+    const rb = host.querySelector('[data-m3r]'), stx = host.querySelector('[data-m3s]');
+    rb.onclick = () => m3?.render();
+    import('./view3d.js').then((mod) => mod.create3d(host, {
+      edit: true,
+      onStatus: (q) => {
+        if (q.mode === 'prep') { rb.disabled = true; stx.textContent = 'A preparar o render…'; }
+        if (q.mode === 'render') { rb.disabled = false; rb.textContent = 'Parar'; stx.textContent = `Render · ${q.samples} de ${q.target} passagens`; }
+        if (q.mode === 'done') { rb.textContent = 'Tempo real'; stx.textContent = `Render pronto · ${q.samples} passagens em ${Math.round(q.secs)} s`; }
+        if (q.mode === 'live') { rb.disabled = false; rb.textContent = 'Render'; stx.textContent = q.changed ? 'Tempo real (mexeste na vista ou no mapa)' : 'Tempo real (leve)'; }
+        if (q.mode === 'error') { rb.disabled = false; rb.textContent = 'Render'; stx.textContent = q.msg; }
+      },
+      onPick: (id) => { st.sel = id || null; const it = id && data.items.find((x) => x.id === id); if (it?.kind === 'camera') st.viewCam = it.id; props(); requestDraw(); },
+      onMove: (id, patch) => {
+        const it = data.items.find((x) => x.id === id); if (!it) return;
+        if (!m3snap) { m3snap = JSON.stringify(data.items); hist.push('mover', m3snap); }
+        if (patch.x != null) { it.x = patch.x; it.y = patch.y; }
+        if (patch.height != null) it.height = Math.round(patch.height * 100) / 100;
+        if (patch.rot != null) { it.rot = patch.rot; if (it.aim) delete it.aim; }
+        if (patch.tilt != null && (it.kind === 'light' || it.kind === 'camera')) it.tilt = patch.tilt;
+        requestDraw();
+      },
+      onEnd: (id, moved) => { if (m3snap || moved) { save(); props(); } m3snap = null; },
+    })).then((ctl) => { if (!st.map3d) { ctl?.destroy(); return; } host.querySelector('.lm-v3-msg')?.remove(); m3 = ctl; if (ctl) { ctl.setTarget(matchMedia('(max-width: 700px)').matches ? 120 : 300); rb.disabled = false; } drawSvg(); })
+      .catch((err) => { host.querySelector('.lm-v3-msg').textContent = `Não deu para abrir o 3D (${err.message || err}).`; });
+  }
+
   // ---------- vista 3D (view3d.js, carrega à parte: three.js só vem quando se abre) ----------
   let v3 = null;
   const v3opt = { skin: 'clara' };
@@ -566,10 +637,23 @@ export function lightmapTool(main, p, tool, opts = {}) {
     return `<label class="mini">${k === 'bounce' ? 'Superfície' : 'Tela'}<select data-k="fabric">${list.map((x) => { const f = fab(x); return `<option value="${esc(x)}" ${x === cur ? 'selected' : ''}>${x ? `${x}${f && k !== 'bounce' ? ` (−${String(f.stops).replace('.', ',')})` : ''}` : '—'}</option>`; }).join('')}</select></label>`;
   }
   function modSel(it, key, label, mine, kinds) {
-    const cat = catMods(kinds); const cur = G(it[key]);
-    const o = (g, v) => `<option value="${v}" ${v === it[key] ? 'selected' : ''}>${esc(gearName(g))} — ${esc(impactLine(g))}</option>`;
-    return `<label class="mini">${label}<select data-k="${key}"><option value="">${mine.length || cat.length ? 'Nenhum' : 'Nenhum no equipamento'}</option>${mine.map((g) => o(g, g.id)).join('')}${cat.length ? `<optgroup label="Catálogo geral (entra na lista)">${cat.map(({ c, i }) => o(c, `cat:${i}`)).join('')}</optgroup>` : ''}</select></label>
-      ${cur ? `<p class="small muted lm-modfx">${esc(impactLine(cur))}</p>` : !mine.length && data.limit ? `<p class="small muted lm-modfx">Só a lista de equipamento: <button type="button" class="link-btn small" data-addmod="${key}">juntar do catálogo…</button></p>` : ''}`;
+    const cat = catMods(kinds); const cur = G(it[key]); const lg = G(it.gear_id);
+    const o = (g, v, f) => `<option value="${v}" ${v === it[key] ? 'selected' : ''} ${f.ok || v === it[key] ? '' : 'disabled'}>${esc(gearName(g))} — ${esc(f.ok ? impactLine(g) : f.why)}${f.ok && f.adapter ? ' (com adaptador)' : ''}</option>`;
+    const rows = [...mine.map((g) => ({ g, v: g.id })), ...cat.map(({ c, i }) => ({ g: c, v: `cat:${i}`, cat: true }))].map((r) => ({ ...r, f: fitOf(it, key, r.g) }));
+    const fits = rows.filter((r) => r.f.ok || r.v === it[key]), no = rows.filter((r) => !r.f.ok && r.v !== it[key]);
+    const mineOk = fits.filter((r) => !r.cat), catOk = fits.filter((r) => r.cat);
+    const curFit = cur && fitOf(it, key, cur);
+    const lname = lg ? gearName(lg) : 'esta luz';
+    return `<label class="mini">${label}<select data-k="${key}"><option value="">${rows.length ? 'Nenhum' : 'Nenhum no equipamento'}</option>${mineOk.map((r) => o(r.g, r.v, r.f)).join('')}${catOk.length ? `<optgroup label="Catálogo geral (entra na lista)">${catOk.map((r) => o(r.g, r.v, r.f)).join('')}</optgroup>` : ''}${no.length ? `<optgroup label="Não encaixa em ${esc(lname)}">${no.map((r) => o(r.g, r.v, r.f)).join('')}</optgroup>` : ''}</select></label>
+      ${cur && curFit && !curFit.ok ? `<p class="lm-warn small" data-nofit="${key}">${esc(gearName(cur))} não encaixa em ${esc(lname)}: ${esc(curFit.why)}.</p>` : ''}
+      ${cur ? `<p class="small muted lm-modfx">${esc(impactLine(cur))}${curFit?.ok && curFit.why ? ` · ${esc(curFit.why)}` : ''}</p>` : !mineOk.length && data.limit ? `<p class="small muted lm-modfx">${mine.length ? 'Nada da lista encaixa nesta luz' : 'Só a lista de equipamento'}: <button type="button" class="link-btn small" data-addmod="${key}">juntar do catálogo…</button></p>` : ''}`;
+  }
+  // spot / flood: o do fresnel posto na luz, ou o do próprio aparelho (fresnéis de estúdio, open face focáveis)
+  function spotSel(it, L) {
+    const r = L.m?.kind === 'fresnel' ? { sp: L.m.sp, fl: L.m.fl, def: 25 } : !L.m && L.F ? { sp: L.F.sp, fl: L.F.fl, def: native(L.g, L.s).beam } : null;
+    if (!r) return '';
+    const v = Math.round(spotAngle(it, r, r.def));
+    return `<label class="mini lm-range">Spot / flood <b data-out="spot">${v}°</b><input data-k="spot" type="range" min="${r.sp}" max="${r.fl}" step="1" value="${v}"></label><p class="small muted lm-spotx"><span>spot ${r.sp}°</span><span>flood ${r.fl}°</span></p>`;
   }
   function props() {
     const it = data.items.find((x) => x.id === st.sel); const box = main.querySelector('[data-props]');
@@ -587,7 +671,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
         <label class="mini">Gelatina<select data-k="gel">${GELS.map(([k, l]) => `<option value="${esc(k)}" ${k === (it.gel || '') ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
         <label class="mini">Difusão na luz<select data-k="diff">${FABRICS.filter((x) => !/negativo|ultrabounce/i.test(x)).map((x) => { const f = fab(x); return `<option value="${esc(x)}" ${x === (it.diff || '') ? 'selected' : ''}>${x ? `${x} (−${String(f.stops).replace('.', ',')})` : 'Sem difusão'}</option>`; }).join('')}</select></label>
         ${modSel(it, 'mod_id', 'Modificador', mods, ATTACH)}
-        ${L.m?.kind === 'fresnel' ? `<label class="mini lm-range">Spot / flood <b data-out="spot">${clamp(+it.spot || 25, L.m.sp, L.m.fl)}°</b><input data-k="spot" type="range" min="${L.m.sp}" max="${L.m.fl}" step="1" value="${clamp(+it.spot || 25, L.m.sp, L.m.fl)}"></label>` : ''}
+        ${spotSel(it, L)}
         ${modSel(it, 'acc_id', 'Acessório (grelha, snoot, abas)', accs, ACCESSORY)}
         ${standSel(it, 'light')}
         <div class="lm-pair">${fld('height', 'Altura (m)', it.height, 'number', 'step="0.1" min="0"')}${fld('tilt', 'Inclinação (°)', it.tilt, 'number', 'step="5" min="-90" max="90"')}</div>
@@ -861,6 +945,9 @@ export function lightmapTool(main, p, tool, opts = {}) {
     return [...u.entries()].map(([id, n]) => ({ g: G(id), n })).filter((x) => x.g).sort((a, b) => a.g.category.localeCompare(b.g.category) || gearName(a.g).localeCompare(gearName(b.g)));
   }
   function foot(lab) {
+    const off = data.items.filter((x) => (x.kind === 'light' || x.kind === 'camera' || x.kind === 'mod' || x.kind === 'stand') && !G(x.gear_id)).length;
+    main.querySelector('[data-hint]').innerHTML = off ? `<span>${off} peça${off > 1 ? 's' : ''} fora do equipamento — seleciona e escolhe da lista</span>` : '';
+    if (main.querySelector('[data-drawer]').hidden) return; // a legenda, o consumo e o material só se fazem com a gaveta aberta
     const rows = legendRows(lab);
     main.querySelector('[data-legend]').innerHTML = `<h3 class="h3">Legenda</h3>${rows.length ? `<ul>${rows.map((r) => `<li><i style="background:${r.color}"></i>${r.lab ? `<strong>${esc(r.lab)}</strong>` : ''}<span><b>${esc(r.what)}</b> ${esc(r.how)}${r.notes ? ` <span class="muted">— ${esc(r.notes)}</span>` : ''}</span></li>`).join('')}</ul>` : '<p class="muted small">Junta luzes e câmaras do equipamento.</p>'}`;
     const P = powerInfo(); const pct = P.cap ? Math.min(100, (P.max / P.cap) * 100) : 0;
@@ -871,8 +958,6 @@ export function lightmapTool(main, p, tool, opts = {}) {
       ${P.cap ? `<div class="lm-cap ${P.max > P.cap ? 'over' : P.max > P.cap * 0.8 ? 'near' : ''}"><i style="width:${pct}%"></i></div><p class="small ${P.max > P.cap ? 'danger-text' : 'muted'}">${P.max > P.cap ? `Passa ${((P.max - P.cap) / 1000).toLocaleString('pt-PT', { maximumFractionDigits: 2 })} kW do que os geradores/baterias da lista dão (${(P.cap / 1000).toLocaleString('pt-PT', { maximumFractionDigits: 1 })} kW).` : `Geradores/baterias da lista: ${(P.cap / 1000).toLocaleString('pt-PT', { maximumFractionDigits: 1 })} kW.`}</p>` : '<p class="small muted">Sem gerador nem bateria no equipamento.</p>'}`;
     const mat = material();
     main.querySelector('[data-mat]').innerHTML = `<h3 class="h3">Material deste mapa</h3>${mat.length ? `<ul>${mat.map(({ g, n }) => `<li class="${n > g.qty ? 'over' : ''}"><span>${n}×</span> ${esc(gearName(g))}${n > g.qty ? ` <small class="danger-text">só há ${g.qty}</small>` : ''}</li>`).join('')}</ul>` : '<p class="muted small">Nada ainda.</p>'}`;
-    const off = data.items.filter((x) => (x.kind === 'light' || x.kind === 'camera' || x.kind === 'mod' || x.kind === 'stand') && !G(x.gear_id)).length;
-    main.querySelector('[data-hint]').innerHTML = off ? `<span>${off} peça${off > 1 ? 's' : ''} fora do equipamento — seleciona e escolhe da lista</span>` : '';
   }
 
   // ---------- rato e teclado ----------
@@ -895,20 +980,20 @@ export function lightmapTool(main, p, tool, opts = {}) {
   });
   const move = (e) => {
     const d = st.drag; if (!d) return;
-    if (d.mode === 'pan') { st.view.x = d.vx + e.clientX - d.sx; st.view.y = d.vy + e.clientY - d.sy; drawSvg(); return; }
+    if (d.mode === 'pan') { st.view.x = d.vx + e.clientX - d.sx; st.view.y = d.vy + e.clientY - d.sy; applyView(); return; }
     const it = data.items.find((x) => x.id === st.sel); if (!it) return;
     const m = toM(e);
-    if (d.mode === 'mark') { const ow = data.items.find((x) => x.id === d.id); if (!ow?.path?.[d.i]) return; if (!d.moved && d.snap) hist.push('mover marca', d.snap); ow.path[d.i] = { x: Math.round(m.x * 20) / 20, y: Math.round(m.y * 20) / 20 }; d.moved = true; drawSvg(); return; }
+    if (d.mode === 'mark') { const ow = data.items.find((x) => x.id === d.id); if (!ow?.path?.[d.i]) return; if (!d.moved && d.snap) hist.push('mover marca', d.snap); ow.path[d.i] = { x: Math.round(m.x * 20) / 20, y: Math.round(m.y * 20) / 20 }; d.moved = true; requestDraw(); return; }
     if (d.mode === 'move') { if (!d.moved && d.snap) hist.push('mover', d.snap); it.x = Math.round((m.x + d.dx) * 20) / 20; it.y = Math.round((m.y + d.dy) * 20) / 20; }
     else { let a = (Math.atan2(m.y - it.y, m.x - it.x) * 180) / Math.PI; if (!e.shiftKey) a = Math.round(a / 5) * 5; it.rot = a; if (it.aim) { const nm = data.items.find((x) => x.id === it.aim)?.name; delete it.aim; toast(`A câmara deixou de seguir ${nm || 'a pessoa'} (rodaste-a à mão).`); props(); } }
-    d.moved = true; drawSvg();
+    d.moved = true; requestDraw();
   };
   const up = () => { const d = st.drag; st.drag = null; if (d?.moved) { save(); props(); if (st.lux && d.mode !== 'pan') drawSvg(); } };
   window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
   svg.addEventListener('wheel', (e) => {
     e.preventDefault(); const { r } = size(); const px = e.clientX - r.left, py = e.clientY - r.top;
     const k2 = Math.max(12, Math.min(300, st.view.k * Math.exp(-e.deltaY * 0.002)));
-    st.view.x = px - (px - st.view.x) * (k2 / st.view.k); st.view.y = py - (py - st.view.y) * (k2 / st.view.k); st.view.k = k2; drawSvg();
+    st.view.x = px - (px - st.view.x) * (k2 / st.view.k); st.view.y = py - (py - st.view.y) * (k2 / st.view.k); st.view.k = k2; applyView();
   }, { passive: false });
   canvas.addEventListener('dragover', (e) => { if ([...e.dataTransfer.types].includes('text/x-gear')) { e.preventDefault(); canvas.classList.add('drop'); } });
   canvas.addEventListener('dragleave', () => canvas.classList.remove('drop'));
@@ -933,13 +1018,14 @@ export function lightmapTool(main, p, tool, opts = {}) {
 
   main.querySelectorAll('[data-tool]').forEach((b) => b.addEventListener('click', () => openPop(b.dataset.tool, b)));
   main.querySelector('[data-limit]').addEventListener('change', (e) => { data.limit = e.target.checked; main.querySelector('[data-limitlabel]').textContent = data.limit ? 'Só a lista de equipamento' : 'Lista + catálogo geral'; save(); if (popKind) drawPop(); });
-  main.querySelector('[data-drawer-t]').addEventListener('click', (e) => { const d2 = main.querySelector('[data-drawer]'); d2.hidden = !d2.hidden; e.currentTarget.classList.toggle('on', !d2.hidden); });
+  main.querySelector('[data-drawer-t]').addEventListener('click', (e) => { const d2 = main.querySelector('[data-drawer]'); d2.hidden = !d2.hidden; e.currentTarget.classList.toggle('on', !d2.hidden); if (!d2.hidden) foot(labels()); });
   main.querySelector('[data-opt]')?.addEventListener('click', () => opts.onOptions());
   const popOut = (e) => { if (popKind && !e.target.closest('[data-pop], [data-tool], #modal')) closePop(); };
   document.addEventListener('pointerdown', popOut, true);
   main.querySelector('[data-undo]').addEventListener('click', () => hist.undo());
   main.querySelector('[data-fit]').addEventListener('click', fit);
   main.querySelector('[data-lux]').addEventListener('click', () => setLux(!st.lux));
+  main.querySelector('[data-map3d]').addEventListener('click', () => setMap3d(!st.map3d));
   // recomeçar: só a câmara do plano e os atores (os escolhidos no plano, ou os da cena); Ctrl+Z volta atrás
   main.querySelector('[data-reset]').addEventListener('click', async () => {
     if (data.items.length && !(await confirmBox('Recomeçar este mapa de luz? Fica só a câmara e os atores do plano. Dá para voltar atrás com Ctrl+Z.', 'Recomeçar'))) return;
@@ -995,7 +1081,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
   document.addEventListener('visibilitychange', onVis);
   refresh().then(() => requestAnimationFrame(fit));
   const ro = new ResizeObserver(() => st.view && drawSvg()); ro.observe(canvas);
-  return { destroy() { close3d(); cancelAnimationFrame(rafA); clearTimeout(syncT); ro.disconnect(); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); document.removeEventListener('visibilitychange', onVis); document.removeEventListener('pointerdown', popOut, true); } };
+  return { destroy() { close3d(); m3?.destroy(); cancelAnimationFrame(rafA); clearTimeout(syncT); ro.disconnect(); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); document.removeEventListener('visibilitychange', onVis); document.removeEventListener('pointerdown', popOut, true); } };
 }
 
 async function svgPng(svg, scale = 2) {

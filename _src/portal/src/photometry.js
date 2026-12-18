@@ -8,7 +8,7 @@
 // · Exposição pela fórmula da ASC (fc = 25·T²/(ISO·t)): lux = 269·T²/(ISO·t), mais o ND da câmara.
 // Tudo aproximado — serve para planear e comparar, não substitui o fotómetro no décor.
 
-import { modImpact, fresnelStops, fab, SURF } from './modifiers.js';
+import { modImpact, fresnelStops, fab, SURF, fixtureFocus, focusCd, spotAngle } from './modifiers.js';
 
 const rad = (d) => (d * Math.PI) / 180;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -19,7 +19,7 @@ const WALL_H = { parede: 2.6, porta: 2.1, janela: 2.6 };
 
 // ficha técnica: [marca e modelo, lux a 1 m com a ótica de origem, feixe dessa ótica]
 const SHEET = [
-  ['aputure storm 700x', 168000, 35], ['aputure storm 400x', 45800, 35],
+  ['aputure storm 700x', 168000, 35], ['aputure storm 400x', 45800, 35], ['aputure storm 80c', 17500, 35],
   ['aputure ls 600d pro', 76500, 55], ['aputure ls 600d', 76500, 55], ['aputure ls 600x pro', 50500, 55], ['aputure ls 300x', 15300, 55],
   ['nanlite forza 150b', 21000, 55], ['nanlite forza 150', 25400, 55],
   ['arri skypanel s60-c', 11100, 105], ['arri 650 plus fresnel', 10750, 54], ['arri 300 plus fresnel', 4500, 55], ['arri 150 fresnel', 1500, 44],
@@ -61,10 +61,11 @@ export function buildScene(items, { info, G }) {
       const L = info(it); const s = L.s || {}; const nat = native(L.g, s);
       const m = modImpact(L.mod), acc = modImpact(L.acc);
       const cd55 = nat.cd * Math.min(1, Math.pow(nat.beam / 55, 1.1)); // o mesmo fluxo num refletor de 55°
-      let I = nat.cd, area = s.type === 'Tubo LED' ? (+s.length_m || 1.2) * 0.04 : AREA[s.type] || 0.05;
+      const F = fixtureFocus(L.g); // spot/flood do próprio aparelho
+      let I = F && !m ? focusCd(F, nat, spotAngle(it, F, nat.beam)) : nat.cd, area = s.type === 'Tubo LED' ? (+s.length_m || 1.2) * 0.04 : AREA[s.type] || 0.05;
       let shape = s.type === 'Tubo LED' ? { w: +s.length_m || 1.2, h: 0.04 } : s.type === 'Painel LED' ? { w: 0.65, h: 0.3 } : s.type === 'Softlight' ? { w: 1.2, h: 0.4 } : { w: 0.18, h: 0.18, circ: true };
       if (m) {
-        if (m.kind === 'fresnel') I = nat.cd * 2 ** fresnelStops(m, +it.spot || 25);
+        if (m.kind === 'fresnel') I = nat.cd * 2 ** fresnelStops(m, spotAngle(it, m, 25));
         else I = (m.diffusing ? cd55 : nat.cd) * 2 ** m.stops;
         if (m.diffusing) { area = m.round ? Math.PI * (m.w / 2) ** 2 : m.w * m.h; shape = { w: m.w, h: m.h, circ: m.round, sphere: m.kind === 'lantern' }; }
         else { area = Math.max(0.02, Math.PI * (m.w / 2) ** 2); shape = { w: m.w, h: m.w, circ: true }; }
@@ -74,7 +75,7 @@ export function buildScene(items, { info, G }) {
       if (df) { I *= df.T; if (df.d >= 0.5 && area < 0.25) { area = 0.25; shape = { w: 0.5, h: 0.5 }; } }
       I *= (GEL_T[it.gel] ?? 1) * L.level;
       const t = rad(+it.tilt || 0), ct = Math.cos(t);
-      src.push({ id: it.id, kind: 'light', x: it.x, y: it.y, z: it.height == null || it.height === '' ? 2.2 : +it.height, d: [c * ct, sn * ct, Math.sin(t)], I, n: nOf(L.beam), tube: s.type === 'Tubo LED' && !m, axis: [-sn, c, 0], area, cap: area >= 0.15, from: nat.from, shape, cct: L.k || 5600, rgb: s.color === 'rgb' && it.rgb ? it.rgb : null, mod: m?.kind || null, acc: acc?.kind || null, beam: L.beam });
+      src.push({ id: it.id, kind: 'light', x: it.x, y: it.y, z: it.height == null || it.height === '' ? 2.2 : +it.height, d: [c * ct, sn * ct, Math.sin(t)], I, n: nOf(L.beam), tube: s.type === 'Tubo LED' && !m, axis: [-sn, c, 0], area, cap: area >= 0.15, from: F?.cdS && !m ? 'ficha' : nat.from, shape, cct: L.k || 5600, rgb: s.color === 'rgb' && it.rgb ? it.rgb : null, mod: m?.kind || null, acc: acc?.kind || null, beam: L.beam });
     }
     if (it.kind === 'natural') {
       const lev = clamp(it.intensity == null || it.intensity === '' ? 100 : +it.intensity, 0, 100) / 100;

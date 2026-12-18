@@ -1,7 +1,8 @@
 import { sb, esc, toast, modal, confirmBox, ICON, isStaff } from './lib.js';
 import { exportPdf } from './pdf.js';
 import { BUILTIN } from './gearcat.js';
-import { MOD_KINDS, FABRICS, SURFACES, NETS, modImpact, impactLine, sizeLine, kindLabel } from './modifiers.js';
+import { MOD_KINDS, FABRICS, SURFACES, NETS, modImpact, impactLine, sizeLine, kindLabel, fixtureFocus } from './modifiers.js';
+import { MOUNTS, LIGHT_MOUNTS, MOD_MOUNTS, lightMount, modMount, mountShort } from './mounts.js';
 
 // Equipamento do projeto (sobretudo imagem): câmaras, objetivas, luzes, modificadores, maquinaria, elétrico, filtros.
 // O mapa de luz só usa o que está nesta lista: assim o plano de luz bate certo com o que vem da rental.
@@ -66,10 +67,10 @@ function seedCatalog() {
 // --------- especificações: resumo curto e utilidades para o mapa ---------
 export function specLine(g) {
   const s = g.specs || {};
-  if (g.category === 'light') return [s.type, s.watts ? `${s.watts} W` : '', s.cct ? (s.cct[0] === s.cct[1] ? `${s.cct[0]}K` : `${s.cct[0]}–${s.cct[1]}K`) : '', (COLOR_KINDS.find((c) => c[0] === s.color) || [])[1], s.beam ? `${s.beam}°` : '', s.battery ? 'bateria' : ''].filter(Boolean).join(' · ');
+  if (g.category === 'light') return [s.type, s.watts ? `${s.watts} W` : '', s.cct ? (s.cct[0] === s.cct[1] ? `${s.cct[0]}K` : `${s.cct[0]}–${s.cct[1]}K`) : '', (COLOR_KINDS.find((c) => c[0] === s.color) || [])[1], s.beam ? `${s.beam}°` : '', s.battery ? 'bateria' : ''].concat(mountShort(g), (() => { const F = fixtureFocus(g); return F ? `spot/flood ${F.sp}–${F.fl}°` : ''; })()).filter(Boolean).join(' · ');
   if (g.category === 'camera') return [s.format, s.sensor_w ? `sensor ${s.sensor_w} mm` : '', s.mount ? `encaixe ${s.mount}` : ''].filter(Boolean).join(' · ');
   if (g.category === 'lens') return [s.zoom ? `${s.zoom[0]}–${s.zoom[1]} mm` : (s.focals || []).join(', ') + ((s.focals || []).length ? ' mm' : ''), s.tstop, s.squeeze ? `anamórfica ${s.squeeze}x` : '', s.cover ? ({ S16: 'Super 16', S35: 'Super 35', FF: 'Full frame', LF: 'Large format', MF: 'Médio formato', 65: '65 mm' }[s.cover] || s.cover) : '', s.mount].filter(Boolean).join(' · ');
-  if (g.category === 'modifier') return [kindLabel(s.mod || 'frame'), sizeLine(g), impactLine(g), s.fabric && !['frame', 'net', 'bounce'].includes(s.mod) ? s.fabric : ''].filter(Boolean).join(' · ');
+  if (g.category === 'modifier') return [kindLabel(s.mod || 'frame'), sizeLine(g), impactLine(g), s.fabric && !['frame', 'net', 'bounce'].includes(s.mod) ? s.fabric : '', mountShort(g)].filter(Boolean).join(' · ');
   if (g.category === 'stand') return [s.stand === 'camera' ? 'Para câmara' : s.stand === 'light' ? 'Para luz / frames' : '', s.max_h ? `até ${s.max_h} m` : '', s.max_kg ? `aguenta ${s.max_kg} kg` : ''].filter(Boolean).join(' · ');
   if (g.category === 'power') return [s.capacity_w ? `${s.capacity_w} W disponíveis` : '', s.battery ? 'bateria' : ''].filter(Boolean).join(' · ');
   return '';
@@ -141,6 +142,13 @@ async function insertGear(p, g) {
   return data;
 }
 
+// encaixe: vazio = o que se sabe do modelo (aparece entre parêntesis)
+function mountSel(g, list, auto) {
+  const cur = g.specs?.mount || ''; const a = auto({ ...g, specs: { ...(g.specs || {}), mount: null } });
+  const autoTxt = a?.for || a?.on ? `só ${a.label}` : a?.mount && a.mount !== 'any' ? MOUNTS[a.mount] : 'não se sabe';
+  return `<div class="field"><label>Encaixe</label><select name="mount"><option value="">Do modelo (${esc(autoTxt)})</option>${list.map((k) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${esc(MOUNTS[k])}</option>`).join('')}</select></div>`;
+}
+
 // --------- editar uma peça ---------
 export function editGearModal(g, { onDone, onDelete, table = 'gear' } = {}) {
   const s = g.specs || {}; const isCat = table === 'gear_catalog';
@@ -152,7 +160,9 @@ export function editGearModal(g, { onDone, onDelete, table = 'gear' } = {}) {
       <div class="field"><label>Cor</label><select name="color">${COLOR_KINDS.map(([k, l]) => `<option value="${k}" ${k === s.color ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       ${num('watts', 'Consumo (W)', s.watts)}
       ${num('cct0', 'Temperatura mín. (K)', s.cct?.[0])}${num('cct1', 'Temperatura máx. (K)', s.cct?.[1])}${num('beam', 'Abertura do feixe (°)', s.beam)}${num('lux1m', 'Lux a 1 m (ficha técnica)', s.lux1m, 'placeholder="com a ótica de origem" title="O valor a 3 m × 9 é mais fiel do que o de 1 m"')}
-      <label class="check"><input type="checkbox" name="battery" ${s.battery ? 'checked' : ''}> Funciona a bateria</label></div>`;
+      ${mountSel(g, LIGHT_MOUNTS, lightMount)}${(() => { const F = fixtureFocus({ ...g, specs: { ...s, spot_deg: null, flood_deg: null } }); const ph = (v) => (v ? `placeholder="${v}"` : ''); return `${num('spot_deg', 'Spot do aparelho (°)', s.spot_deg, ph(F?.sp))}${num('flood_deg', 'Flood do aparelho (°)', s.flood_deg, ph(F?.fl))}`; })()}
+      <label class="check"><input type="checkbox" name="battery" ${s.battery ? 'checked' : ''}> Funciona a bateria</label></div>
+      <p class="muted small">Encaixe: o mapa de luz só deixa pôr nesta luz os modificadores que encaixam. Spot/flood: só para aparelhos focáveis (fresnéis, open face).</p>`;
   if (g.category === 'camera') specs = `<div class="grid3">${num('format', 'Formato', s.format)}${num('sensor_w', 'Largura do sensor (mm)', s.sensor_w)}${num('mount', 'Encaixe (mount)', s.mount)}</div><p class="muted small">A largura do sensor serve para o mapa de luz desenhar o enquadramento certo.</p>`;
   if (g.category === 'lens') specs = `<div class="grid3">${num('focals', 'Focais do set (mm, separadas por vírgula)', (s.focals || []).join(', '))}${num('zoom', 'Ou zoom (ex: 24-70)', s.zoom ? s.zoom.join('-') : '')}${num('tstop', 'Abertura', s.tstop)}${num('squeeze', 'Anamórfica (squeeze, ex: 2)', s.squeeze)}${num('mount', 'Encaixe (mount)', s.mount)}<div class="field"><label>Cobre</label><select name="cover">${[['', '—'], ['S16', 'Super 16'], ['S35', 'Super 35'], ['FF', 'Full frame'], ['LF', 'Large format / VV'], ['MF', 'Médio formato'], ['65', '65 mm']].map(([k, l]) => `<option value="${k}" ${k === (s.cover || '') ? 'selected' : ''}>${l}</option>`).join('')}</select></div><label class="check"><input type="checkbox" name="vintage" ${s.vintage ? 'checked' : ''}> Vintage</label></div>`;
   if (g.category === 'modifier') {
@@ -165,7 +175,9 @@ export function editGearModal(g, { onDone, onDelete, table = 'gear' } = {}) {
       <div class="field"><label>Forma</label><select name="shape"><option value="">${m.round ? 'Redonda' : 'Retangular'} (normal)</option><option value="round" ${s.shape === 'round' ? 'selected' : ''}>Redonda / octo</option><option value="rect" ${s.shape === 'rect' ? 'selected' : ''}>Retangular</option></select></div>
       ${['frame', 'net', 'bounce', 'flag'].includes(kind) ? `<div class="field"><label>${kind === 'bounce' ? 'Superfície' : 'Tela'}</label><select name="fabric">${cloth.map((t) => `<option ${t === (s.fabric || '') ? 'selected' : ''} value="${esc(t)}">${t || '—'}</option>`).join('')}</select></div>` : ''}
       ${kind === 'fresnel' ? `${num('fl', 'Flood (°)', s.fl, ph(m.fl))}${num('fls', 'Luz em flood (stops)', s.fls, ph(m.fls))}${num('sp', 'Spot (°)', s.sp, ph(m.sp))}${num('sps', 'Luz em spot (stops)', s.sps, ph(m.sps))}`
-        : !['frame', 'net', 'bounce', 'flag', 'barndoors'].includes(kind) ? `${num('stops', 'Luz no eixo (stops)', s.stops, ph(m.stops))}${num('beam', 'Feixe que sai (°)', s.beam, ph(m.beam))}` : ''}</div>
+        : kind === 'adapter' ? `<div class="field"><label>Na luz com</label><select name="from">${LIGHT_MOUNTS.map((k) => `<option value="${k}" ${k === s.from ? 'selected' : ''}>${esc(MOUNTS[k])}</option>`).join('')}</select></div><div class="field"><label>Deixa usar</label><select name="to">${MOD_MOUNTS.map((k) => `<option value="${k}" ${k === (s.to || 'bowens') ? 'selected' : ''}>${esc(MOUNTS[k])}</option>`).join('')}</select></div>`
+        : !['frame', 'net', 'bounce', 'flag', 'barndoors'].includes(kind) ? `${num('stops', 'Luz no eixo (stops)', s.stops, ph(m.stops))}${num('beam', 'Feixe que sai (°)', s.beam, ph(m.beam))}` : ''}
+      ${['frame', 'net', 'bounce', 'flag', 'adapter', 'grid', 'barndoors', 'snoot'].includes(kind) ? '' : mountSel(g, MOD_MOUNTS, modMount)}</div>
       <p class="muted small">Stops comparados com a luz com o refletor normal (ex.: −2,3 num softbox; +1,4 num projetor de 19°). Em branco ficam os valores de referência${m.known ? ' desta peça' : ' do tipo'}. Tudo passa para o Lux, para o desenho do mapa e para o 3D.</p>`;
   }
   if (g.category === 'stand') specs = `<div class="grid2"><div class="field"><label>Para</label><select name="stand"><option value="light" ${s.stand !== 'camera' ? 'selected' : ''}>Luz / frames / bandeiras</option><option value="camera" ${s.stand === 'camera' ? 'selected' : ''}>Câmara</option></select></div>${num('max_h', 'Altura máxima (m)', s.max_h)}${num('max_kg', 'Carga máxima (kg)', s.max_kg)}</div>`;
@@ -183,12 +195,13 @@ export function editGearModal(g, { onDone, onDelete, table = 'gear' } = {}) {
   f.addEventListener('submit', async (e) => {
     e.preventDefault(); const v = Object.fromEntries(new FormData(f));
     const ns = { ...s };
-    if (g.category === 'light' && v.category === 'light') Object.assign(ns, { source: v.source || undefined, type: v.type, color: v.color, watts: n(v.watts), cct: [n(v.cct0) || 5600, n(v.cct1) || n(v.cct0) || 5600], beam: n(v.beam), lux1m: n(v.lux1m) || undefined, battery: !!v.battery }); if (!ns.lux1m) delete ns.lux1m;
+    if (g.category === 'light' && v.category === 'light') { Object.assign(ns, { source: v.source || undefined, type: v.type, color: v.color, watts: n(v.watts), cct: [n(v.cct0) || 5600, n(v.cct1) || n(v.cct0) || 5600], beam: n(v.beam), lux1m: n(v.lux1m) || undefined, battery: !!v.battery, mount: v.mount || undefined, spot_deg: n(v.spot_deg), flood_deg: n(v.flood_deg) }); ['lux1m', 'mount', 'spot_deg', 'flood_deg'].forEach((k) => { if (ns[k] == null || ns[k] === '') delete ns[k]; }); }
     if (g.category === 'camera') Object.assign(ns, { format: v.format, sensor_w: n(v.sensor_w), mount: v.mount || undefined });
     if (g.category === 'lens') { const z = String(v.zoom || '').split(/[-–]/).map(n).filter(Boolean); Object.assign(ns, { focals: String(v.focals || '').split(/[,;\s]+/).map(n).filter(Boolean), zoom: z.length === 2 ? z : null, tstop: v.tstop, squeeze: n(v.squeeze), mount: v.mount || undefined, cover: v.cover || undefined, vintage: !!v.vintage || undefined }); if (!ns.zoom) delete ns.zoom; if (!ns.squeeze) delete ns.squeeze; ['mount', 'cover', 'vintage'].forEach((k) => ns[k] === undefined && delete ns[k]); }
     if (g.category === 'modifier') {
-      Object.assign(ns, { mod: v.mod, size_m: n(v.size_m), size_h: n(v.size_h), shape: v.shape || '', fabric: v.fabric ?? ns.fabric ?? '', stops: n(v.stops), beam: n(v.beam), fl: n(v.fl), fls: n(v.fls), sp: n(v.sp), sps: n(v.sps) });
-      ['size_h', 'shape', 'stops', 'beam', 'fl', 'fls', 'sp', 'sps', 'fabric'].forEach((k) => { if (ns[k] == null || ns[k] === '') delete ns[k]; });
+      Object.assign(ns, { mod: v.mod, size_m: n(v.size_m), size_h: n(v.size_h), shape: v.shape || '', fabric: v.fabric ?? ns.fabric ?? '', stops: n(v.stops), beam: n(v.beam), fl: n(v.fl), fls: n(v.fls), sp: n(v.sp), sps: n(v.sps), mount: v.mount ?? ns.mount, from: v.from ?? ns.from, to: v.to ?? ns.to });
+      ['size_h', 'shape', 'stops', 'beam', 'fl', 'fls', 'sp', 'sps', 'fabric', 'mount', 'from', 'to'].forEach((k) => { if (ns[k] == null || ns[k] === '') delete ns[k]; });
+      if (ns.mod !== 'adapter') { delete ns.from; delete ns.to; }
     }
     if (g.category === 'stand') { Object.assign(ns, { stand: v.stand, max_h: n(v.max_h), max_kg: n(v.max_kg) }); if (!ns.max_kg) delete ns.max_kg; }
     if (g.category === 'power') Object.assign(ns, { capacity_w: n(v.capacity_w), battery: !!v.battery });

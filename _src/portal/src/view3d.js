@@ -12,6 +12,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import headUrl from './assets3d/head.glb?url';
 import colUrl from './assets3d/head-col.jpg?url';
 import nrmUrl from './assets3d/head-nrm.jpg?url';
@@ -41,12 +42,15 @@ function lightColor(src, wb) {
 }
 const P3 = (x, y, z) => new THREE.Vector3(x, z, y); // planta → three
 
-export async function create3d(host, { onStatus = () => {} } = {}) {
+// edit = o mapa de luz em 3D, para mexer nas luzes: câmara livre (controlos à Blender), ícones das câmaras do mapa,
+// feixes, rótulos com a altura, e pegas para mover, subir/descer, rodar e apontar (onPick, onMove, onEnd)
+export async function create3d(host, { onStatus = () => {}, edit = false, onPick = () => {}, onMove = () => {}, onEnd = () => {} } = {}) {
   let renderer;
   try { renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); } catch { host.innerHTML = '<p class="v3-err">Este navegador não consegue desenhar 3D (WebGL).</p>'; return null; }
-  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  // tempo real leve (para mexer à vontade); o Render (path tracing) é que faz todas as sombras, suaves, e a luz que ressalta
+  renderer.setPixelRatio(Math.min(edit ? 1 : 1.5, window.devicePixelRatio || 1));
   renderer.toneMapping = THREE.AgXToneMapping;
-  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
   host.append(renderer.domElement);
   RectAreaLightUniformsLib.init();
   const scene = new THREE.Scene(); scene.background = new THREE.Color(0x050506);
@@ -69,7 +73,7 @@ export async function create3d(host, { onStatus = () => {} } = {}) {
   const seen = new Set();
   const keep = (key, make) => { seen.add(key); let o = objs.get(key); if (!o) { o = make(); objs.set(key, o); world.add(o); if (o.target) world.add(o.target); } return o; };
   const sweep = () => { for (const [k, o] of objs) if (!seen.has(k)) { world.remove(o); if (o.target) world.remove(o.target); o.traverse?.((c) => { if (c.geometry && c.geometry !== headGeo) c.geometry.dispose(); }); o.dispose?.(); o.shadow?.map?.dispose(); objs.delete(k); } seen.clear(); };
-  let skyTex = null, model = null, mode = 'live', pt = null, raf = 0, ptRaf = 0, target = 400, w = 0, h = 0;
+  let skyTex = null, model = null, mode = 'live', pt = null, raf = 0, ptRaf = 0, target = 400, w = 0, h = 0, syncRaf = 0;
 
   function person(p) {
     const H = p.h || 1.75, eye = H * 0.93, g = new THREE.Group();
@@ -90,24 +94,28 @@ export async function create3d(host, { onStatus = () => {} } = {}) {
   // ---------- planta → cena ----------
   function sync() {
     if (!model) return;
-    if (mode === 'render') stopRender(true);
+    if (mode === 'render') { if (lastSig === renderSig) { pending = true; return; } stopRender(true); }
     const m = model, wb = m.wbK || 5600;
-    // câmara
-    const C = m.cam; camera.fov = C.fov; camera.aspect = C.aspect; camera.updateProjectionMatrix();
-    const ct = Math.cos(rad(C.tilt || 0)), st = Math.sin(rad(C.tilt || 0));
-    camera.position.copy(P3(C.x, C.y, C.z)); camera.lookAt(P3(C.x + Math.cos(rad(C.rot || 0)) * ct, C.y + Math.sin(rad(C.rot || 0)) * ct, C.z + st));
+    // câmara (no modo de edição a câmara é livre)
+    const C = m.cam;
+    if (!edit) {
+      camera.fov = C.fov; camera.aspect = C.aspect; camera.updateProjectionMatrix();
+      const ct = Math.cos(rad(C.tilt || 0)), st = Math.sin(rad(C.tilt || 0));
+      camera.position.copy(P3(C.x, C.y, C.z)); camera.lookAt(P3(C.x + Math.cos(rad(C.rot || 0)) * ct, C.y + Math.sin(rad(C.rot || 0)) * ct, C.z + st));
+    }
     renderer.toneMappingExposure = Math.PI / Math.max(1e-3, m.Ereq);
     const tint = SKIN[m.skin] || SKIN.clara; skinMat.color.setRGB(tint[0], tint[1], tint[2], THREE.LinearSRGBColorSpace);
     // décor
     for (const s of m.sets) {
       const hh = SET_H[s.piece] ?? 1, key = `set:${s.id}:${s.w}:${s.d}:${s.piece}`;
       const o = keep(key, () => { const b = new THREE.Mesh(new THREE.BoxGeometry(s.w, s.piece === 'janela' ? hh * 0.55 : hh, s.d), s.piece === 'janela' ? mat(0.6, { color: new THREE.Color().setRGB(0.45, 0.6, 0.85, THREE.LinearSRGBColorSpace), roughness: 0.1 }) : mat(ALB[s.piece] ?? 0.3)); b.castShadow = b.receiveShadow = s.piece !== 'janela'; return b; });
-      o.position.copy(P3(s.x, s.y, s.piece === 'janela' ? 1.45 : hh / 2)); if (s.piece === 'janela') o.position.add(new THREE.Vector3(0, 0, 0)); o.rotation.set(0, -rad(s.rot || 0), 0);
+      o.position.copy(P3(s.x, s.y, s.piece === 'janela' ? 1.45 : hh / 2)); o.rotation.set(0, -rad(s.rot || 0), 0); o.userData.id = s.id;
+      if (edit && s.piece === 'parede' && !o.userData.ghost) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = 0.45; o.material.depthWrite = false; o.userData.ghost = true; }
     }
     // pessoas
     for (const p of m.people) {
       const o = keep(`p:${p.id}:${(p.h || 1.75).toFixed(2)}`, () => person(p));
-      o.position.copy(P3(p.x, p.y, 0)); o.rotation.set(0, Math.PI / 2 - rad(p.rot || 0), 0);
+      o.position.copy(P3(p.x, p.y, 0)); o.rotation.set(0, Math.PI / 2 - rad(p.rot || 0), 0); if (o.userData.id !== p.id) o.traverse((c) => { c.userData.id = p.id; });
     }
     // bandeiras, nets, frames e rebatedores (tamanho real). Bandeiras e rebatedores fazem sombra; nets e telas leves deixam
     // passar; telas pesadas cortam a luz direta e passam a ser a fonte (luz de área do outro lado)
@@ -123,7 +131,7 @@ export async function create3d(host, { onStatus = () => {} } = {}) {
         const fr = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(md.w, md.h)), new THREE.LineBasicMaterial({ color: 0x222222 })); pl.add(fr);
         return pl;
       });
-      o.position.copy(P3(md.x, md.y, 1.6)); o.rotation.set(0, Math.PI / 2 - rad(md.rot || 0), 0);
+      o.position.copy(P3(md.x, md.y, 1.6)); o.rotation.set(0, Math.PI / 2 - rad(md.rot || 0), 0); o.userData.id = md.id;
     }
     // rebatedores e telas: no tempo real entram como fontes suaves (no render a luz ressalta e atravessa sozinha)
     for (const b of m.bounces) {
@@ -145,7 +153,7 @@ export async function create3d(host, { onStatus = () => {} } = {}) {
       const col = lightColor(s, wb);
       if (s.kind === 'sun') {
         const l = keep(`sun:${s.id}`, () => { const d = new THREE.DirectionalLight(); d.castShadow = true; d.shadow.mapSize.set(2048, 2048); Object.assign(d.shadow.camera, { left: -7, right: 7, top: 7, bottom: -7, near: 0.5, far: 80 }); d.shadow.bias = -0.0004; d.shadow.normalBias = 0.03; return d; });
-        const ctr = P3(C.x, C.y, 0); l.intensity = s.E; l.color.copy(col); l.target.position.copy(ctr); l.position.copy(ctr).add(new THREE.Vector3(-s.r[0] * 30, -s.r[2] * 30, -s.r[1] * 30)); continue;
+        const ctr = C ? P3(C.x, C.y, 0) : new THREE.Vector3(); l.intensity = s.E; l.color.copy(col); l.target.position.copy(ctr); l.position.copy(ctr).add(new THREE.Vector3(-s.r[0] * 30, -s.r[2] * 30, -s.r[1] * 30)); continue;
       }
       const pos = P3(s.x, s.y, s.z), dir = new THREE.Vector3(s.d[0], s.d[2], s.d[1]);
       const sh = s.shape || { w: 0.2, h: 0.2, circ: true };
@@ -162,7 +170,10 @@ export async function create3d(host, { onStatus = () => {} } = {}) {
       } else { // spot (com raio: sombras suaves no render)
         const l = keep(`sp:${s.id}`, () => { const p = new THREE.SpotLight(0xffffff, 1, 0, Math.PI / 4, 0.7, 2); p.radius = 0; p.castShadow = true; p.shadow.mapSize.set(1024, 1024); p.shadow.camera.near = 0.1; p.shadow.camera.far = 40; p.shadow.bias = -0.0003; p.shadow.normalBias = 0.02; return p; });
         const half = Math.acos(Math.pow(0.5, 1 / Math.max(0.3, s.n)));
-        l.intensity = s.I; l.color.copy(col); l.angle = Math.min(rad(80), half * 1.8); l.penumbra = s.acc === 'snoot' || s.mod === 'projector' ? 0.25 : 0.72; l.decay = 2; l.distance = 0;
+        // o 3D esbate do centro até à borda (smoothstep); com penumbra 1 e esta borda, a meia luz cai exatamente no ângulo do
+        // feixe (o mesmo do mapa e do spot/flood). Snoot e projetor: borda dura logo a seguir ao feixe.
+        const hard = s.acc === 'snoot' || s.mod === 'projector';
+        l.intensity = s.I; l.color.copy(col); l.angle = hard ? Math.min(rad(80), half * 1.12) : Math.min(rad(89), Math.acos(Math.max(-1, 2 * Math.cos(half) - 1))); l.penumbra = hard ? 0.15 : 1; l.decay = 2; l.distance = 0;
         l.radius = s.cap ? Math.sqrt(s.area / Math.PI) : s.mod === 'projector' ? 0.02 : 0.08;
         l.position.copy(pos); l.target.position.copy(pos.clone().add(dir));
         const big = s.cap && sh.w > 0.3;
@@ -192,24 +203,177 @@ export async function create3d(host, { onStatus = () => {} } = {}) {
       const c = lightColor(sky, wb); skyTex.topColor.copy(c); skyTex.bottomColor.setRGB(0.12, 0.12, 0.12, THREE.LinearSRGBColorSpace); skyTex.update();
       scene.environment = skyTex; scene.environmentIntensity = sky.E / Math.PI;
     } else { scene.environment = null; }
+    if (edit) editExtras(m);
     sweep();
+    // no tempo real só fazem sombra as luzes que mais contam (cada sombra é mais uma passagem de desenho)
+    const casters = [...objs.values()].filter((o) => (o.isSpotLight || o.isPointLight || o.isDirectionalLight) && o.visible).sort((a, b) => b.intensity - a.intensity);
+    casters.forEach((l, i) => { const on = i < (edit ? 2 : 3); if (l.castShadow !== on) l.castShadow = on; if (l.isSpotLight && l.shadow.mapSize.x !== (edit ? 512 : 1024)) { l.shadow.mapSize.set(edit ? 512 : 1024, edit ? 512 : 1024); l.shadow.map?.dispose(); l.shadow.map = null; } });
     draw();
   }
-  function draw() { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { if (mode === 'live') renderer.render(scene, camera); }); }
+  function draw() { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { if (mode === 'live') { renderer.render(scene, camera); if (edit) placeLabels(); } }); }
   function size() {
     const r = host.getBoundingClientRect(); const aspect = model?.cam?.aspect || 16 / 9;
-    w = Math.max(160, Math.round(r.width)); h = Math.round(w / aspect);
+    w = Math.max(160, Math.round(r.width)); h = edit ? Math.max(160, Math.round(r.height)) : Math.round(w / aspect);
+    if (edit) { camera.aspect = w / h; camera.updateProjectionMatrix(); }
     renderer.setSize(w, h); draw();
   }
   const ro = new ResizeObserver(size); ro.observe(host);
 
+  // ---------- modo de edição: o mapa de luz em 3D ----------
+  // Navegação à Blender: botão do meio (ou esquerdo no vazio) roda, Shift+meio (ou direito) desloca, roda aproxima para o
+  // cursor; 7 de cima, 1 de frente, 3 de lado, 0 pela câmara. Clicar escolhe; arrastar a peça move-a no chão (as luzes
+  // mantêm a altura); a seta azul sobe/desce, o anel amarelo roda, a bola laranja aponta. G move, R roda, Z (a mover)
+  // passa a subir/descer, Esc cancela.
+  let controls = null, giz = null, labelsBox = null, drag = null, lastPtr = null;
+  const raycaster = new THREE.Raycaster(), ndc = new THREE.Vector2();
+  const dirOf = (rot, tilt) => { const ct = Math.cos(rad(tilt || 0)); return new THREE.Vector3(Math.cos(rad(rot || 0)) * ct, Math.sin(rad(tilt || 0)), Math.sin(rad(rot || 0)) * ct); };
+  if (edit) {
+    camera.fov = 45; camera.near = 0.05; camera.far = 300; scene.background = new THREE.Color(0x0c0c11);
+    controls = new OrbitControls(camera, renderer.domElement);
+    controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.PAN };
+    controls.zoomToCursor = true; controls.screenSpacePanning = true; controls.maxPolarAngle = Math.PI * 0.495;
+    controls.addEventListener('change', () => { if (mode === 'render') stopRender(true); draw(); });
+    giz = new THREE.Group(); scene.add(giz);
+    labelsBox = document.createElement('div'); labelsBox.className = 'v3-labs'; host.append(labelsBox);
+    host.tabIndex = 0;
+    host.addEventListener('pointerdown', onDown, true);
+    host.addEventListener('pointermove', (e) => { lastPtr = e; if (drag?.key) onDragMove(e); });
+    host.addEventListener('keydown', onKey);
+  }
+  function fitView(m) {
+    const pts = [...m.src.filter((x) => x.kind === 'light').map((x) => [x.x, x.y]), ...m.people.map((x) => [x.x, x.y]), ...m.sets.map((x) => [x.x, x.y]), ...(m.cams || []).map((x) => [x.x, x.y])];
+    if (!pts.length) pts.push([0, 0]);
+    const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]); const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+    const ext = Math.max(4, Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+    controls.target.copy(P3(cx, cy, 1)); camera.position.copy(P3(cx + ext * 0.45, cy + ext * 0.95, ext * 0.75 + 2)); controls.update();
+  }
+  function setView(k) {
+    if (!controls) return; const t = controls.target, d = Math.max(3, camera.position.distanceTo(t));
+    if (k === '7') camera.position.set(t.x, t.y + d, t.z + 0.001);
+    if (k === '1') camera.position.set(t.x, t.y, t.z + d);
+    if (k === '3') camera.position.set(t.x + d, t.y, t.z);
+    if (k === '0' && model?.cam) { const C = model.cam; const p0 = P3(C.x, C.y, C.z); camera.position.copy(p0); t.copy(p0.clone().add(dirOf(C.rot, C.tilt).multiplyScalar(3))); camera.fov = C.fov; camera.updateProjectionMatrix(); }
+    else if (camera.fov !== 45) { camera.fov = 45; camera.updateProjectionMatrix(); }
+    controls.update(); draw();
+  }
+  function editExtras(m) {
+    const wl = keep('work', () => new THREE.HemisphereLight(0xffffff, 0x303038, 1)); wl.intensity = m.work === false ? 0 : m.Ereq * 0.45; // luz de trabalho: ver tudo, ~1 stop abaixo
+    keep('grid', () => { const g = new THREE.GridHelper(60, 60, 0x40404e, 0x24242c); g.position.y = 0.003; g.raycast = () => {}; return g; });
+    for (const [k, o] of objs) { const id = /^(sb|ab|pb|bd|pt|a|sp):/.test(k) ? k.split(':')[1] : null; if (id && o.userData.id !== id) o.traverse((c) => { c.userData.id = id; }); }
+    for (const s of m.src) {
+      if (s.kind !== 'light') continue;
+      const pos = P3(s.x, s.y, s.z), dir = new THREE.Vector3(s.d[0], s.d[2], s.d[1]).normalize();
+      const pk = keep(`pk:${s.id}`, () => { const c = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), new THREE.MeshBasicMaterial()); c.visible = false; return c; }); pk.position.copy(pos); pk.userData.id = s.id; // só para apanhar o clique
+      const pole = keep(`pole:${s.id}`, () => { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1, 6), mat(0.3)); c.castShadow = false; return c; });
+      pole.scale.y = Math.max(0.05, s.z); pole.position.set(pos.x, s.z / 2, pos.z); pole.userData.id = s.id;
+      if (s.n > 0 && s.beam < 170) { // feixe até onde chega para o diafragma da câmara
+        const reach = Math.min(12, Math.max(0.6, Math.sqrt(s.I / Math.max(1, m.Ereq)))), r = reach * Math.tan(rad(s.beam / 2));
+        const cone = keep(`bc:${s.id}:${reach.toFixed(1)}:${r.toFixed(2)}`, () => { const c = new THREE.Mesh(new THREE.ConeGeometry(r, reach, 32, 1, true).translate(0, -reach / 2, 0), new THREE.MeshBasicMaterial({ color: 0xffd9a0, transparent: true, opacity: 0.06, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending })); c.raycast = () => {}; return c; });
+        cone.position.copy(pos); cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir); cone.material.color.copy(lightColor(s, m.wbK || 5600)).multiplyScalar(0.8);
+      }
+    }
+    for (const c of m.cams || []) { // câmaras do mapa: corpo e o que enquadram
+      const pos = P3(c.x, c.y, c.z), f = dirOf(c.rot, c.tilt);
+      const body = keep(`cam:${c.id}`, () => { const g = new THREE.Group(); const b = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.18, 0.3), new THREE.MeshStandardMaterial({ color: 0x1e2ad4, roughness: 0.5 })); b.position.z = -0.12; const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.12, 16).rotateX(Math.PI / 2), mat(0.05)); lens.position.z = 0.08; g.add(b, lens); g.traverse((o) => { o.castShadow = false; }); return g; });
+      body.position.copy(pos); body.lookAt(pos.clone().add(f)); body.traverse((o) => { o.userData.id = c.id; });
+      const fr = keep(`fr:${c.id}`, () => { const l = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x8a95ff, transparent: true, opacity: 0.85 })); l.raycast = () => {}; return l; });
+      const r = new THREE.Vector3().crossVectors(f, new THREE.Vector3(0, 1, 0)).normalize(), u = new THREE.Vector3().crossVectors(r, f).normalize();
+      const L = 1.8, tv = Math.tan(rad(c.fov / 2)), th = tv * c.aspect;
+      const cor = [[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([a, b]) => pos.clone().addScaledVector(f, L).addScaledVector(r, a * th * L).addScaledVector(u, b * tv * L));
+      const P = []; cor.forEach((q, i) => { P.push(pos, q, q, cor[(i + 1) % 4]); }); fr.geometry.setFromPoints(P);
+    }
+    // pegas da peça escolhida (sempre à vista, por cima de tudo)
+    giz.children.slice().forEach((o) => { giz.remove(o); o.geometry?.dispose(); });
+    const it = m.sel; if (!it) return;
+    const lifted = it.kind === 'light' || it.kind === 'camera'; const pos = P3(it.x, it.y, lifted ? it.z || 0 : 0.03);
+    const hm = (c) => new THREE.MeshBasicMaterial({ color: c, depthTest: false, transparent: true, opacity: 0.95 });
+    const add = (o, handle) => { o.userData.handle = handle; o.renderOrder = 999; giz.add(o); };
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(lifted ? 0.55 : Math.max(0.55, (it.size || 0.6) * 0.75), 0.02, 8, 64), hm(0xffc94d)); ring.rotation.x = Math.PI / 2; ring.position.copy(pos); add(ring, 'rot');
+    if (lifted) {
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.5, 8), hm(0x6f7bff)); shaft.position.copy(pos).add(new THREE.Vector3(0, 0.3, 0)); add(shaft, 'height');
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.15, 16), hm(0x6f7bff)); tip.position.copy(pos).add(new THREE.Vector3(0, 0.62, 0)); add(tip, 'height');
+      const dir = dirOf(it.rot, it.tilt); const aim = new THREE.Mesh(new THREE.SphereGeometry(0.075, 16, 12), hm(0xff8a3d)); aim.position.copy(pos).addScaledVector(dir, 0.95); add(aim, 'aim');
+      const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([pos, aim.position.clone()]), new THREE.LineBasicMaterial({ color: 0xff8a3d, depthTest: false })); line.renderOrder = 999; line.raycast = () => {}; giz.add(line);
+    }
+  }
+  function placeLabels() {
+    const m = model; if (!m || !labelsBox) return; const html = []; const v = new THREE.Vector3();
+    const put = (id, x, y, z, txt, cls) => { v.copy(P3(x, y, z)).project(camera); if (v.z > 1 || Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1) return; html.push(`<span class="v3-lab ${cls}${id === m.sel?.id ? ' sel' : ''}" data-id="${id}" style="transform:translate(${((v.x + 1) / 2 * w).toFixed(0)}px,${((1 - v.y) / 2 * h).toFixed(0)}px) translate(-50%,-100%)">${txt}</span>`); };
+    const f = (n) => n.toLocaleString('pt-PT', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    m.src.filter((s) => s.kind === 'light' && !s.window).forEach((s) => put(s.id, s.x, s.y, s.z + 0.32, `${m.labels?.[s.id] || ''} · ${f(s.z)} m`, 'l'));
+    (m.cams || []).forEach((c) => put(c.id, c.x, c.y, c.z + 0.3, `${m.labels?.[c.id] || ''} · ${f(c.z)} m`, 'c'));
+    m.people.forEach((p) => put(p.id, p.x, p.y, (p.h || 1.75) + 0.18, p.name || '', 'p'));
+    labelsBox.innerHTML = html.join('');
+  }
+  // ---------- arrastar no modo de edição ----------
+  function rayAt(e) { const r = renderer.domElement.getBoundingClientRect(); ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); raycaster.setFromCamera(ndc, camera); return raycaster; }
+  const hitPlane = (e, plane) => { const p = new THREE.Vector3(); return rayAt(e).ray.intersectPlane(plane, p) ? p : null; };
+  const pickables = () => { const out = []; for (const o of objs.values()) if (!o.isLight && !o.isLineSegments) out.push(o); return out; };
+  const findId = (o) => { while (o) { if (o.userData?.id) return o.userData.id; o = o.parent; } return null; };
+  let downAt = null;
+  function onDown(e) {
+    if (e.button !== 0) return;
+    host.focus({ preventScroll: true });
+    const lab = e.target.closest?.('.v3-lab[data-id]'); // os rótulos também se agarram: escolhe e arrasta
+    if (lab) { e.preventDefault(); e.stopPropagation(); onPick(lab.dataset.id); startDrag('move', lab.dataset.id, e); return; }
+    const rc = rayAt(e);
+    const gh = model?.sel && rc.intersectObjects(giz.children, true).find((x) => x.object.userData.handle);
+    if (gh) { startDrag(gh.object.userData.handle, model.sel.id, e); e.stopPropagation(); return; }
+    const hit = rc.intersectObjects(pickables(), true).find((x) => findId(x.object));
+    if (hit) { const id = findId(hit.object); onPick(id); startDrag('move', id, e, hit.point); e.stopPropagation(); return; }
+    downAt = { x: e.clientX, y: e.clientY }; window.addEventListener('pointerup', onEmptyUp, { once: true });
+  }
+  function onEmptyUp(e) { if (downAt && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) < 4) onPick(null); downAt = null; }
+  function itemOf(id) { return model?.items?.find((x) => x.id === id); }
+  function startDrag(kind, id, e, point, key = false) {
+    const it = itemOf(id); if (!it) return;
+    const lifted = it.kind === 'light' || it.kind === 'camera'; const z = lifted ? it.z || 0 : 0;
+    drag = { kind, id, key, lifted, start: { x: it.x, y: it.y, height: it.z, rot: it.rot || 0, tilt: it.tilt || 0 }, z, moved: false };
+    if (kind === 'move') { const p = point ? P3(0, 0, 0).copy(point) : hitPlane(e, new THREE.Plane(new THREE.Vector3(0, 1, 0), -z)); drag.plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -(point ? point.y : z)); const q = p || P3(it.x, it.y, z); drag.off = { x: it.x - q.x, y: it.y - q.z }; }
+    if (kind === 'height' && lifted) { const p = heightHit(e, P3(it.x, it.y, z)); if (p) drag.hoff = z - p.y; }
+    controls.enabled = false;
+    if (!key) { window.addEventListener('pointermove', onDragMove); window.addEventListener('pointerup', onDragUp, { once: true }); }
+    else window.addEventListener('pointerdown', onKeyDragClick, true);
+  }
+  // G/R: um clique em qualquer sítio confirma, o direito cancela
+  function onKeyDragClick(e) {
+    window.removeEventListener('pointerdown', onKeyDragClick, true);
+    const d = drag; if (!d?.key) return; drag = null; controls.enabled = true;
+    if (host.contains(e.target)) { e.preventDefault(); e.stopPropagation(); }
+    if (e.button === 2) onMove(d.id, d.start);
+    onEnd(d.id, d.moved && e.button !== 2);
+  }
+  // subir/descer é relativo ao sítio onde se agarrou (como no Blender), não salta para onde está o rato
+  function heightHit(e, pos) { const n = new THREE.Vector3().subVectors(camera.position, pos).setY(0).normalize(); return hitPlane(e, new THREE.Plane().setFromNormalAndCoplanarPoint(n, pos)); }
+  function onDragMove(e) {
+    const d = drag; if (!d) return; const it = itemOf(d.id); if (!it) return;
+    const pos = P3(it.x, it.y, d.lifted ? it.z || 0 : 0); const snap = (v, s) => Math.round(v / s) * s;
+    if (d.kind === 'move') { const p = hitPlane(e, d.plane); if (!p) return; onMove(d.id, { x: snap(p.x + d.off.x, 0.05), y: snap(p.z + d.off.y, 0.05) }); }
+    if (d.kind === 'height' && d.lifted) { const p = heightHit(e, pos); if (p) { if (d.hoff == null) d.hoff = (it.z || 0) - p.y; onMove(d.id, { height: Math.max(0.1, Math.min(9, snap(p.y + d.hoff, 0.05))) }); } }
+    if (d.kind === 'rot') { const p = hitPlane(e, new THREE.Plane(new THREE.Vector3(0, 1, 0), -pos.y)); if (p) { let a = (Math.atan2(p.z - pos.z, p.x - pos.x) * 180) / Math.PI; if (!e.shiftKey) a = snap(a, 5); onMove(d.id, { rot: a }); } }
+    if (d.kind === 'aim') { const n = new THREE.Vector3(); camera.getWorldDirection(n); const p = hitPlane(e, new THREE.Plane().setFromNormalAndCoplanarPoint(n, pos.clone().addScaledVector(dirOf(it.rot, it.tilt), 0.95))); if (p) { const v = p.sub(pos); onMove(d.id, { rot: Math.round((Math.atan2(v.z, v.x) * 180) / Math.PI), tilt: Math.max(-90, Math.min(90, Math.round((Math.atan2(v.y, Math.hypot(v.x, v.z)) * 180) / Math.PI))) }); } }
+    d.moved = true;
+  }
+  function onDragUp() { window.removeEventListener('pointermove', onDragMove); const d = drag; drag = null; if (controls) controls.enabled = true; if (d) onEnd(d.id, d.moved); }
+  function onKey(e) {
+    if (e.target.closest?.('input, select, textarea')) return;
+    const k = e.key.toLowerCase();
+    if (['1', '3', '7', '0'].includes(k)) { e.preventDefault(); setView(k); return; }
+    if (drag?.key && k === 'escape') { e.preventDefault(); e.stopPropagation(); window.removeEventListener('pointerdown', onKeyDragClick, true); const d = drag; drag = null; controls.enabled = true; onMove(d.id, d.start); onEnd(d.id); return; }
+    if (drag?.key && k === 'z' && drag.lifted) { drag.kind = drag.kind === 'height' ? 'move' : 'height'; drag.hoff = null; if (drag.kind === 'height' && lastPtr) { const it = itemOf(drag.id); const p = heightHit(lastPtr, P3(it.x, it.y, it.z || 0)); if (p) drag.hoff = (it.z || 0) - p.y; } if (drag.kind === 'move') { const it = itemOf(drag.id); drag.plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -(it.z || 0)); const q = lastPtr && hitPlane(lastPtr, drag.plane); drag.off = q ? { x: it.x - q.x, y: it.y - q.z } : { x: 0, y: 0 }; } return; }
+    if ((k === 'g' || k === 'r') && model?.sel && !drag && lastPtr) { e.preventDefault(); startDrag(k === 'g' ? 'move' : 'rot', model.sel.id, lastPtr, null, true); }
+  }
+
   // ---------- render (path tracing) ----------
-  let PT = null;
+  let PT = null, lastSig = '', renderSig = null, pending = false;
+  const sceneSig = (m) => JSON.stringify(m, (k, v) => (k === 'sel' || k === 'labels' || k === 'work' ? undefined : v));
   async function startRender() {
     if (!model) return;
+    if (drag) { window.removeEventListener('pointerdown', onKeyDragClick, true); const d = drag; drag = null; controls.enabled = true; onEnd(d.id, d.moved); }
     onStatus({ mode: 'prep' });
     try { PT ||= await import('three-gpu-pathtracer'); } catch { onStatus({ mode: 'error', msg: 'Não deu para carregar o render.' }); return; }
-    mode = 'render';
+    mode = 'render'; renderSig = lastSig;
+    if (edit) { for (const [k, o] of objs) if (/^(bc|grid|fr|work):?/.test(k)) { o.userData.hid = true; o.visible = false; } giz.visible = false; labelsBox.hidden = true; }
     // fontes grandes redondas e sem os rebatedores de mentira: no render a luz ressalta mesmo
     for (const o of objs.values()) { if (o.userData?.fake) o.visible = false; if (o.isRectAreaLight && o.userData.circ) { o.isCircular = true; o.intensity = o.userData.I / (o.width * o.height * (Math.PI / 4)); } }
     if (!pt) { pt = new PT.WebGLPathTracer(renderer); pt.renderDelay = 0; pt.minSamples = 1; pt.fadeDuration = 0; pt.bounces = 5; pt.tiles.set(2, 2); pt.filterGlossyFactor = 0.5; }
@@ -226,8 +390,10 @@ export async function create3d(host, { onStatus = () => {} } = {}) {
   }
   function stopRender(changed) {
     cancelAnimationFrame(ptRaf); if (mode !== 'render') return; mode = 'live';
+    if (edit) { for (const o of objs.values()) if (o.userData.hid) { o.visible = true; delete o.userData.hid; } giz.visible = true; labelsBox.hidden = false; }
     for (const o of objs.values()) { if (o.userData?.fake) o.visible = true; if (o.isRectAreaLight && o.userData.circ) { o.isCircular = false; o.intensity = o.userData.I / (o.width * o.height); } }
-    onStatus({ mode: 'live', changed: !!changed }); draw();
+    onStatus({ mode: 'live', changed: !!changed });
+    if (pending) { pending = false; sync(); } else draw();
   }
   // céu: textura equiretangular simples (em cima o céu, em baixo o chão); a linha 0 é a de baixo
   class GradTex extends THREE.DataTexture {
@@ -244,11 +410,19 @@ export async function create3d(host, { onStatus = () => {} } = {}) {
   }
 
   return {
-    update(m) { const first = !model; model = m; if (first) size(); sync(); },
+    // várias atualizações no mesmo frame (arrastar) fazem uma só
+    // o render só pára se a cena mudou mesmo (redesenhos do mapa que não mexem em nada não o interrompem)
+    update(m) {
+      const first = !model; const sig = sceneSig(m); const same = sig === lastSig; model = m; lastSig = sig;
+      if (first) { size(); if (edit) fitView(m); sync(); return; }
+      if (same && mode === 'render') { pending = true; return; }
+      if (!syncRaf) syncRaf = requestAnimationFrame(() => { syncRaf = 0; sync(); });
+    },
+    view(k) { setView(k); },
     render() { if (mode === 'render') stopRender(); else startRender(); },
     get rendering() { return mode === 'render'; },
     setTarget(n) { target = n; },
     save(name) { const a = document.createElement('a'); a.href = renderer.domElement.toDataURL('image/png'); a.download = `${(name || 'vista-3d').replace(/[^\w-]+/g, '-')}.png`; a.click(); },
-    destroy() { cancelAnimationFrame(raf); cancelAnimationFrame(ptRaf); ro.disconnect(); pt?.dispose?.(); renderer.dispose(); renderer.domElement.remove(); },
+    destroy() { cancelAnimationFrame(syncRaf); controls?.dispose(); window.removeEventListener('pointerdown', onKeyDragClick, true); window.removeEventListener('pointermove', onDragMove); window.removeEventListener('pointerup', onDragUp); cancelAnimationFrame(raf); cancelAnimationFrame(ptRaf); ro.disconnect(); pt?.dispose?.(); renderer.dispose(); renderer.domElement.remove(); },
   };
 }

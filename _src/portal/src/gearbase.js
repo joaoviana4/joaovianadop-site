@@ -1,6 +1,7 @@
 import { sb, esc, toast, modal, ICON } from './lib.js';
 import { CATS, CATALOG, loadCatalog, specLine, gearName, editGearModal, catLabel, LIGHT_SOURCES, lightSource, LENS_FILTERS, lensMatch } from './gear.js';
-import { kindLabel, impactLine, sizeLine, modImpact } from './modifiers.js';
+import { kindLabel, impactLine, sizeLine, modImpact, fixtureFocus } from './modifiers.js';
+import { mountShort } from './mounts.js';
 
 // Base de dados de equipamento: câmaras, luzes, tripés e suportes (e o resto) num só sítio,
 // partilhada por todos os projetos. O que está aqui aparece no mapa de luz (lista + catálogo geral)
@@ -28,11 +29,11 @@ const inTab = (g, tab) => (tab === 'more' ? MORE.includes(g.category) : g.catego
 // colunas por separador
 function cols(tab) {
   if (tab === 'camera') return [['Formato', (s) => s.format], ['Sensor', (s) => (s.sensor_w ? `${s.sensor_w} mm` : '')], ['Encaixe', (s) => s.mount]];
-  if (tab === 'light') return [['Fonte', (s, g) => (LIGHT_SOURCES.find(([k]) => k === lightSource(g)) || [])[1]?.replace(' (Kino Flo)', '')], ['Tipo', (s) => s.type], ['Consumo', (s) => (s.watts ? `${s.watts} W` : '')], ['Cor', (s) => (s.cct ? (s.cct[0] === s.cct[1] ? `${s.cct[0]}K` : `${s.cct[0]}–${s.cct[1]}K`) : '') + (s.color === 'rgb' ? ' · RGB' : '')], ['Feixe', (s) => (s.beam ? `${s.beam}°` : '')], ['', (s) => (s.battery ? '<span class="chip">bateria</span>' : '')]];
+  if (tab === 'light') return [['Fonte', (s, g) => (LIGHT_SOURCES.find(([k]) => k === lightSource(g)) || [])[1]?.replace(' (Kino Flo)', '')], ['Tipo', (s) => s.type], ['Consumo', (s) => (s.watts ? `${s.watts} W` : '')], ['Cor', (s) => (s.cct ? (s.cct[0] === s.cct[1] ? `${s.cct[0]}K` : `${s.cct[0]}–${s.cct[1]}K`) : '') + (s.color === 'rgb' ? ' · RGB' : '')], ['Feixe', (s, g) => { const F = fixtureFocus(g); return F ? `${F.sp}–${F.fl}°` : s.beam ? `${s.beam}°` : ''; }], ['Encaixe', (s, g) => esc(mountShort(g))], ['', (s) => (s.battery ? '<span class="chip">bateria</span>' : '')]];
   if (tab === 'stand') return [['Para', (s) => (s.stand === 'camera' ? 'Câmara' : 'Luz / frames')], ['Altura máx.', (s) => (s.max_h ? `${s.max_h} m` : '')], ['Carga máx.', (s) => (s.max_kg ? `${s.max_kg} kg` : '')]];
   if (tab === 'lens') return [['Focais', (s) => (s.zoom ? `${s.zoom[0]}–${s.zoom[1]} mm` : (s.focals || []).join(', ') + ((s.focals || []).length ? ' mm' : ''))], ['Abertura', (s) => s.tstop], ['Cobre', (s) => ({ S16: 'Super 16', S35: 'Super 35', FF: 'Full frame', LF: 'Large format / VV', MF: 'Médio formato', 65: '65 mm' }[s.cover] || s.cover || '')], ['Encaixe', (s) => s.mount], ['', (s) => `${s.squeeze ? `<span class="chip">anamórfica ${s.squeeze}x</span>` : ''}${s.vintage ? '<span class="chip">vintage</span>' : ''}${s.origin === 'URSS' ? '<span class="chip">soviética</span>' : s.origin === 'RDA' ? '<span class="chip">RDA</span>' : ''}`]];
   // modificadores: o que fazem à luz (passa para o Lux, o desenho do mapa e o 3D)
-  if (tab === 'modifier') return [['Tipo', (s) => kindLabel(s.mod || 'frame')], ['Tamanho', (s, g) => sizeLine(g)], ['Efeito na luz', (s, g) => impactLine(g)], ['Tela / superfície', (s) => s.fabric || ''], ['', (s, g) => (modImpact(g)?.known || s.stops != null || s.fls != null ? '' : '<span class="chip" title="Sem valores da ficha: usa os típicos do tipo">típico</span>')]];
+  if (tab === 'modifier') return [['Tipo', (s) => kindLabel(s.mod || 'frame')], ['Tamanho', (s, g) => sizeLine(g)], ['Efeito na luz', (s, g) => impactLine(g)], ['Encaixe', (s, g) => esc(mountShort(g))], ['Tela / superfície', (s) => s.fabric || ''], ['', (s, g) => (modImpact(g)?.known || s.stops != null || s.fls != null ? '' : '<span class="chip" title="Sem valores da ficha: usa os típicos do tipo">típico</span>')]];
   return [['Detalhes', (s, g) => esc(specLine(g))]];
 }
 

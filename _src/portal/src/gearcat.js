@@ -121,7 +121,7 @@ export const BUILTIN = [
   L('', 'Par 64 (1K)', 'Tungsténio', 1000, T, 'tungsten', 20),
   // ---- mais luzes (20 out 2026). source: led | tungsten | hmi | fluo (fluorescente, ex.: Kino Flo clássicas)
   // LED — Aputure / amaran
-  L('Aputure', 'STORM 80c', 'COB / LED pontual', 110, [2300, 10000], 'rgb', 55, { battery: true, source: 'led' }),
+  L('Aputure', 'STORM 80c', 'COB / LED pontual', 100, [1800, 20000], 'rgb', 35, { battery: true, source: 'led' }), // 35° com o Hyper Reflector (60° só o COB); encaixe Mini ProLock
   L('Aputure', 'STORM 400x', 'COB / LED pontual', 500, [2700, 6500], 'bicolor', 55, { source: 'led' }),
   L('Aputure', 'STORM 700x', 'COB / LED pontual', 850, [2700, 6500], 'bicolor', 55, { source: 'led' }),
   L('Aputure', 'LS 600c Pro II', 'COB / LED pontual', 720, [2300, 10000], 'rgb', 55, { source: 'led' }),
@@ -495,6 +495,20 @@ export const BUILTIN = [
   M('Aputure', 'Light Box 30x120', 'strip', 0.3, { size_h: 1.2, stops: -2.6, beam: 100 }), M('Aputure', 'Light Box 60x90', 'softbox', 0.6, { size_h: 0.9, shape: 'rect', stops: -2.4, beam: 100 }),
   M('Aputure', 'Lantern 90', 'lantern', 0.9, { stops: -3.3, beam: 360 }), M('Aputure', 'Lantern 26"', 'lantern', 0.65, { stops: -3.0, beam: 360 }), M('Aputure', 'Lantern 120', 'lantern', 1.2, { stops: -3.5, beam: 360 }),
   M('Aputure', 'F10 Fresnel', 'fresnel', 0.3, { fl: 45, fls: 0.43, sp: 15, sps: 1.79 }), M('Aputure', 'CF7 Fresnel', 'fresnel', 0.2, { fl: 40, fls: 0.33, sp: 15, sps: 2.19 }),
+  // CF4 no STORM 80c a 1 m (3200K): 34 625 lx em spot 15°, 11 981 em flood 40°, contra 19 443 com o refletor. CF10 no STORM
+  // 700x a 3 m (2500K): 37 400 / 7 850 contra 12 480 com o refletor de 35°. CF12 no STORM 1200x a 3 m: 64 300 / 13 000 contra
+  // 15 300 com o de 45°. Fresnel 2X no 300d II a 1 m: 80 000 / 38 000 contra 45 000 com o Hyper Reflector.
+  M('Aputure', 'CF4 Fresnel', 'fresnel', 0.1, { fl: 40, fls: -0.7, sp: 15, sps: 0.83 }), M('Aputure', 'CF10 Fresnel', 'fresnel', 0.25, { fl: 40, fls: -0.67, sp: 15, sps: 1.58 }),
+  M('Aputure', 'CF12 Fresnel', 'fresnel', 0.3, { fl: 45, fls: -0.24, sp: 15, sps: 2.07 }), M('Aputure', 'Fresnel 2X', 'fresnel', 0.14, { fl: 45, fls: -0.24, sp: 15, sps: 0.83 }),
+  M('Aputure', 'Abas CF4 (8 folhas)', 'barndoors', 0.14),
+  // ecossistema do STORM 80c (encaixe Mini ProLock): Mini Lantern Diffuser 1 203 lx a 1 m contra 19 443 com o Hyper Reflector
+  M('Aputure', 'Quick Dome 40', 'dome', 0.4, { stops: -1.5, beam: 80 }), M('Aputure', 'Lantern 30', 'lantern', 0.3, { stops: -3.0, beam: 360 }),
+  M('Aputure', 'Mini Lantern Diffuser (STORM 80c)', 'lantern', 0.12, { stops: -3.3, beam: 300 }),
+  M('Aputure', 'Spotlight Mini 36°', 'projector', 0.12, { stops: -1, beam: 36 }), M('Aputure', 'Spotlight Mini 19°', 'projector', 0.12, { stops: 0.3, beam: 19 }),
+  // adaptadores de encaixe: se estiverem na lista, o mapa deixa pôr modificadores Bowens nestas luzes
+  M('Aputure', 'Adaptador Mini ProLock → Bowens (STORM 80c)', 'adapter', 0.1, { from: 'mini', to: 'bowens' }),
+  M('Nanlite', 'Adaptador FM → Bowens', 'adapter', 0.1, { from: 'fm', to: 'bowens' }),
+  M('Nanlux', 'Adaptador NL → Bowens (AS-NLA-BE)', 'adapter', 0.15, { from: 'nl', to: 'bowens' }), M('Aputure', 'Abas CF7', 'barndoors', 0.2), M('Aputure', 'Abas CF10', 'barndoors', 0.3), M('Aputure', 'Abas CF12 (8 folhas)', 'barndoors', 0.35),
   M('Aputure', 'Spotlight Max', 'projector', 0.3, { stops: -0.05, beam: 36 }), M('Aputure', 'Spotlight Max 19°', 'projector', 0.3, { stops: 1.44, beam: 19 }), M('Aputure', 'Spotlight Max 50°', 'projector', 0.3, { stops: -1.65, beam: 50 }),
   M('Aputure', 'Spotlight Mount 19°', 'projector', 0.15, { stops: 0.6, beam: 19 }),
   M('Nanlite', 'FL-11 Fresnel', 'fresnel', 0.15, { fl: 45, fls: -0.49, sp: 10, sps: 1.44 }), M('Nanlite', 'Para 90', 'dome', 0.9, { stops: -1.2, beam: 70 }), M('Nanlite', 'Para 120', 'dome', 1.2, { stops: -1.4, beam: 70 }),
