@@ -25,6 +25,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;400;500&family=Instrument+Serif:ital@0;1&family=Unbounded:wght@800&family=IBM+Plex+Mono:wght@400;500&family=New+Rocker&family=Pirata+One&family=Reenie+Beanie&display=swap" rel="stylesheet">
+  <script src="/sv.js" defer></script>
   <script>try { if (localStorage.getItem("theme") === "light") document.documentElement.dataset.theme = "light"; } catch (e) {}
   /* Safari / iPhone: SVG filters referenced from CSS can make an element vanish, so use plain CSS effects there */
   if (/iP(hone|ad|od)/.test(navigator.userAgent) || (/Safari/.test(navigator.userAgent) && !/Chrome|Chromium|Android/.test(navigator.userAgent))) document.documentElement.classList.add("webkit");</script>
@@ -1618,7 +1619,7 @@
       LB.list = stills; LB.title = p.title;
       const btn = $("#project button[data-yt]");
       if (btn) btn.addEventListener("click", () => {
-        btn.insertAdjacentHTML("afterend", `<iframe src="https://www.youtube-nocookie.com/embed/${btn.dataset.yt}?autoplay=1&rel=0&modestbranding=1" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen title="${esc(p.title)}"></iframe>`);
+        btn.insertAdjacentHTML("afterend", `<iframe src="https://www.youtube-nocookie.com/embed/${btn.dataset.yt}?autoplay=1&rel=0&modestbranding=1&enablejsapi=1&origin=${encodeURIComponent(location.origin)}" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen title="${esc(p.title)}"></iframe>`);
         btn.remove();
       });
       return sec;

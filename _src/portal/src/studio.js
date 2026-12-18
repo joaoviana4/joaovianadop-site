@@ -88,6 +88,8 @@ async function boot() {
     return;
   }
   document.body.className = '';
+  // o contador de visitas do site (joaovianadop.com/sv.js) não conta este browser: é de alguém do Studio (dá para mudar em Visitas ao site)
+  if (IS_STUDIO) { try { if (!localStorage.getItem('jv-owner-choice')) localStorage.setItem('jv-owner', '1'); } catch { /* sem armazenamento */ } }
   route();
   // depois da primeira página, vai buscando em segundo plano o código das páginas mais usadas
   const idle = window.requestIdleCallback || ((f) => setTimeout(f, 1500));
@@ -147,6 +149,7 @@ async function route() {
   if (parts[0] === 'central') return go(state.comms.find((c) => c.business) ? `#/c/${state.comms.find((c) => c.business).id}/central` : '#/');
   if (parts[0] === 'tarefas') return tasksPage();
   if (parts[0] === 'equipamento') return gearDbPage();
+  if (parts[0] === 'site') return IS_STUDIO && isPlatformAdmin() ? siteStatsPage() : go('#/');
   return homePage();
 }
 
@@ -326,6 +329,7 @@ async function homePage(comm = null) {
           <a class="small muted" href="${BASE}tasks/" target="_blank" rel="noopener">Abrir no telemóvel</a>
         </section>
         <a class="side-link" href="#/equipamento">${ICON.camera || ICON.board} Base de dados de equipamento</a>
+        ${IS_STUDIO && isPlatformAdmin() ? `<a class="side-link" href="#/site"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg> Visitas ao site</a>` : ''}
       </aside>
     </div></div>`;
   bindHeader(app); bindCommTop();
@@ -1894,6 +1898,11 @@ async function boardView(projectId, boardId) {
 }
 
 // ---------- tarefas (todas) ----------
+async function siteStatsPage() {
+  app.innerHTML = `<div class="page">${header('')}<div class="wrap page-pad" data-site></div></div>`;
+  bindHeader(app);
+  (await import('./sitestats.js')).siteStatsPage(app.querySelector('[data-site]'));
+}
 async function gearDbPage() {
   app.innerHTML = `<div class="page">${header('')}<div class="wrap page-pad" data-gdb></div></div>`;
   bindHeader(app);

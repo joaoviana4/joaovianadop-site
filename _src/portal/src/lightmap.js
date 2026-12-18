@@ -348,7 +348,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
       ${on ? `<div class="lm-sun-top"><div class="lm-sun-dial" data-sun-dial>${dialSvg(150)}</div><div class="lm-sun-info" data-sun-info>${sunLine()}</div></div>
       <div class="lm-sun-f3"><label>Dia<input type="date" data-sun-k="date" value="${esc(S.date)}"></label><label>Hora<input type="time" step="300" data-sun-k="time" value="${esc(S.time)}"></label>
         <label>Céu<select data-sun-k="sky">${SKIES.map(([k, l]) => `<option value="${k}" ${k === (S.sky || 'limpo') ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
-      <label class="lm-sun-r">Hora <b data-sun-tl>${esc(S.time)}</b><input type="range" data-sun-k="tmin" min="${tmin}" max="${tmax}" step="5" value="${toMin(S.time)}"></label>
+      <label class="lm-sun-r">Ao longo do dia <b data-sun-tl>${esc(S.time)}</b><input type="range" data-sun-k="tmin" min="${tmin}" max="${tmax}" step="5" value="${toMin(S.time)}"></label>
       <div class="lm-sun-f3"><label>Décor<select data-sun-k="ie"><option value="ext">Exterior</option><option value="int" ${S.ie === 'int' ? 'selected' : ''}>Interior</option></select></label>
         ${(() => { const cm = refCam(data.items); if (!cm) return ''; const b = bearingOfRot(cm.rot || 0, +S.north || 0); const R16 = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSO', 'SO', 'OSO', 'O', 'ONO', 'NO', 'NNO']; return `<label class="lm-sun-w2">${esc(labels()[cm.id] || 'Câmara')} aponta para<select data-sun-k="camdir">${R16.map((r, i) => `<option value="${i * 22.5}" ${Math.round(b / 22.5) % 16 === i ? 'selected' : ''}>${r}</option>`).join('')}</select></label>`; })()}</div>
       <label class="lm-sun-r">Norte da planta <b data-sun-nl>${Math.round(+S.north || 0)}°</b><input type="range" data-sun-k="north" min="-180" max="180" step="1" value="${Math.round(+S.north || 0)}"></label>
@@ -437,6 +437,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
     const t = e.target; if (t?.closest?.('input, select, textarea, [contenteditable], .modal')) return;
     e.preventDefault(); const on = !document.body.classList.contains('lm-clean'); document.body.classList.toggle('lm-clean', on);
     if (on && !st.cleanHinted) { st.cleanHinted = true; toast('Só o mapa. Tab volta a mostrar tudo.'); }
+    if (!on) { const tt = document.getElementById('toast'); if (tt && /^Só o mapa/.test(tt.textContent || '')) tt.hidden = true; }
     requestAnimationFrame(() => { if (st.map3d) m3?.update(modelEdit(shownAt(), sceneOf(shownAt()), refCam(shownAt()))); });
   };
   document.addEventListener('keydown', onTab);
@@ -1352,7 +1353,89 @@ export function lightmapTool(main, p, tool, opts = {}) {
   document.addEventListener('visibilitychange', onVis);
   refresh().then(() => requestAnimationFrame(restoreView));
   const ro = new ResizeObserver(() => st.view && drawSvg()); ro.observe(canvas);
-  return { destroy() { document.removeEventListener('keydown', onTab); document.body.classList.remove('lm-clean'); close3d(); m3?.destroy(); cancelAnimationFrame(rafA); clearTimeout(syncT); ro.disconnect(); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); document.removeEventListener('visibilitychange', onVis); document.removeEventListener('pointerdown', popOut, true); } };
+
+  // ---------- os painéis que flutuam por cima do mapa nunca se tapam ----------
+  // à esquerda, de cima para baixo: a ajuda do 3D, a vista da câmara e a coluna (sol, mostrador, mapa por baixo, camadas, Lux);
+  // a coluna acaba por cima da barra de baixo quando ela lhe passa por baixo, e o painel da direita também. Ampliada, a vista
+  // da câmara fica sozinha à esquerda (a coluna volta quando se reduz).
+  let fitRaf = 0;
+  const fitPanels = () => {
+    cancelAnimationFrame(fitRaf);
+    fitRaf = requestAnimationFrame(() => {
+      const full = main.querySelector('.lm-full'); if (!full || !full.isConnected) return;
+      const left = main.querySelector('[data-left]'), cv = main.querySelector('[data-cv]'), props = main.querySelector('[data-props]');
+      const set = (el, k, v) => { if (el && el.style[k] !== v) el.style[k] = v; };
+      if (window.innerWidth <= 700) {
+        [left, cv].forEach((el) => { set(el, 'top', ''); set(el, 'bottom', ''); }); set(props, 'maxHeight', ''); left?.classList.remove('lm-under', 'lm-flow');
+        [...(left?.children || [])].forEach((c) => { set(c, 'left', ''); set(c, 'top', ''); set(c, 'maxHeight', ''); }); return;
+      }
+      const fr = full.getBoundingClientRect(); const gap = 8;
+      const help = st.map3d ? main.querySelector('.lm-3dhelp') : null;
+      if (help && !help.__fit) { help.__fit = 1; panelRo.observe(help); }
+      let top = 72;
+      if (help && help.offsetParent) top = Math.max(top, Math.round(help.getBoundingClientRect().bottom - fr.top + gap));
+      const topA = top;
+      const cvOn = cv && !cv.hidden, big = cvOn && cv.classList.contains('big');
+      left?.classList.toggle('lm-under', !!big);
+      // em baixo: a barra de ferramentas e a barra do movimento, quando passam por baixo de um painel
+      const bars = [main.querySelector('.lm-tools'), main.querySelector('[data-animbar]')].filter((el) => el && el.offsetParent && el.offsetHeight);
+      const clear = (x0, x1, base) => bars.reduce((b, el) => { const r = el.getBoundingClientRect(); return r.left < x1 + gap && r.right > x0 - gap ? Math.max(b, Math.round(fr.bottom - r.top + gap)) : b; }, base);
+      if (cvOn && !big) { set(cv, 'top', `${top}px`); set(cv, 'width', ''); set(cv, 'right', ''); top += cv.offsetHeight + gap; }
+      else if (big) {
+        // ampliada: o maior tamanho que cabe entre a ajuda do 3D, a barra de baixo e o painel da direita
+        set(cv, 'top', `${top}px`); set(cv, 'right', 'auto');
+        const pr = props && !props.hidden ? props.getBoundingClientRect() : null;
+        const maxW = Math.round((pr ? pr.left - fr.left - gap : fr.width - 12) - 12);
+        const img = cv.querySelector('.lm-v3 canvas') || cv.querySelector('.lm-v3');
+        const cw = cv.offsetWidth, ih = img ? img.offsetHeight : 0, iw = img ? img.offsetWidth : 1, rest = cv.offsetHeight - ih;
+        const room = fr.height - top - clear(fr.left + 12, fr.left + 12 + maxW, 20);
+        const w = ih > 20 ? Math.min(maxW, Math.round((room - rest) * (iw / ih) + (cw - iw))) : maxW;
+        set(cv, 'width', `${Math.max(320, w)}px`);
+      } else { set(cv, 'top', ''); set(cv, 'width', ''); set(cv, 'right', ''); }
+      if (left) {
+        // a coluna (sol, mostrador, mapa por baixo, camadas, Lux) arruma-se por baixo da vista da câmara e, quando já não cabe,
+        // continua noutra coluna ao lado (até ao painel da direita); só na última, se mesmo assim faltar altura, encolhe e rola
+        left.classList.add('lm-flow'); set(left, 'top', ''); set(left, 'bottom', ''); set(left, 'left', '');
+        const kids = [...left.children].filter((c) => !c.hidden && getComputedStyle(c).display !== 'none');
+        kids.forEach((c) => set(c, 'maxHeight', ''));
+        const pr = props && !props.hidden ? props.getBoundingClientRect() : null;
+        const roomR = (pr ? pr.left - fr.left : fr.width) - gap;
+        const limit = (x, w) => fr.height - clear(fr.left + x, fr.left + x + w, 40);
+        // cada painel vai para a primeira coluna onde cabe (a primeira é por baixo da vista da câmara); sem lugar, abre-se outra coluna
+        // ao lado; sem espaço para mais colunas, a coluna com mais folga recebe-o e os painéis mais altos dela encolhem (e rolam)
+        const cols = [{ x: 12, y0: top, h: 0, w: 0, items: [] }];
+        const free = (col, w) => limit(col.x, Math.max(col.w, w)) - col.y0 - col.h - (col.items.length ? gap : 0);
+        kids.forEach((c) => {
+          const w = c.offsetWidth, h = c.offsetHeight;
+          let col = cols.find((k) => free(k, w) >= h);
+          if (!col) {
+            const last = cols[cols.length - 1];
+            const nx = last.items.length ? last.x + last.w + gap : last.x;
+            const x0 = Math.max(nx, cvOn && !big ? 12 + cv.offsetWidth + gap : 0);
+            if (x0 + w <= roomR && (last.items.length || last.y0 > topA)) { col = { x: x0, y0: topA, h: 0, w: 0, items: [] }; cols.push(col); }
+            else col = cols.reduce((a, k) => (free(k, w) > free(a, w) ? k : a), cols[0]);
+          }
+          col.h += (col.items.length ? gap : 0) + h; col.w = Math.max(col.w, w); col.items.push({ c, h });
+        });
+        cols.forEach((col) => {
+          let over = col.h - (limit(col.x, col.w) - col.y0);
+          if (over > 0) [...col.items].sort((a, b) => b.h - a.h).forEach((it) => { const cut = Math.min(Math.max(0, it.h - 140), over); if (cut > 0) { it.h -= cut; over -= cut; } });
+          let y = col.y0;
+          col.items.forEach((it) => { set(it.c, 'left', `${col.x}px`); set(it.c, 'top', `${y}px`); if (it.h < it.c.offsetHeight - 1) set(it.c, 'maxHeight', `${it.h}px`); y += it.h + gap; });
+        });
+      }
+      if (props && !props.hidden) { const pr = props.getBoundingClientRect(); set(props, 'maxHeight', `${Math.max(160, Math.round(fr.height - (pr.top - fr.top) - clear(pr.left, pr.right, 20)))}px`); }
+    });
+  };
+  const panelRo = new ResizeObserver(fitPanels);
+  [main.querySelector('[data-cv]'), main.querySelector('.lm-tools'), main.querySelector('[data-animbar]'), main.querySelector('[data-props]'), main.querySelector('.lm-full')].forEach((el) => el && panelRo.observe(el));
+  const panelMo = new MutationObserver(fitPanels);
+  { const A = { attributes: true, attributeFilter: ['hidden', 'class'] };
+    [main.querySelector('.lm-full'), main.querySelector('[data-cv]'), main.querySelector('[data-props]'), main.querySelector('[data-m3]')].forEach((el) => el && panelMo.observe(el, A));
+    const lf = main.querySelector('[data-left]'); if (lf) panelMo.observe(lf, { ...A, subtree: true });
+    [main.querySelector('[data-sunp]'), main.querySelector('[data-layers]'), main.querySelector('[data-luxp]')].forEach((el) => el && panelMo.observe(el, { childList: true })); }
+  fitPanels();
+  return { destroy() { panelRo.disconnect(); panelMo.disconnect(); cancelAnimationFrame(fitRaf); document.removeEventListener('keydown', onTab); document.body.classList.remove('lm-clean'); close3d(); m3?.destroy(); cancelAnimationFrame(rafA); clearTimeout(syncT); ro.disconnect(); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); document.removeEventListener('visibilitychange', onVis); document.removeEventListener('pointerdown', popOut, true); } };
 }
 
 async function svgPng(svg, scale = 2) {

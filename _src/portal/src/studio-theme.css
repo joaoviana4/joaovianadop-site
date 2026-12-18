@@ -1875,3 +1875,64 @@ body.lm-clean .lmv .pv-top { padding-right: 10px; }
 @media (max-width: 700px) { .lm-left { left: 8px; right: 8px; max-width: none; } .lm-left .lm-lux { width: auto; align-self: stretch; } }
 .pv-tools .lm-versb { flex-direction: row; align-items: center; gap: 4px; }
 .lm-look .lm-pair label.mini select { padding-right: 24px; }
+
+/* ===== Visitas ao site (sitestats.js) ===== */
+.ss, .ss [data-body] { display: flex; flex-direction: column; gap: 16px; }
+.ss-top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.ss-top .h1 { margin: 0; } .ss-sub { margin: 4px 0 0; }
+.ss-ctl { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ss-ctl .btn svg { width: 15px; height: 15px; }
+.ss-kpis { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 1000px) { .ss-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .ss-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.ss-kpis .mks-kpi strong.ss-kv { font-variant-numeric: normal; }
+.ss-sec { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.ss-sec .h3 { margin: 0; }
+.ss-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 900px) { .ss-grid { grid-template-columns: 1fr; } }
+.ss-col { fill: var(--blue); }
+.ss-hit { fill: transparent; cursor: default; }
+.ss-hl { fill: var(--hover, rgba(127, 127, 127, .08)); pointer-events: none; }
+.ss-bars { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.ss-bars li { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(60px, 1fr) 5.5ch; align-items: center; gap: 10px; font-size: 13.5px; }
+.ss-bl { display: flex; flex-direction: column; min-width: 0; }
+.ss-bn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ss-bl small { color: var(--muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ss-bt { height: 8px; background: transparent; position: relative; }
+.ss-bt i { display: block; height: 100%; background: var(--blue); border-radius: 0 4px 4px 0; }
+.ss-bars b { font-weight: 600; font-variant-numeric: tabular-nums; min-width: 2.5ch; text-align: right; }
+.ss-more summary { cursor: pointer; color: var(--muted); font-size: 12.5px; margin: 2px 0 8px; }
+.ss-more[open] summary { margin-bottom: 10px; }
+.ss-vlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.ss-vlist .ss-v.more { display: none; } .ss-vlist.all .ss-v.more { display: flex; }
+.ss-v { display: flex; flex-direction: column; gap: 5px; padding: 10px 0; border-top: 1px solid var(--line); }
+.ss-v:first-child { border-top: 0; padding-top: 2px; }
+.ss-vh { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13.5px; align-items: baseline; }
+.ss-vpath { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 12.5px; }
+.ss-vpath > i { color: var(--muted); font-style: normal; }
+.ss-vp { padding: 2px 8px; border-radius: 99px; background: var(--panel2); border: 1px solid var(--line); }
+.ss-vp small { color: var(--muted); }
+.ss-vev { display: flex; flex-wrap: wrap; gap: 4px 8px; font-size: 12px; }
+.ss-ve { padding: 2px 8px; border-radius: 99px; border: 1px solid color-mix(in srgb, var(--blue) 40%, transparent); color: var(--text); }
+.ss-tog { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+.ss-tog input { margin-top: 3px; width: 16px; height: 16px; accent-color: var(--blue); }
+.ss-tog span { display: flex; flex-direction: column; gap: 2px; } .ss-tog small { color: var(--muted); font-size: 12.5px; }
+.ss-me p { margin: 0; }
+.ss-empty p { margin: 4px 0 0; }
+.ss-chart svg { width: 100%; height: 210px; stroke: none; stroke-width: 0; }
+.ss-chart .mks-grid { stroke: var(--line); stroke-width: 1; }
+.ss-chart .mks-ax { stroke: none; }
+.ss-col { stroke: none; }
+.ss-top .seg.dark button { padding: 0 12px; }
+
+/* mapa de luz: os painéis flutuantes não se tapam (lightmap.js fitPanels põe top/bottom da coluna e da vista da câmara) */
+.lm-left { overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; padding-right: 2px; max-width: 420px; }
+.lm-left.lm-under { display: none; }
+.lm-left > .lm-sun { flex: 0 1 auto; min-height: 140px; }
+.lm-cv:not(.big) > svg { max-height: min(36vh, 300px); }
+body:has(.lm-full) .toast { bottom: 92px; }
+@media (max-width: 700px) { body:has(.lm-full) .toast { bottom: 128px; } }
+.lm-full .lm-left.lm-flow { inset: 0; display: block; overflow: visible; max-width: none; padding: 0; }
+.lm-full .lm-left.lm-flow > * { position: absolute; bottom: auto; right: auto; margin: 0; }
+.lm-full .lm-left.lm-flow > .lm-lux, .lm-full .lm-left.lm-flow > .lm-layers { overflow: auto; }
+.lm-full .lm-left.lm-under { display: none !important; }
