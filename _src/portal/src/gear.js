@@ -229,7 +229,25 @@ export async function gearUsage(pid) {
     (b.data?.items || []).forEach((it) => [it.gear_id, it.lens_id, it.mod_id].filter(Boolean).forEach((gid) => c.set(gid, (c.get(gid) || 0) + 1)));
     c.forEach((n, gid) => { if (!use.has(gid)) use.set(gid, []); use.get(gid).push({ id: b.id, title: b.title, n }); });
   });
+  const byTitle = (a, b) => String(a.title || '').localeCompare(String(b.title || ''), 'pt', { numeric: true });
+  use.forEach((list) => list.sort(byTitle));
+  use.all = (data || []).map((b) => ({ id: b.id, title: b.title })).sort(byTitle); // todos os mapas de luz do projeto
   return use;
+}
+// lista dos mapas de luz de uma peça (num pop-up: com 200 planos a tabela não pode levar todos)
+function gearMapsModal(g, usage, base) {
+  const u = usage.get(g.id) || []; const all = usage.all || []; const usedIds = new Set(u.map((x) => x.id)); const rest = all.filter((x) => !usedIds.has(x.id));
+  const max = Math.max(0, ...u.map((x) => x.n)); const over = u.filter((x) => x.n > g.qty);
+  const row = (x) => `<a class="gr-mapl${x.n > g.qty ? ' warn' : ''}" href="${base}/f/${x.id}" data-t="${esc(String(x.title || '').toLowerCase())}"><span>${esc(x.title || 'Mapa de luz')}</span>${x.n ? `<b>×${x.n}</b>` : ''}</a>`;
+  const m = modal(`<h2>${esc(gearName(g))} nos mapas de luz</h2>
+    <p class="muted small">Em ${u.length} de ${all.length} mapa${all.length === 1 ? '' : 's'}${u.length ? ` · no máximo ${max} no mesmo mapa (há ${g.qty})` : ''}.</p>
+    ${over.length ? `<p class="danger-text small">${over.length === 1 ? 'Um mapa usa' : `${over.length} mapas usam`} mais do que as ${g.qty} que há na lista.</p>` : ''}
+    ${all.length > 8 ? '<input type="search" data-mq placeholder="Procurar mapa (ex: 3.2)" aria-label="Procurar mapa">' : ''}
+    <h3 class="h4">Em uso <span class="muted">(${u.length})</span></h3><div class="gr-maps-l">${u.map(row).join('') || '<p class="muted small">Ainda não está em nenhum mapa.</p>'}</div>
+    ${rest.length ? `<details class="gr-maps-rest"><summary>Os outros mapas de luz (${rest.length})</summary><div class="gr-maps-l">${rest.map(row).join('')}</div></details>` : ''}
+    <div class="row end"><button type="button" class="btn ghost" data-close>Fechar</button></div>`, { wide: true });
+  m.el.querySelector('[data-mq]')?.addEventListener('input', (e) => { const q = e.target.value.trim().toLowerCase(); m.el.querySelectorAll('.gr-mapl').forEach((a) => { a.hidden = !!q && !a.dataset.t.includes(q); }); if (q) m.el.querySelector('.gr-maps-rest')?.setAttribute('open', ''); });
+  m.el.querySelectorAll('.gr-mapl').forEach((a) => a.addEventListener('click', () => m.close?.()));
 }
 
 export const lightWatts = (gear) => gear.filter((g) => g.category === 'light').reduce((a, g) => a + (g.specs?.watts || 0) * (g.qty || 0), 0);
@@ -276,7 +294,7 @@ export async function gearPage(main, p, base) {
           <td class="gr-spec">${esc(specLine(g)) || '<span class="muted">—</span>'}${g.notes ? `<small>${esc(g.notes)}</small>` : ''}</td>
           <td><input class="gr-in" data-f="supplier" value="${esc(g.supplier || '')}" placeholder="—" aria-label="Fornecedor"></td>
           <td class="gr-p"><input class="gr-in" data-f="price_day" inputmode="decimal" value="${esc(g.price_day ?? '')}" placeholder="—" aria-label="Preço por dia"></td>
-          <td>${u.length ? u.map((x) => `<a class="chip ${x.n > g.qty ? 'warn' : ''}" href="${base}/f/${x.id}" title="${x.n} usad${x.n === 1 ? 'o' : 'os'} neste mapa">${esc(x.title)}${x.n > 1 ? ` ×${x.n}` : ''}</a>`).join(' ') : '<span class="muted small">—</span>'}${max > g.qty ? `<small class="danger-text">Um mapa usa ${max}, só há ${g.qty}.</small>` : ''}</td>
+          <td>${u.length ? `<button type="button" class="chip gr-maps${max > g.qty ? ' warn' : ''}" data-maps="${g.id}" title="${max > g.qty ? `Um mapa usa ${max}, só há ${g.qty}` : 'Ver os mapas de luz'}">${u.length} mapa${u.length === 1 ? '' : 's'}${max > g.qty ? ' ⚠' : ''}</button>` : '<span class="muted small">—</span>'}</td>
           <td class="gr-act"><button type="button" class="icon-btn" data-edit="${g.id}" aria-label="Editar">${ICON.note}</button></td></tr>`; }).join('')}
         </tbody></table></div></section>`).join('')}`;
     stats();
@@ -284,6 +302,7 @@ export async function gearPage(main, p, base) {
     main.querySelector('[data-q]').addEventListener('input', (e) => { q = e.target.value; const pos = e.target.selectionStart; draw(); const i = main.querySelector('[data-q]'); i.focus(); i.setSelectionRange(pos, pos); });
     [main.querySelector('[data-add]'), main.querySelector('[data-add2]')].filter(Boolean).forEach((b) => b.addEventListener('click', () => addGearModal(p, { cat: fcat, onDone: () => reload() })));
     main.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => { const g = gear.find((x) => x.id === b.dataset.edit); editGearModal(g, { onDone: reload, onDelete: reload }); }));
+    main.querySelectorAll('[data-maps]').forEach((b) => b.addEventListener('click', () => gearMapsModal(gear.find((x) => x.id === b.dataset.maps), usage, base)));
     main.querySelectorAll('tr[data-g] [data-f]').forEach((inp) => inp.addEventListener('change', () => {
       const g = gear.find((x) => x.id === inp.closest('tr').dataset.g); const k = inp.dataset.f;
       let v = inp.value.trim();

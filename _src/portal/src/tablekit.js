@@ -75,6 +75,7 @@ export function makeHistory({ get, set, after, notify }) {
   const snap = () => JSON.stringify(get());
   const h = {
     push(label, raw) { past.push({ label, data: raw ?? snap() }); if (past.length > 60) past.shift(); future.length = 0; },
+    clear() { past.length = 0; future.length = 0; },
     get last() { return past[past.length - 1]?.label || null; },
     undo() { const s = past.pop(); if (!s) return notify?.('Nada para desfazer.'); future.push({ label: s.label, data: snap() }); set(JSON.parse(s.data)); after(); notify?.(`Desfeito: ${s.label}.`); },
     redo() { const s = future.pop(); if (!s) return notify?.('Nada para refazer.'); past.push({ label: s.label, data: snap() }); set(JSON.parse(s.data)); after(); notify?.(`Refeito: ${s.label}.`); },

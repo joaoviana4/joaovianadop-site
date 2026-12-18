@@ -16,6 +16,7 @@ export const FACE_H = 1.6; // altura da cara (m)
 const ASC = 269;
 const MIN_R = 0.3;
 const WALL_H = { parede: 2.6, porta: 2.1, janela: 2.6 };
+export const WIN_Z = [0.75, 2.15]; // vão das janelas: peitoril e padieira (m)
 
 // ficha técnica: [marca e modelo, lux a 1 m com a ótica de origem, feixe dessa ótica]
 const SHEET = [
@@ -56,6 +57,7 @@ export function buildScene(items, { info, G }) {
   const src = [], occ = [], bounces = [];
   for (const it of items) {
     const r = rad(it.rot || 0), c = Math.cos(r), sn = Math.sin(r);
+    if (it.off) continue; // desligada nas camadas
     if (it.kind === 'light') {
       // aparelho → modificador (modifiers.js) → acessório (grelha, snoot, abas) → difusão na luz → gelatina → intensidade
       const L = info(it); const s = L.s || {}; const nat = native(L.g, s);
@@ -79,7 +81,7 @@ export function buildScene(items, { info, G }) {
     }
     if (it.kind === 'natural') {
       const lev = clamp(it.intensity == null || it.intensity === '' ? 100 : +it.intensity, 0, 100) / 100;
-      if (it.type === 'sol') { const el = rad(it.elev == null || it.elev === '' ? 35 : +it.elev); src.push({ id: it.id, kind: 'sun', E: (+it.lux > 0 ? +it.lux : 100000) * lev, r: [c * Math.cos(el), sn * Math.cos(el), -Math.sin(el)], cct: +it.cct || 5600 }); }
+      if (it.type === 'sol') { const el = rad(it.elev == null || it.elev === '' ? 35 : +it.elev); src.push({ id: it.id, kind: 'sun', indoor: !!it.indoor, E: (+it.lux > 0 ? +it.lux : 100000) * lev, r: [c * Math.cos(el), sn * Math.cos(el), -Math.sin(el)], cct: +it.cct || 5600 }); }
       else if (it.type === 'janela') src.push({ id: it.id, kind: 'light', x: it.x, y: it.y, z: 1.5, d: [c, sn, 0], I: 4000 * lev * 1.96, n: 1, area: 1.96, cap: true, from: 'estimado', shape: { w: 1.4, h: 1.4 }, cct: +it.cct || 6000, window: true });
       else src.push({ id: it.id, kind: 'sky', x: it.x, y: it.y, E: 10000 * lev, cct: +it.cct || 7000 });
     }
@@ -98,9 +100,17 @@ export function buildScene(items, { info, G }) {
         if (f.d > 0) panel('frame', { T: f.T * f.d });
       }
     }
-    if (it.kind === 'set' && WALL_H[it.piece]) occ.push({ id: it.id, type: 'rect', x: it.x, y: it.y, c, s: sn, hw: (+it.w || 1) / 2, hh: (+it.h || 0.2) / 2, zTop: WALL_H[it.piece], t: it.piece === 'janela' ? 0.85 : 0 });
+    if (it.kind === 'set' && WALL_H[it.piece]) occ.push({ id: it.id, type: 'rect', piece: it.piece, x: it.x, y: it.y, c, s: sn, hw: (+it.w || 1) / 2, hh: (+it.h || 0.2) / 2, zTop: WALL_H[it.piece], t: it.piece === 'janela' ? 0.85 : 0 });
   }
-  const scene = { src, occ, bounces };
+  // janelas desenhadas por cima de uma parede: a parede fica com um buraco (vidro do peitoril à padieira) em vez de a tapar
+  const openings = [];
+  for (const wn of occ.filter((o) => o.piece === 'janela')) {
+    const wall = occ.find((o) => o.piece === 'parede' && Math.abs(o.c * wn.s - o.s * wn.c) < 0.17 && Math.abs(-(wn.x - o.x) * o.s + (wn.y - o.y) * o.c) < Math.max(0.3, o.hh + wn.hh) && Math.abs((wn.x - o.x) * o.c + (wn.y - o.y) * o.s) < o.hw + 0.05);
+    const op = { x: wn.x, y: wn.y, c: wn.c, s: wn.s, half: wn.hw, z0: WIN_Z[0], z1: WIN_Z[1], t: 0.85 };
+    openings.push(op);
+    if (wall) { (wall.holes ||= []).push({ u: (wn.x - wall.x) * wall.c + (wn.y - wall.y) * wall.s, half: wn.hw, z0: WIN_Z[0], z1: WIN_Z[1], t: 0.85 }); wn.merged = true; }
+  }
+  const scene = { src, occ: occ.filter((o) => !o.merged), bounces, openings };
   // luminância de cada lado de cada rebatedor e frame com tela: o rebatedor devolve a luz para o lado de onde vem (ρ·E/π);
   // a tela deixa sair do outro lado a parte espalhada (T·E/π)
   for (const b of bounces) {
@@ -120,7 +130,15 @@ function crossRect(o, ax, ay, az, bx, by, bz) {
     if (p === 0) { if (q < 0) return -1; continue; }
     const r = q / p; if (p < 0) { if (r > t1) return -1; if (r > t0) t0 = r; } else { if (r < t0) return -1; if (r < t1) t1 = r; }
   }
-  const tm = (t0 + t1) / 2; return az + (bz - az) * tm < o.zTop ? tm : -1;
+  const tm = (t0 + t1) / 2; if (az + (bz - az) * tm >= o.zTop) return -1;
+  o._u = u0 + du * tm; o._z = az + (bz - az) * tm; return tm;
+}
+// passa por uma janela (vão vertical)? (para o sol num interior: só entra por janelas)
+function crossOpening(op, ax, ay, az, bx, by, bz) {
+  const rx = bx - ax, ry = by - ay; const ux = op.c, uy = op.s; const den = rx * uy - ry * ux; if (Math.abs(den) < 1e-9) return false;
+  const qx = op.x - ax, qy = op.y - ay, t = (qx * uy - qy * ux) / den, sU = (qx * ry - qy * rx) / den;
+  if (t <= 0 || t >= 1 || Math.abs(sU) > op.half) return false;
+  const z = az + (bz - az) * t; return z >= op.z0 && z <= op.z1;
 }
 function crossSeg(o, ax, ay, az, bx, by, bz) {
   const rx = bx - ax, ry = by - ay, den = rx * o.uy - ry * o.ux; if (Math.abs(den) < 1e-9) return -1;
@@ -134,7 +152,7 @@ export function passes(scene, ax, ay, az, bx, by, bz, skip) {
   for (const o of scene.occ) {
     if (o.id === skip) continue;
     const t = o.type === 'rect' ? crossRect(o, ax, ay, az, bx, by, bz) : crossSeg(o, ax, ay, az, bx, by, bz);
-    if (t > 0 && t * len > 0.2) { k *= o.t; if (k < 0.005) return 0; }
+    if (t > 0 && t * len > 0.2) { const h = o.holes?.find((q) => Math.abs(o._u - q.u) <= q.half && o._z >= q.z0 && o._z <= q.z1); k *= h ? h.t : o.t; if (k < 0.005) return 0; }
   }
   return k;
 }
@@ -155,7 +173,9 @@ function direct(scene, P, f, { skip, surface } = {}) {
     if (s.id === skip) continue;
     if (s.kind === 'sun') {
       const w = [-s.r[0], -s.r[1], -s.r[2]];
-      const k = passes(scene, P.x, P.y, P.z, P.x + w[0] * 60, P.y + w[1] * 60, P.z + w[2] * 60, skip);
+      let k = passes(scene, P.x, P.y, P.z, P.x + w[0] * 60, P.y + w[1] * 60, P.z + w[2] * 60, skip);
+      // interior: há teto, o sol só chega por uma janela
+      if (k && s.indoor && !(scene.openings || []).some((op) => crossOpening(op, P.x, P.y, P.z, P.x + w[0] * 60, P.y + w[1] * 60, P.z + w[2] * 60))) k = 0;
       add(s.id, s.E * k, w); continue;
     }
     if (s.kind === 'sky') {
