@@ -1792,3 +1792,26 @@ button.ov-chip:hover { border-color: color-mix(in srgb, var(--tc, var(--text)) 5
 .lm-spotx { display: flex; justify-content: space-between; margin: -2px 0 2px; font-size: 11px; }
 .lm-warn.small { font-size: 12px; }
 .lm-props .lm-warn { color: var(--late); }
+/* sol: onde e quando */
+.lm-sun { position: absolute; left: 12px; top: 72px; z-index: 12; width: 400px; max-height: calc(100% - 150px); overflow: auto; padding: 10px 12px 10px; border-radius: 14px; background: rgba(16, 16, 22, .95); border: 1px solid rgba(255, 255, 255, .1); box-shadow: 0 18px 50px rgba(0, 0, 0, .35); color: #f4f1e8; backdrop-filter: blur(8px); font-size: 12px; }
+.lm-sun .lm-lux-h { display: flex; align-items: center; gap: 8px; } .lm-sun .lm-lux-h span { flex: 1; color: #b9b5a8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lm-sun label { display: flex; flex-direction: column; gap: 3px; color: #b9b5a8; font-size: 11px; }
+.lm-sun input, .lm-sun select { height: 30px; min-height: 30px; box-sizing: border-box; font: inherit; font-size: 12px; color: #f4f1e8; background: rgba(255, 255, 255, .07); border: 1px solid rgba(255, 255, 255, .14); border-radius: 8px; padding: 5px 7px; min-width: 0; }
+.lm-sun input[type=range] { height: auto; min-height: 0; padding: 0; border: 0; background: none; accent-color: #ffd76a; }
+.lm-sun input[type=checkbox] { height: auto; }
+.lm-sun label.check { flex-direction: row; align-items: center; color: #f4f1e8; }
+.lm-sun-g { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 4px; }
+.lm-sun-q { display: flex; gap: 6px; } .lm-sun-q input { flex: 1; }
+.lm-sun-top { display: grid; grid-template-columns: 150px 1fr; gap: 10px; align-items: start; margin: 4px 0 6px; } .lm-sun-dial svg { width: 150px; height: 150px; display: block; }
+.lm-sun-f3 { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 6px; margin: 6px 0 2px; }
+.lm-sun-f { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 4px 0; } .lm-sun-top .lm-sun-f { grid-template-columns: 1fr; }
+.lm-sun-r { margin: 6px 0 2px; } .lm-sun select { padding-right: 26px; background-position: right 6px center; background-size: 14px; } .lm-sun-r b { color: #ffd76a; float: right; font-variant-numeric: tabular-nums; }
+.lm-sun-info { display: flex; flex-direction: column; gap: 4px; line-height: 1.4; }
+.lm-sun-info p { margin: 0; color: #d9d5c8; } .lm-sun-info b { color: #ffd76a; } .lm-sun-cam { color: #9db0ff; font-weight: 700; }
+.lm-sun-hint { margin: 4px 0 0; color: #8f8b80 !important; } .lm-sun-wait { margin: 4px 0; color: #b9b5a8; }
+.lm-sundial svg { width: 132px; height: 132px; display: block; }
+.lm-sundial { position: absolute; left: 12px; top: 72px; z-index: 3; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 4px 6px; border: 0; border-radius: 14px; background: rgba(16, 16, 22, .55); color: #e9e5d8; font: 600 11px/1.2 inherit; cursor: pointer; backdrop-filter: blur(4px); }
+.lm-sundial:hover { background: rgba(16, 16, 22, .8); }
+.lm-ab.has:not(.on) svg { color: #ffb84d; }
+@media (max-width: 700px) { .lm-sun { left: 8px; right: 8px; width: auto; top: 120px; } .lm-sundial svg { width: 92px; height: 92px; } .lm-sun-top { grid-template-columns: 110px 1fr; } .lm-sun-dial svg { width: 110px; height: 110px; } }
+.shot-sun { margin: 6px 2px 0; color: var(--muted, #9a978c); line-height: 1.45; } .shot-sun b { color: var(--text); }

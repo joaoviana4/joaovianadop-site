@@ -6,6 +6,7 @@ import { makeHistory, bindUndoKeys } from './tablekit.js';
 import { camView, pathLen, schedule, stateAt, SPEED_LABEL, lensInfo } from './blocking.js';
 import { modImpact, ON_LIGHT, ACCESSORY, PLACED, fab, SURFACES, NETS, impactLine, beamOf, fixtureFocus, spotAngle } from './modifiers.js';
 import { mountFit, accFit } from './mounts.js';
+import { sunPos, zonedToUtc, dayInfo, sunLux, sunCct, rumo, bearingOfRot, rotOfBearing, sunTravelRot, sunVsCamera, placeInfo, tiles, UNDER, windowPatch, windowHours, timeForScene, SKIES, toMin, fromMin } from './sunplace.js';
 import { buildScene, lightAt, facing, FACE_H, DEF_EXPO, T_STOPS, luxFor, stopFor, tLabel, stopsLabel, fmtLux, sourceSeen, heatImage, BANDS, native } from './photometry.js';
 
 // Mapa de luz (planta vista de cima) para DF e gaffers.
@@ -77,13 +78,14 @@ export function lightmapTool(main, p, tool, opts = {}) {
   const OTHER = [['person', 'Pessoa', ICON.team], ['natural', 'Luz natural', '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg>'], ['set', 'Décor', ICON.home]];
   main.innerHTML = `
     <div class="lm lm-full">
-      <div class="lm-canvas" tabindex="0" aria-label="Mapa de luz"><svg data-svg xmlns="http://www.w3.org/2000/svg"></svg><div class="lm-3dmap" data-m3 hidden></div><div class="lm-scale"><i></i><span>1 m</span></div><div class="lm-hint" data-hint></div></div>
+      <div class="lm-canvas" tabindex="0" aria-label="Mapa de luz"><svg data-svg xmlns="http://www.w3.org/2000/svg"></svg><div class="lm-3dmap" data-m3 hidden></div><button type="button" class="lm-sundial" data-sundial hidden title="Sol: onde e quando"></button><div class="lm-scale"><i></i><span>1 m</span></div><div class="lm-hint" data-hint></div></div>
       <div class="lm-actions">
         ${data.shot_id || data.location_id ? '<span class="lm-links" data-links></span>' : ''}
         <label class="lm-limit" title="Ligado: só o que está na lista de equipamento. Desligado: também o catálogo geral, e o que juntares entra sozinho na lista."><input type="checkbox" data-limit ${data.limit ? 'checked' : ''}><span class="lm-sw"></span><span data-limitlabel>${data.limit ? 'Só a lista de equipamento' : 'Lista + catálogo geral'}</span></label>
         <button type="button" class="lm-ab" data-undo title="Desfazer (Ctrl+Z)" aria-label="Desfazer">↶</button>
         <button type="button" class="lm-ab${st.lux ? ' on' : ''}" data-lux aria-pressed="${st.lux}" title="Lux na cara de cada pessoa, diafragma e mapa de calor"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 16a7 7 0 0 1 14 0z"/><path d="M12 9v3M4 20h16"/></svg>Lux</button>
         <button type="button" class="lm-ab" data-map3d aria-pressed="false" title="Ver e mexer no mapa em 3D (subir, descer, rodar e apontar as luzes)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg>3D</button>
+        <button type="button" class="lm-ab${data.sun?.lat ? ' has' : ''}" data-sunb aria-pressed="false" title="Onde e quando: o sol no décor à hora de filmar"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg>Sol</button>
         <button type="button" class="lm-ab" data-fit title="Ver tudo">${ICON.fit}</button>
         <button type="button" class="lm-ab" data-png title="Exportar imagem">PNG</button>
         <button type="button" class="lm-ab primary" data-pdf>${ICON.open} PDF</button>
@@ -102,6 +104,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
       <aside class="lm-props" data-props hidden></aside>
       <div class="lm-cv" data-cv hidden></div>
       <div class="lm-lux" data-luxp hidden></div>
+      <div class="lm-sun" data-sunp hidden role="dialog" aria-label="Sol: onde e quando"></div>
       <div class="lm-tl" data-animbar role="group" aria-label="Movimento"></div>
       <div class="lm-drawer" data-drawer hidden><div class="lm-foot">
         <section class="lm-legend" data-legend></section>
@@ -205,6 +208,141 @@ export function lightmapTool(main, p, tool, opts = {}) {
     box.querySelector('[data-luxdyn]').innerHTML = `<p class="lm-lux-req">Para <b>T${ex.t}</b> a cara precisa de <b>${fmtLux(req)}</b><small>1/${Math.round(1 / t)} s${+ex.nd ? ` · ND −${ex.nd} stops` : ''}</small></p>
       <div class="lm-lux-b">${BANDS.map(([k, c]) => `<span title="${k ? stopsLabel(k) + ' stop' + (Math.abs(k) > 1 ? 's' : '') : 'No diafragma'}"><i style="background:${c}"></i><b>${k ? stopsLabel(k) : '0'}</b><small>${fmtLux(req * 2 ** k).replace(' lx', '')}</small></span>`).join('')}</div>`;
   }
+  // ---------- sol: onde e quando (sunplace.js) ----------
+  // data.sun = { loc_id, label, lat, lng, date, time, tz, sky, north, under, op, ox, oy, auto }. O sol "automático" é uma luz
+  // natural (type sol, auto) que segue a hora; norte = para onde aponta o cima da planta.
+  const LOCAL_TZ = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Lisbon';
+  let dayCache = null, locList = null, underKey = '', underStr = '';
+  const sunOn = () => !!(data.sun && Number.isFinite(+data.sun.lat));
+  const dayOf = () => { const S = data.sun; const key = [S.date, S.lat, S.lng, S.tz].join('|'); if (dayCache?.key !== key) dayCache = { key, d: dayInfo(S.date, +S.lat, +S.lng, S.tz || LOCAL_TZ) }; return dayCache.d; };
+  const sunNow = () => { const S = data.sun; const q = sunPos(zonedToUtc(S.date, S.time, S.tz || LOCAL_TZ), +S.lat, +S.lng); return { ...q, lux: sunLux(q.el, S.sky), cct: sunCct(q.el) }; };
+  // o lado de dentro: onde estão as pessoas e as câmaras
+  const insideAt = () => { const xs = data.items.filter((x) => x.kind === 'person' || x.kind === 'camera'); const pts = xs.length ? xs : data.items.filter((x) => x.kind !== 'set'); if (!pts.length) return { x: 0, y: 0 }; return { x: pts.reduce((a, q) => a + q.x, 0) / pts.length, y: pts.reduce((a, q) => a + q.y, 0) / pts.length }; };
+  const inwardOf = (wn, c) => { const a = rad(wn.rot || 0); const n = [-Math.sin(a), Math.cos(a)]; const s2 = (c.x - wn.x) * n[0] + (c.y - wn.y) * n[1] >= 0 ? 1 : -1; return [n[0] * s2, n[1] * s2]; };
+  function applySun() {
+    if (!sunOn() || data.sun.auto === false) return;
+    const sp = sunNow(); let it = data.items.find((x) => x.kind === 'natural' && x.type === 'sol' && x.auto);
+    if (!it) { it = { id: uid(), kind: 'natural', type: 'sol', auto: true, notes: '' }; data.items.push(it); }
+    const tr = sunTravelRot(sp.az, +data.sun.north || 0); const c = insideAt();
+    Object.assign(it, { rot: Math.round(tr), elev: Math.max(1, Math.round(sp.el)), cct: sp.cct, lux: sp.lux, intensity: sp.el > 0 ? 100 : 0, x: Math.round((c.x - Math.cos(rad(tr)) * 6) * 10) / 10, y: Math.round((c.y - Math.sin(rad(tr)) * 6) * 10) / 10 });
+  }
+  function underSvg() {
+    const S = data.sun; if (!sunOn() || !UNDER[S.under]) return '';
+    const key = [S.lat, S.lng, S.under, S.north, S.ox, S.oy, S.op].join('|');
+    if (key !== underKey) { underKey = key; underStr = `<g opacity="${S.op ?? 0.55}" transform="translate(${+S.ox || 0} ${+S.oy || 0}) rotate(${-(+S.north || 0)})" pointer-events="none">${tiles(+S.lat, +S.lng, S.under).map((t) => `<image href="${esc(t.url)}" x="${t.x.toFixed(2)}" y="${t.y.toFixed(2)}" width="${(t.s + 0.02).toFixed(2)}" height="${(t.s + 0.02).toFixed(2)}" preserveAspectRatio="none"/>`).join('')}<circle r="0.25" fill="none" stroke="#ffd76a" stroke-width="0.06"/></g>`; }
+    return underStr;
+  }
+  // manchas de sol direto que entram pelas janelas da planta
+  function sunPatchSvg(shown) {
+    if (!sunOn()) return ''; const sp = sunNow(); if (sp.el <= 1) return '';
+    const c = insideAt(); const N = +data.sun.north || 0;
+    return shown.filter((x) => x.kind === 'set' && x.piece === 'janela').map((wn) => { const poly = windowPatch(wn, inwardOf(wn, c), sp.az, sp.el, N); return poly ? `<polygon points="${poly.map((q) => q.map((v) => v.toFixed(2)).join(',')).join(' ')}" fill="#ffd76a" fill-opacity="0.22" stroke="#ffd76a" stroke-opacity="0.5" stroke-width="0.02" pointer-events="none"/>` : ''; }).join('');
+  }
+  // mostrador do céu: norte, o caminho do sol no dia, o sol agora e a câmara de referência (orientado como a planta)
+  function dialSvg(size = 132) {
+    const S = data.sun; const d = dayOf(); const sp = sunNow(); const N = +S.north || 0; const R = size / 2 - 14, c = size / 2;
+    const at = (az, el) => { const a = rad(rotOfBearing(az, N)), r = R * (1 - Math.max(0, el) / 90); return [c + Math.cos(a) * r, c + Math.sin(a) * r]; };
+    const up = d.path.filter((q) => q.el > -0.5); const pts = up.map((q) => at(q.az, q.el).map((v) => v.toFixed(1)).join(',')).join(' ');
+    const hours = up.filter((q) => q.m % 120 === 0).map((q) => { const [x, y] = at(q.az, q.el); return `<circle cx="${x}" cy="${y}" r="1.6" fill="#ffd76a"/><text x="${x}" y="${y - 4}" font-size="8" text-anchor="middle" fill="#cfcab8">${q.m / 60}h</text>`; }).join('');
+    const nA = rad(rotOfBearing(0, N)); const cardinal = [[0, 'N'], [90, 'E'], [180, 'S'], [270, 'O']].map(([b, l]) => { const a = rad(rotOfBearing(b, N)); return `<text x="${c + Math.cos(a) * (R + 8)}" y="${c + Math.sin(a) * (R + 8) + 3}" font-size="9" font-weight="${l === 'N' ? 800 : 600}" text-anchor="middle" fill="${l === 'N' ? '#ff8a7a' : '#9a978c'}">${l}</text>`; }).join('');
+    const cam = refCam(data.items); const camLine = cam ? (() => { const a = rad(cam.rot || 0); return `<line x1="${c}" y1="${c}" x2="${c + Math.cos(a) * R * 0.95}" y2="${c + Math.sin(a) * R * 0.95}" stroke="#8a95ff" stroke-width="2" stroke-linecap="round"/>`; })() : '';
+    const sun = sp.el > -0.5 ? (() => { const [x, y] = at(sp.az, sp.el); return `<line x1="${c}" y1="${c}" x2="${x}" y2="${y}" stroke="#ffd76a" stroke-opacity="0.5"/><circle cx="${x}" cy="${y}" r="6" fill="#ffd76a" stroke="#101017" stroke-width="1.5"/>`; })() : '';
+    return `<svg viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" aria-hidden="true"><circle cx="${c}" cy="${c}" r="${R}" fill="rgba(16,16,23,.55)" stroke="rgba(244,241,232,.25)"/><circle cx="${c}" cy="${c}" r="${R * (1 - 30 / 90)}" fill="none" stroke="rgba(244,241,232,.08)"/><circle cx="${c}" cy="${c}" r="${R * (1 - 60 / 90)}" fill="none" stroke="rgba(244,241,232,.08)"/><line x1="${c}" y1="${c}" x2="${c + Math.cos(nA) * R}" y2="${c + Math.sin(nA) * R}" stroke="#ff8a7a" stroke-opacity="0.45"/>${cardinal}${pts ? `<polyline points="${pts}" fill="none" stroke="#ffd76a" stroke-opacity="0.55" stroke-width="1.5" stroke-dasharray="3 2"/>` : ''}${hours}${camLine}${sun}</svg>`;
+  }
+  function sunDial() {
+    const el = main.querySelector('[data-sundial]'); if (!el) return;
+    const show = sunOn() && !st.sunOpen && !st.map3d; el.hidden = !show; if (!show) return;
+    const sp = sunNow(); el.innerHTML = `${dialSvg()}<span>${esc(data.sun.time)} · ${sp.el > 0 ? `${rumo(sp.az)} ${Math.round(sp.el)}°` : 'sol posto'}</span>`;
+  }
+  const sunLine = () => {
+    const S = data.sun; const d = dayOf(); const sp = sunNow(); const N = +S.north || 0; const lab = labels();
+    const lines = [];
+    lines.push(sp.el > 0 ? `<b>☀ ${esc(S.time)}</b> — vem de ${rumo(sp.az)} (${Math.round(sp.az)}°), ${Math.round(sp.el)}° de altura · ${fmtLux(sp.lux)} · ${sp.cct}K` : `<b>${esc(S.time)}</b> — o sol está abaixo do horizonte (${Math.round(sp.el)}°)`);
+    if (d.polar) lines.push(d.polar === 'dia' ? 'Sol o dia todo.' : 'O sol não nasce neste dia.');
+    else lines.push(`Nasce ${fromMin(d.rise)} · põe-se ${fromMin(d.set)} · mais alto às ${fromMin(d.noon)} (${Math.round(d.maxEl)}°)`);
+    if (d.goldenPm || d.goldenAm) lines.push(`Golden hour ${[d.goldenAm, d.goldenPm].filter(Boolean).join(' e ')} · blue hour ${[d.blueAm, d.bluePm].filter(Boolean).join(' e ')}`);
+    data.items.filter((x) => x.kind === 'camera').forEach((cm) => { const b = bearingOfRot(cm.rot || 0, N); lines.push(`<span class="lm-sun-cam">${esc(lab[cm.id] || 'Câmara')}</span> aponta para ${rumo(b)}: ${esc(sunVsCamera(sp.az, sp.el, b).txt)}`); });
+    const c = insideAt(); data.items.filter((x) => x.kind === 'set' && x.piece === 'janela').forEach((wn, i) => { const h = windowHours(d, wn, inwardOf(wn, c), N); const now = !!windowPatch(wn, inwardOf(wn, c), sp.az, sp.el, N); lines.push(`Janela ${i + 1}: ${h ? `sol direto ${h}${now ? ' · <b>agora entra</b>' : ''}` : 'sem sol direto neste dia'}`); });
+    if (S.wx) lines.push(`Tempo previsto: ${esc(S.wx)}`);
+    return lines.map((l) => `<p>${l}</p>`).join('');
+  };
+  async function loadLocs() {
+    if (locList) return locList;
+    const { data: rows } = await sb.from('locations').select('id, name, info').eq('project_id', p.id).order('name');
+    const { placeAddr } = await import('./placegeo.js');
+    locList = (rows || []).map((l) => ({ id: l.id, name: l.name, geo: l.info?.geo || null, addr: placeAddr(p, l, rows) }));
+    return locList;
+  }
+  // primeira vez: décor do mapa (ou o do plano), dia de rodagem nesse décor, hora pela cena (DIA, NOITE…)
+  async function sunDefaults() {
+    const locs = await loadLocs();
+    let locId = data.location_id || null, tod = '';
+    const shotId = data.shot_id || data.items.find((x) => x.kind === 'camera' && x.shot_id)?.shot_id;
+    if (shotId) { const { data: sh } = await sb.from('shots').select('scene_id').eq('id', shotId).maybeSingle(); if (sh?.scene_id) { const { data: sc } = await sb.from('scenes').select('location_id, time_of_day').eq('id', sh.scene_id).maybeSingle(); if (sc) { locId ||= sc.location_id; tod = sc.time_of_day || ''; } } }
+    const loc = locs.find((l) => l.id === locId) || null;
+    let date = new Date().toISOString().slice(0, 10);
+    try { const { shootDays } = await import('./shootdays.js'); const n = (x) => String(x || '').trim().toLowerCase(); const days = (await shootDays(p)).filter((x) => x.date && x.date >= date); const here = (loc && days.find((x) => n(x.place) === n(loc.name))) || days[0]; if (here) date = here.date; } catch { /* fica hoje */ }
+    return { loc, date, tod };
+  }
+  async function setPlace(S, loc, q) {
+    const stx = main.querySelector('[data-sun-st]'); if (stx) stx.textContent = 'A procurar o sítio…';
+    let g = loc?.geo ? { lat: loc.geo.lat, lng: loc.geo.lng, label: loc.geo.label } : null;
+    if (!g) { const { geocode } = await import('./geo.js'); const addr = q || loc?.addr; g = addr ? await geocode(addr) : null; }
+    if (!g) { if (stx) stx.textContent = loc ? `${loc.name} não tem morada (ou não a encontrei). Escreve a morada ou cola um link do Google Maps.` : 'Não encontrei esse sítio.'; return false; }
+    Object.assign(S, { loc_id: loc?.id || null, label: loc?.name || String(g.label || q).split(',').slice(0, 2).join(','), lat: Math.round(g.lat * 1e6) / 1e6, lng: Math.round(g.lng * 1e6) / 1e6 });
+    const pi = await placeInfo(S.lat, S.lng, S.date); S.tz = pi.tz; if (pi.sky) { S.sky = pi.sky; S.wx = (SKIES.find((x) => x[0] === pi.sky) || [])[1] + (pi.cloud != null ? ` (nuvens ${Math.round(pi.cloud)}%)` : ''); } else delete S.wx;
+    return true;
+  }
+  function sunChanged() { dayCache = null; applySun(); main.querySelector('[data-sunb]')?.classList.toggle('has', sunOn()); drawSvg(); sunInfo(); save(); }
+  function sunInfo() { const box = main.querySelector('[data-sun-info]'); if (box && sunOn()) box.innerHTML = sunLine(); const dial = main.querySelector('[data-sun-dial]'); if (dial && sunOn()) dial.innerHTML = dialSvg(150); const t = main.querySelector('[data-sun-tl]'); if (t && sunOn()) t.textContent = data.sun.time; }
+  async function sunPanel() {
+    const box = main.querySelector('[data-sunp]'); box.hidden = !st.sunOpen; if (!st.sunOpen) { box.innerHTML = ''; return; }
+    box.innerHTML = '<p class="lm-sun-wait">A preparar…</p>';
+    const locs = await loadLocs();
+    if (!sunOn()) {
+      const dflt = await sunDefaults(); const S = { date: dflt.date, time: '12:00', north: 0, under: 'mapa', op: 0.55, ox: 0, oy: 0, sky: 'limpo', auto: true };
+      box.innerHTML = '<p class="lm-sun-wait">A procurar o sítio…</p>';
+      if (dflt.loc && (await setPlace(S, dflt.loc))) { S.time = timeForScene(dflt.tod, dayInfo(S.date, S.lat, S.lng, S.tz)); data.sun = S; dayCache = null; applySun(); save(); }
+      else st.sunDraft = S;
+    }
+    const S = data.sun || st.sunDraft; const on = sunOn(); const d = on ? dayOf() : null;
+    const tmin = on && d.rise != null ? Math.max(0, Math.floor((d.rise - 60) / 15) * 15) : 0, tmax = on && d.set != null ? Math.min(1435, Math.ceil((d.set + 90) / 15) * 15) : 1435;
+    box.innerHTML = `<div class="lm-lux-h"><b>Sol · onde e quando</b><span class="small">${on ? esc(S.label || '') : ''}</span><button type="button" class="lm-cv-x" data-sunx aria-label="Fechar" title="Fechar">${ICON.close}</button></div>
+      <div class="lm-sun-g">
+        <label class="lm-sun-w">Sítio<select data-sun-loc><option value="">${locs.length ? '— escolher décor —' : '—'}</option>${locs.map((l) => `<option value="${l.id}" ${l.id === S.loc_id ? 'selected' : ''}>${esc(l.name)}${l.geo || l.addr ? '' : ' (sem morada)'}</option>`).join('')}<option value="_q" ${on && !S.loc_id ? 'selected' : ''}>Outro sítio (morada ou link)…</option></select></label>
+        <div class="lm-sun-q" data-sun-qrow ${on && !S.loc_id ? '' : 'hidden'}><input data-sun-q placeholder="Morada, sítio ou link do Google Maps" value="${on && !S.loc_id ? esc(S.label || '') : ''}"><button type="button" class="btn sm" data-sun-find>Procurar</button></div>
+        <p class="small muted" data-sun-st>${on ? '' : 'Escolhe o décor (com morada) ou escreve onde é.'}</p>
+      </div>
+      ${on ? `<div class="lm-sun-top"><div class="lm-sun-dial" data-sun-dial>${dialSvg(150)}</div><div class="lm-sun-info" data-sun-info>${sunLine()}</div></div>
+      <div class="lm-sun-f3"><label>Dia<input type="date" data-sun-k="date" value="${esc(S.date)}"></label><label>Hora<input type="time" step="300" data-sun-k="time" value="${esc(S.time)}"></label>
+        <label>Céu<select data-sun-k="sky">${SKIES.map(([k, l]) => `<option value="${k}" ${k === (S.sky || 'limpo') ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
+      <label class="lm-sun-r">Hora <b data-sun-tl>${esc(S.time)}</b><input type="range" data-sun-k="tmin" min="${tmin}" max="${tmax}" step="5" value="${toMin(S.time)}"></label>
+      <label class="lm-sun-r">Norte da planta <b data-sun-nl>${Math.round(+S.north || 0)}°</b><input type="range" data-sun-k="north" min="-180" max="180" step="1" value="${Math.round(+S.north || 0)}"></label>
+      <div class="lm-sun-f3"><label>Por baixo<select data-sun-k="under"><option value="off">Nada</option><option value="mapa" ${S.under === 'mapa' ? 'selected' : ''}>Mapa</option><option value="sat" ${S.under === 'sat' ? 'selected' : ''}>Satélite</option></select></label>
+        <label>Mover x (m)<input type="number" step="0.5" data-sun-k="ox" value="${+S.ox || 0}"></label><label>Mover y (m)<input type="number" step="0.5" data-sun-k="oy" value="${+S.oy || 0}"></label></div>
+      <label class="lm-sun-r">Opacidade do mapa<input type="range" data-sun-k="op" min="0.15" max="1" step="0.05" value="${S.op ?? 0.55}"></label>
+      <label class="check"><input type="checkbox" data-sun-k="auto" ${S.auto !== false ? 'checked' : ''}> Pôr este sol no mapa (luz, Lux e 3D seguem a hora)</label>
+      <p class="small muted lm-sun-hint">Roda o norte até a planta bater com o mapa por baixo (o círculo amarelo é a morada; "Mover" acerta o sítio). ${UNDER[S.under] ? esc(UNDER[S.under].credit) : ''}</p>` : ''}`;
+    box.querySelector('[data-sunx]').onclick = () => setSunOpen(false);
+    const locSel = box.querySelector('[data-sun-loc]'), qrow = box.querySelector('[data-sun-qrow]');
+    const go = async (loc, q) => { const T = data.sun ? { ...data.sun } : { ...st.sunDraft }; if (await setPlace(T, loc, q)) { if (!data.sun) T.time = timeForScene('', dayInfo(T.date, T.lat, T.lng, T.tz)); data.sun = T; delete st.sunDraft; sunChanged(); sunPanel(); } };
+    locSel.onchange = () => { const v = locSel.value; qrow.hidden = v !== '_q'; if (v && v !== '_q') go(locs.find((l) => l.id === v)); else if (v === '_q') box.querySelector('[data-sun-q]').focus(); };
+    const find = () => { const q = box.querySelector('[data-sun-q]').value.trim(); if (q) go(null, q); };
+    box.querySelector('[data-sun-find]').onclick = find; box.querySelector('[data-sun-q]').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); find(); } };
+    box.querySelectorAll('[data-sun-k]').forEach((inp) => {
+      inp.addEventListener(inp.type === 'range' ? 'input' : 'change', async () => {
+        const k = inp.dataset.sunK; const S2 = data.sun; if (!S2) return;
+        if (k === 'tmin') { S2.time = fromMin(+inp.value); const ti = box.querySelector('[data-sun-k="time"]'); if (ti) ti.value = S2.time; }
+        else if (k === 'auto') { S2.auto = inp.checked; if (!inp.checked) { const it = data.items.find((x) => x.kind === 'natural' && x.type === 'sol' && x.auto); if (it) data.items.splice(data.items.indexOf(it), 1); } }
+        else if (k === 'north' || k === 'op' || k === 'ox' || k === 'oy') { S2[k] = +inp.value; if (k === 'north') box.querySelector('[data-sun-nl]').textContent = `${Math.round(S2.north)}°`; }
+        else { S2[k] = inp.value; if (k === 'time') { const r = box.querySelector('[data-sun-k="tmin"]'); if (r) r.value = toMin(S2.time); } }
+        if (k === 'date') { const pi = await placeInfo(S2.lat, S2.lng, S2.date); S2.tz = pi.tz; if (pi.sky) { S2.sky = pi.sky; S2.wx = (SKIES.find((x) => x[0] === pi.sky) || [])[1] + (pi.cloud != null ? ` (nuvens ${Math.round(pi.cloud)}%)` : ''); } else delete S2.wx; dayCache = null; sunChanged(); sunPanel(); return; }
+        sunChanged();
+      });
+    });
+  }
+  function setSunOpen(on) { st.sunOpen = on; const b = main.querySelector('[data-sunb]'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); sunPanel(); sunDial(); }
+
   function setLux(on) {
     st.lux = on;
     const b = main.querySelector('[data-lux]'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
@@ -335,7 +473,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
     const defs = [];
     const scene = sceneOf(shown); scn = scene; const cam = refCam(shown);
     readings = st.lux ? Object.fromEntries(shown.filter((x) => x.kind === 'person').map((q) => [q.id, reading(q, scene, cam)])) : null;
-    if (st.map3d) { m3?.update(modelEdit(shown, scene, cam)); foot(lab); animBar(); drawView(); luxPanel(); return; }
+    if (st.map3d) { m3?.update(modelEdit(shown, scene, cam)); foot(lab); animBar(); drawView(); luxPanel(); sunDial(); return; }
     let heatSvg = '';
     const hb = st.lux && heatBounds();
     if (hb) {
@@ -344,14 +482,14 @@ export function lightmapTool(main, p, tool, opts = {}) {
       if (key !== heatKey) { heat = heatImage(scene, { ...hb, cells: coarse ? 2500 : 9000, cam, camZ: cam ? camZ(cam) : 1.5, Ereq: luxFor(+ex.t, ex) }); heatKey = key; }
       heatSvg = `<image href="${heat.url}" x="${heat.x}" y="${heat.y}" width="${heat.w}" height="${heat.h}" preserveAspectRatio="none" pointer-events="none"/>`;
     }
-    const body = heatSvg + pathsSvg() + items.map((it) => itemSvg(it, lab[it.id], it.id === st.sel, defs)).join('');
+    const body = underSvg() + sunPatchSvg(shown) + heatSvg + pathsSvg() + items.map((it) => itemSvg(it, lab[it.id], it.id === st.sel, defs)).join('');
     svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
     svg.innerHTML = `<defs><pattern id="lmgrid-${tool.id}" width="${v.k}" height="${v.k}" patternUnits="userSpaceOnUse" x="${v.x}" y="${v.y}"><path d="M ${v.k} 0 L 0 0 0 ${v.k}" fill="none" stroke="rgba(244,241,232,0.08)" stroke-width="1"/></pattern>${defs.join('')}</defs>
       <rect width="${w}" height="${h}" fill="#101017"/><rect width="${w}" height="${h}" fill="url(#lmgrid-${tool.id})"/>
       <g data-world transform="translate(${v.x} ${v.y}) scale(${v.k})">${body}${handle}</g>`;
     drawnK = v.k;
     main.querySelector('.lm-scale i').style.width = v.k + 'px';
-    foot(lab); animBar(); drawView(); luxPanel();
+    foot(lab); animBar(); drawView(); luxPanel(); sunDial();
   }
   // marcas de movimento: linha tracejada com setas a meio de cada troço e as marcas numeradas (1 é onde começa)
   function pathsSvg() {
@@ -707,7 +845,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
         ${standSel(it, 'light')}
         ${modClothSel(it, g)}<p class="lm-read" data-read></p>${fld('notes', 'Notas', it.notes)}`;
     }
-    if (it.kind === 'natural') f = `<label class="mini">Tipo<select data-k="type">${Object.entries(NATURAL).map(([k, v]) => `<option value="${k}" ${k === it.type ? 'selected' : ''}>${v}</option>`).join('')}</select></label>${it.type === 'sol' ? `<label class="mini lm-range">Altura do sol <b data-out="elev">${it.elev ?? 35}°</b><input data-k="elev" type="range" min="2" max="90" step="1" value="${it.elev ?? 35}"></label>` : ''}
+    if (it.kind === 'natural') f = `<label class="mini">Tipo<select data-k="type">${Object.entries(NATURAL).map(([k, v]) => `<option value="${k}" ${k === it.type ? 'selected' : ''}>${v}</option>`).join('')}</select></label>${it.type === 'sol' && it.auto ? `<p class="small muted">Segue o <button type="button" class="link-btn small" data-opensun>Sol (onde e quando)</button>: ${esc(data.sun?.time || '')}, ${it.elev}° de altura, ${fmtLux(+it.lux || 0)}. Muda a hora lá.</p>` : it.type === 'sol' ? `<label class="mini lm-range">Altura do sol <b data-out="elev">${it.elev ?? 35}°</b><input data-k="elev" type="range" min="2" max="90" step="1" value="${it.elev ?? 35}"></label>` : ''}
       <label class="mini lm-range">Temperatura <b data-out="cct">${+it.cct || 5600}K</b><input data-k="cct" type="range" min="2000" max="12000" step="100" value="${+it.cct || 5600}"></label>
       <label class="mini lm-range">Força <b data-out="intensity">${Math.round(+it.intensity || 0)}%</b><input data-k="intensity" type="range" min="0" max="100" value="${+it.intensity || 0}"></label>${fld('notes', 'Notas (hora, direção…)', it.notes)}`;
     if (it.kind === 'person') f = `<label class="mini">Nome<input data-k="name" list="lm-chars" value="${esc(it.name || '')}"><datalist id="lm-chars">${characters.map((c) => `<option value="${esc(c)}">`).join('')}</datalist></label>${heightBlock(it)}<div class="lm-read lm-luz" data-read></div>${movBlock(it)}`;
@@ -748,6 +886,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
       });
     });
     box.querySelector('[data-norgb]')?.addEventListener('click', () => { hist.push('alterar'); delete it.rgb; draw(); save(); });
+    box.querySelector('[data-opensun]')?.addEventListener('click', () => setSunOpen(true));
     box.querySelectorAll('[data-addmod]').forEach((b) => b.addEventListener('click', () => addGearModal(p, { cat: 'modifier', onDone: async (row) => { gear = await loadGear(p.id); if (row && ON_LIGHT.concat(ACCESSORY).includes(row.specs?.mod)) { hist.push('alterar'); it[b.dataset.addmod === 'acc_id' && ACCESSORY.includes(row.specs?.mod) ? 'acc_id' : 'mod_id'] = row.id; save(); } draw(); } })));
     box.querySelectorAll('[data-ce]').forEach((inp) => inp.addEventListener('change', () => { const k2 = inp.dataset.ce; const v = k2 === 'wb' && inp.value === 'auto' ? 'auto' : Number(inp.value); hist.push('exposição'); setExpo(it, k2, v); draw(); save(); }));
     // plano da câmara e movimento
@@ -1026,6 +1165,8 @@ export function lightmapTool(main, p, tool, opts = {}) {
   main.querySelector('[data-fit]').addEventListener('click', fit);
   main.querySelector('[data-lux]').addEventListener('click', () => setLux(!st.lux));
   main.querySelector('[data-map3d]').addEventListener('click', () => setMap3d(!st.map3d));
+  main.querySelector('[data-sunb]').addEventListener('click', () => setSunOpen(!st.sunOpen));
+  main.querySelector('[data-sundial]').addEventListener('click', () => setSunOpen(true));
   // recomeçar: só a câmara do plano e os atores (os escolhidos no plano, ou os da cena); Ctrl+Z volta atrás
   main.querySelector('[data-reset]').addEventListener('click', async () => {
     if (data.items.length && !(await confirmBox('Recomeçar este mapa de luz? Fica só a câmara e os atores do plano. Dá para voltar atrás com Ctrl+Z.', 'Recomeçar'))) return;
@@ -1045,7 +1186,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
   main.querySelector('[data-pdf]').addEventListener('click', async () => {
     const url = await svgPng(svg, 2);
     const lab = labels();
-    exportMapPdf({ title: tool.title, project: p, img: url, legend: legendRows(lab), material: material(), power: powerInfo(), expo: expoPdf(), notes: data.notes || '' });
+    exportMapPdf({ title: tool.title, project: p, img: url, legend: legendRows(lab), material: material(), power: powerInfo(), expo: expoPdf(), notes: [sunOn() ? `Sol — ${data.sun.label || ''}, ${data.sun.date}\n${sunLine().split('</p>').map((x) => x.replace(/<[^>]+>/g, '').trim()).filter(Boolean).join('\n')}` : '', data.notes || ''].filter(Boolean).join('\n') });
   });
 
   // ligações ao plano e ao décor

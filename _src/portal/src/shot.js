@@ -58,6 +58,18 @@ export async function shotPage(main, p, id, base, cleanup) {
       </section>
     </div>`;
   pageButtons(main.querySelector('[data-pp]'), p, { type: 'shot', id: x.id, label: `Plano ${x.code || ''}`.trim() });
+  // sol do mapa de luz deste plano (onde e quando): de onde vem o sol em relação à câmara
+  if (x.lightmap_id) (async () => {
+    const { data: bd } = await sb.from('boards').select('data').eq('id', x.lightmap_id).maybeSingle(); const S = bd?.data?.sun; if (!S || !Number.isFinite(+S.lat)) return;
+    const m = await import('./sunplace.js'); const tz = S.tz || Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const sp = m.sunPos(m.zonedToUtc(S.date, S.time, tz), +S.lat, +S.lng); const d = m.dayInfo(S.date, +S.lat, +S.lng, tz);
+    const cams = (bd.data.items || []).filter((it) => it.kind === 'camera'); const cam = cams.find((it) => it.shot_id === x.id) || cams[0];
+    const b = cam && m.bearingOfRot(cam.rot || 0, +S.north || 0);
+    const day = new Date(S.date + 'T12:00:00').toLocaleDateString('pt-PT', { day: 'numeric', month: 'short' });
+    const el = document.createElement('p'); el.className = 'shot-sun small';
+    el.innerHTML = `<b>☀ ${esc(S.label || '')} · ${esc(day)} às ${esc(S.time)}</b> — ${sp.el > 0 ? `sol de ${m.rumo(sp.az)}, ${Math.round(sp.el)}° de altura` : 'sol abaixo do horizonte'}${cam ? ` · a câmara aponta para ${m.rumo(b)}: ${esc(m.sunVsCamera(sp.az, sp.el, b).txt)}` : ''}${d.goldenPm ? ` · golden hour ${esc(d.goldenPm)}` : ''}`;
+    main.querySelector('.shot-acts')?.after(el);
+  })().catch(() => {});
   offerActions(main, null, x.lightmap_id ? [] : [{ label: 'Mapa de luz', icon: ICON.bulb, title: 'Criar um mapa de luz para este plano', run: async () => (await import('./lmhub.js')).openShotLightmap(p, x, base) }]);
   inPanel(main.querySelector('[data-in]'), x, scene, chars || [], (props || []).filter((y) => !y.removed), base);
   // campos extra: rig / carro / prop (colunas do plano) ou um campo com nome à escolha (shots.extra)

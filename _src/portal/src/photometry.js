@@ -79,7 +79,7 @@ export function buildScene(items, { info, G }) {
     }
     if (it.kind === 'natural') {
       const lev = clamp(it.intensity == null || it.intensity === '' ? 100 : +it.intensity, 0, 100) / 100;
-      if (it.type === 'sol') { const el = rad(it.elev == null || it.elev === '' ? 35 : +it.elev); src.push({ id: it.id, kind: 'sun', E: 100000 * lev, r: [c * Math.cos(el), sn * Math.cos(el), -Math.sin(el)], cct: +it.cct || 5600 }); }
+      if (it.type === 'sol') { const el = rad(it.elev == null || it.elev === '' ? 35 : +it.elev); src.push({ id: it.id, kind: 'sun', E: (+it.lux > 0 ? +it.lux : 100000) * lev, r: [c * Math.cos(el), sn * Math.cos(el), -Math.sin(el)], cct: +it.cct || 5600 }); }
       else if (it.type === 'janela') src.push({ id: it.id, kind: 'light', x: it.x, y: it.y, z: 1.5, d: [c, sn, 0], I: 4000 * lev * 1.96, n: 1, area: 1.96, cap: true, from: 'estimado', shape: { w: 1.4, h: 1.4 }, cct: +it.cct || 6000, window: true });
       else src.push({ id: it.id, kind: 'sky', x: it.x, y: it.y, E: 10000 * lev, cct: +it.cct || 7000 });
     }
