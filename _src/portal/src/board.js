@@ -31,7 +31,7 @@ async function copyToSystem(it) {
 import { FONTS, SIZES, TEXT_COLORS, loadFonts, cleanHtml, fmtStyle } from './textfmt.js';
 export { FONTS, cleanHtml };
 
-export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom, onSelect, presence, embedded = false }) {
+export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom, onSelect, presence, embedded = false, canEdit = true }) {
   // embedded: o board dentro de uma página (pré-visualização). Só responde ao teclado, ao colar e à roda do rato
   // depois de se clicar dentro dele; fora disso a página faz scroll e cola normalmente.
   let active = !embedded;
@@ -206,6 +206,75 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     applyView();
   }
 
+  // ---------- filtro de imagens (etiquetas, cor, cena) ----------
+  // As imagens que não batem ficam esbatidas no sítio, sem desarrumar o board. A cor compara-se com a paleta de cada
+  // imagem, lida das miniaturas neste aparelho (refan.js, que só se carrega quando é preciso).
+  const flt = { tags: new Set(), color: null, scene: null };
+  const pals = new Map(); // id do cartão → paleta
+  const fltSubs = new Set();
+  let anP = null, anm = null, palsP = null, scP = null, viewerHook = null;
+  const anMod = () => (anP ||= import('./refan.js').then((m) => (anm = m)));
+  const fltOn = () => !!(flt.tags.size || flt.color || flt.scene);
+  const images = () => [...items.values()].filter((x) => x.kind === 'image' && x.data?.path);
+  const notifyFlt = () => fltSubs.forEach((f) => { try { f(); } catch { /* quem ouve não pode partir o board */ } });
+  const scenesP = () => (scP ||= sb.from('scenes').select('id, number, heading, position').eq('project_id', projectId).order('position').then(({ data }) => data || [], () => []));
+  function fltMatch(it) {
+    if (it.kind !== 'image' || !it.data?.path) return false;
+    const d = it.data;
+    for (const t of flt.tags) if (!(d.tags || []).includes(t)) return false;
+    if (flt.scene && (d.scene || '_') !== flt.scene) return false;
+    if (flt.color) { const pl = pals.get(it.id); if (!pl || !anm || anm.colorDistance(pl, flt.color.lab) > 0.09) return false; }
+    return true;
+  }
+  function applyFilter() {
+    const on = fltOn();
+    world.classList.toggle('filtering', on);
+    world.querySelectorAll('.card').forEach((el) => { const it = items.get(el.dataset.id); el.classList.toggle('hit', on && !!it && fltMatch(it)); });
+    notifyFlt();
+  }
+  // paletas de todas as imagens (as que já se leram ficam guardadas neste aparelho): 3 de cada vez
+  function loadPals(onStep) {
+    if (palsP) return palsP;
+    palsP = (async () => {
+      const m = await anMod();
+      const list = images(), todo = list.filter((it) => !pals.has(it.id));
+      let n = list.length - todo.length; onStep?.(n, list.length);
+      const src = (it) => (it.data.thumb && !/\.gif$/i.test(it.data.path) ? it.data.thumb : it.data.path);
+      const need = todo.map(src).filter((x) => !urls[x]);
+      if (need.length) urls = { ...urls, ...(await signedUrls(need)) };
+      let i = 0;
+      const worker = async () => { while (i < todo.length) { const it = todo[i++]; const u = urls[src(it)]; try { if (u) pals.set(it.id, await m.paletteOf(it.data.path, u)); } catch { /* imagem que não se lê */ } onStep?.(++n, list.length); } };
+      await Promise.all([worker(), worker(), worker()]);
+      return pals;
+    })().finally(() => { palsP = null; });
+    return palsP;
+  }
+  async function setFilter(f) {
+    if (f.color) { const m = await anMod(); await loadPals(); flt.color = { hex: String(f.color).toUpperCase(), lab: m.hexToLab(f.color) }; } else if ('color' in f) flt.color = null;
+    if ('tags' in f) flt.tags = new Set(f.tags || []);
+    if ('scene' in f) flt.scene = f.scene || null;
+    applyFilter();
+  }
+  // etiquetas e cena de uma imagem (painel de análise)
+  function setImgData(it, patch) {
+    const cur = items.get(it.id) || it; mark(cur, 'tags');
+    const d = { ...(cur.data || {}), ...patch };
+    Object.keys(patch).forEach((k) => { if (patch[k] == null || (Array.isArray(patch[k]) && !patch[k].length)) delete d[k]; });
+    cur.data = d; cardEl(cur); save(cur, ['data'], 250); applyFilter();
+  }
+  // a paleta de uma imagem passa a cartão Paleta, ao lado da imagem
+  async function paletteCard(it, colors) {
+    const w = Math.max(MIN.palette[0], 28 + colors.length * 70 + 40), h = SIZE.palette[1], g = 30;
+    const title = it.data?.caption ? `Paleta · ${it.data.caption}`.slice(0, 60) : 'Paleta';
+    // o primeiro sítio livre à volta da imagem: por baixo, à direita, à esquerda, por cima (senão, por baixo de tudo)
+    const free = (x, y) => ![...items.values()].some((o) => o.id !== it.id && x < o.x + o.w + 10 && x + w + 10 > o.x && y < o.y + o.h + 10 && y + h + 10 > o.y);
+    const tries = [[it.x, it.y + it.h + g], [it.x + it.w + g, it.y], [it.x - w - g, it.y], [it.x, it.y - h - g]];
+    let [x, y] = tries.find(([a, b]) => free(a, b)) || [it.x, Math.max(...[...items.values()].map((o) => o.y + o.h)) + g];
+    if (it.data?.col) [x, y] = [it.x + it.w + g + 300, it.y]; // imagem numa coluna: ao lado da coluna, para não entrar nela
+    const ins = await create('palette', { x: x + w / 2, y: y + h / 2 }, { title, colors }, [w, h]);
+    if (ins) toast('Paleta posta no board, junto da imagem.');
+  }
+
   // ---------- desenhar cartões ----------
   let urls = {};
   // Imagens: no board mostra-se uma miniatura (data.thumb, ~480 px); a imagem inteira só quando o cartão fica grande
@@ -307,6 +376,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     else if (bg && it.kind === 'board') el.style.setProperty('--tile', bg);
     else if (bg) el.style.background = bg;
     el.classList.toggle('sel', st.sel === it.id);
+    el.classList.toggle('hit', fltOn() && fltMatch(it));
     const lk = lockedBy(it.id);
     el.classList.toggle('card-locked', !!lk);
     if (lk) { el.style.setProperty('--lk', lk.color || '#F08A24'); el.dataset.lockName = lk.name; } else delete el.dataset.lockName;
@@ -453,7 +523,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     if (op.t === 'upd') {
       const it = items.get(op.id); if (!it) return null;
       const now = snap(it); Object.assign(it, JSON.parse(JSON.stringify(op.before)));
-      cardEl(it); save(it, ['x', 'y', 'w', 'h', 'z', 'data']);
+      cardEl(it); save(it, ['x', 'y', 'w', 'h', 'z', 'data']); viewerHook?.(it); if (it.kind === 'image') applyFilter();
       return { ...op, before: now };
     }
     const insert = (op.t === 'add') === (dir === 'redo');
@@ -488,6 +558,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     if (error) { toast('Não foi possível criar: ' + error.message); return null; }
     items.set(ins.id, ins); cardEl(ins); select(ins.id);
     record({ t: 'add', row: rowOf(ins) });
+    if (kind === 'image') notifyFlt();
     if (kind !== 'column' && colUnder(ins)) dropInColumn(ins);
     return ins;
   }
@@ -882,32 +953,116 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   });
 
   // ver uma imagem em grande (duplo clique): setas/← → passam às outras imagens do board, Esc fecha,
-  // clique na imagem alterna entre caber no ecrã e tamanho real
+  // clique na imagem alterna entre caber no ecrã e tamanho real.
+  // "Análise" (A) abre ao lado a paleta, a leitura da luz, os monitores e as etiquetas (refan.js); "Falsa cor" (F)
+  // troca a imagem pela falsa cor. Com qualquer um ligado, o rato por cima da imagem é um fotómetro de ponto.
   async function openViewer(start) {
     const list = [...items.values()].filter((x) => x.kind === 'image' && x.data?.path).sort((a, b) => (Math.abs(a.y - b.y) > 40 ? a.y - b.y : a.x - b.x));
     let i = Math.max(0, list.findIndex((x) => x.id === start.id));
     const ov = document.createElement('div'); ov.className = 'bv'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', 'Imagem');
-    ov.innerHTML = `<div class="bv-top"><span class="bv-n"></span><span class="bv-cap"></span><span class="bv-act"><button type="button" class="bv-b" data-cap>Legenda</button><a class="bv-b" data-dl target="_blank" rel="noopener">Abrir original</a><button type="button" class="bv-b bv-x" data-x aria-label="Fechar">✕</button></span></div>
-      <button type="button" class="bv-nav prev" data-prev aria-label="Anterior">‹</button><div class="bv-stage"><img alt="" draggable="false"></div><button type="button" class="bv-nav next" data-next aria-label="Seguinte">›</button>`;
+    ov.innerHTML = `<div class="bv-top"><span class="bv-n"></span><span class="bv-cap"></span><span class="bv-act"><button type="button" class="bv-b" data-an aria-pressed="false" title="Paleta, leitura da luz, monitores e etiquetas (A)">${ICON.palette}<span>Análise</span></button><button type="button" class="bv-b" data-fc aria-pressed="false" title="Falsa cor (F)">Falsa cor</button><button type="button" class="bv-b" data-cap>Legenda</button><a class="bv-b" data-dl target="_blank" rel="noopener">Abrir original</a><button type="button" class="bv-b bv-x" data-x aria-label="Fechar">✕</button></span></div>
+      <button type="button" class="bv-nav prev" data-prev aria-label="Anterior">‹</button><div class="bv-stage"><img alt="" draggable="false"></div><button type="button" class="bv-nav next" data-next aria-label="Seguinte">›</button>
+      <aside class="bv-an" aria-label="Análise da imagem" hidden></aside><div class="bv-leg" hidden></div><div class="bv-spot" hidden></div>`;
     document.body.append(ov);
-    const img = ov.querySelector('img'), stageEl = ov.querySelector('.bv-stage');
+    const img = ov.querySelector('img'), stageEl = ov.querySelector('.bv-stage'), anBox = ov.querySelector('.bv-an'), leg = ov.querySelector('.bv-leg'), spotEl = ov.querySelector('.bv-spot');
+    let anOn = (() => { try { return localStorage.getItem('bv-an') === '1'; } catch { return false; } })();
+    let fcOn = false, ph = null, fcUrl = null, curPx = null, dead = false;
+    const cur = () => list[i];
+    const fullUrl = async (it) => { let u = urls[it.data.path]; if (!u) { urls = { ...urls, ...(await signedUrls([it.data.path])) }; u = urls[it.data.path]; } return u; };
+    const smallUrl = async (it) => { const p = it.data.thumb && !/\.gif$/i.test(it.data.path) ? it.data.thumb : it.data.path; if (!urls[p]) urls = { ...urls, ...(await signedUrls([p])) }; return urls[p] || fullUrl(it); };
+    const setBtns = () => {
+      ov.classList.toggle('an', anOn); anBox.hidden = !anOn;
+      ov.querySelector('[data-an]').setAttribute('aria-pressed', String(anOn)); ov.querySelector('[data-an]').classList.toggle('on', anOn);
+      ov.querySelector('[data-fc]').setAttribute('aria-pressed', String(fcOn)); ov.querySelector('[data-fc]').classList.toggle('on', fcOn);
+      leg.hidden = !fcOn; if (fcOn && anm) leg.innerHTML = anm.legendHtml();
+      if (!anOn && !fcOn) spotEl.hidden = true;
+    };
+    async function mountAn(it) {
+      ph?.destroy(); ph = null;
+      if (!anOn) return;
+      anBox.innerHTML = '<p class="ra-wait">A ler a imagem…</p>';
+      const m = await anMod(); const [u, scenes] = await Promise.all([smallUrl(it), scenesP()]);
+      if (dead || !anOn || cur() !== it) return;
+      ph = m.analysisPanel(anBox, {
+        key: it.data.path, url: u, data: it.data, scenes, canEdit,
+        onData: (patch) => setImgData(it, patch),
+        onPalette: (colors) => paletteCard(it, colors),
+        onFindColor: async (hex) => {
+          close(); await setFilter({ color: hex });
+          const n = images().filter(fltMatch).length;
+          toast(n > 1 ? `${n} imagens do board têm uma cor perto de ${hex}. As outras ficaram esbatidas.` : `Só esta imagem tem uma cor perto de ${hex}.`);
+        },
+      });
+    }
+    async function loadSpot(it) {
+      curPx = null;
+      if (!anOn && !fcOn) return;
+      try { const m = await anMod(); const p = await m.loadPixels(it.data.path, await smallUrl(it), 640); if (cur() === it) curPx = p; } catch { /* sem fotómetro */ }
+    }
+    async function applyFc(it) {
+      if (!fcOn) return;
+      try {
+        const m = await anMod(); const px = await m.loadPixels(it.data.path, await fullUrl(it), 1600);
+        if (dead || !fcOn || cur() !== it) return;
+        const cv = document.createElement('canvas'); cv.width = px.width; cv.height = px.height; cv.getContext('2d').putImageData(m.falseColor(px), 0, 0);
+        const blob = await new Promise((r) => cv.toBlob(r, 'image/webp', 0.92)); cv.width = cv.height = 0;
+        if (dead || !fcOn || cur() !== it || !blob) return;
+        if (fcUrl) URL.revokeObjectURL(fcUrl);
+        fcUrl = URL.createObjectURL(blob); img.src = fcUrl;
+      } catch { toast('Não deu para ler esta imagem.'); }
+    }
     const show = async () => {
-      const it = list[i]; ov.classList.remove('real');
+      const it = cur(); ov.classList.remove('real'); spotEl.hidden = true;
       ov.querySelector('.bv-n').textContent = list.length > 1 ? `${i + 1} / ${list.length}` : '';
       ov.querySelector('.bv-cap').textContent = it.data.caption || '';
-      let u = urls[it.data.path]; if (!u) { urls = { ...urls, ...(await signedUrls([it.data.path])) }; u = urls[it.data.path]; }
+      const u = await fullUrl(it);
+      if (cur() !== it) return;
       img.src = u || ''; ov.querySelector('[data-dl]').href = u || '#';
       ov.querySelector('[data-prev]').hidden = ov.querySelector('[data-next]').hidden = list.length < 2;
+      setBtns(); mountAn(it); applyFc(it); loadSpot(it);
     };
+    // outra pessoa (ou o desfazer) mudou as etiquetas desta imagem: o painel acompanha
+    viewerHook = (row) => { if (cur()?.id === row.id) { list[i] = items.get(row.id) || row; ph?.update(list[i].data || {}); } };
     const go = (d) => { if (list.length < 2) return; i = (i + d + list.length) % list.length; show(); };
-    const close = () => { ov.remove(); document.removeEventListener('keydown', key, true); };
-    const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } else if (e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); go(1); } else if (e.key === 'ArrowLeft') { e.preventDefault(); e.stopPropagation(); go(-1); } };
+    const toggleAn = () => { anOn = !anOn; try { localStorage.setItem('bv-an', anOn ? '1' : '0'); } catch { /* sem armazenamento */ } setBtns(); mountAn(cur()); loadSpot(cur()); };
+    const toggleFc = async () => {
+      fcOn = !fcOn; if (fcOn) await anMod();
+      setBtns();
+      if (fcOn) applyFc(cur()); else { if (fcUrl) URL.revokeObjectURL(fcUrl); fcUrl = null; img.src = await fullUrl(cur()); }
+      loadSpot(cur());
+    };
+    const close = () => { dead = true; ph?.destroy(); if (fcUrl) URL.revokeObjectURL(fcUrl); viewerHook = null; ov.remove(); document.removeEventListener('keydown', key, true); };
+    const key = (e) => {
+      if (e.target.closest?.('.bv-an') && /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); e.target.blur(); } return; }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); go(1); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); e.stopPropagation(); go(-1); }
+      else if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'a' || e.key === 'A')) { e.preventDefault(); e.stopPropagation(); toggleAn(); }
+      else if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'f' || e.key === 'F')) { e.preventDefault(); e.stopPropagation(); toggleFc(); }
+    };
     document.addEventListener('keydown', key, true);
     ov.querySelector('[data-x]').onclick = close;
     ov.querySelector('[data-prev]').onclick = () => go(-1);
     ov.querySelector('[data-next]').onclick = () => go(1);
-    ov.querySelector('[data-cap]').onclick = () => { const it = list[i]; close(); editCaption(it); };
+    ov.querySelector('[data-an]').onclick = toggleAn;
+    ov.querySelector('[data-fc]').onclick = toggleFc;
+    ov.querySelector('[data-cap]').onclick = () => { const it = cur(); close(); editCaption(it); };
     stageEl.addEventListener('click', (e) => { if (e.target === img) ov.classList.toggle('real'); else close(); });
+    // fotómetro de ponto: IRE e distância em stops ao cinzento 18%
+    const meter = (e) => {
+      if ((!anOn && !fcOn) || e.target !== img || !curPx || !anm) { spotEl.hidden = true; return; }
+      const r = img.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;
+      if (fx < 0 || fy < 0 || fx > 1 || fy > 1) { spotEl.hidden = true; return; }
+      const sp = anm.spot(curPx, Math.round(fx * (curPx.width - 1)), Math.round(fy * (curPx.height - 1)), Math.max(1, Math.round(curPx.width / 320)));
+      if (!sp) return;
+      spotEl.hidden = false;
+      spotEl.innerHTML = `<b>${Math.round(sp.ire)} IRE</b> · ${sp.stops >= 0 ? '+' : '−'}${Math.abs(sp.stops).toLocaleString('pt-PT', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} stops do cinzento<br><i style="background:${sp.hex}"></i>${sp.hex}`;
+      let x = e.clientX + 16, y = e.clientY + 16;
+      if (x > innerWidth - 250) x = e.clientX - 250; if (y > innerHeight - 60) y = e.clientY - 64;
+      spotEl.style.left = x + 'px'; spotEl.style.top = y + 'px';
+    };
+    stageEl.addEventListener('pointermove', meter); stageEl.addEventListener('pointerdown', meter);
+    stageEl.addEventListener('pointerleave', () => { spotEl.hidden = true; });
     // telemóvel: deslizar para o lado
     let sx = null; stageEl.addEventListener('touchstart', (e) => { sx = e.touches[0].clientX; }, { passive: true });
     stageEl.addEventListener('touchend', (e) => { if (sx == null) return; const dx = e.changedTouches[0].clientX - sx; sx = null; if (Math.abs(dx) > 50) go(dx < 0 ? 1 : -1); });
@@ -1111,6 +1266,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     if (it.kind !== 'board') record({ t: 'del', row: rowOf(it) });
     const mem = it.kind === 'column' ? members(it.id) : [];
     items.delete(it.id); world.querySelector(`[data-id="${it.id}"]`)?.remove(); st.sel = null; placeBar();
+    if (it.kind === 'image') { pals.delete(it.id); notifyFlt(); }
     mem.forEach((m) => { const d = { ...(m.data || {}) }; delete d.col; delete d.ci; m.data = d; save(m, ['data']); });
     if (it.data?.col) layoutCol(items.get(it.data.col));
     const { error } = await sb.from('board_items').delete().eq('id', it.id);
@@ -1141,16 +1297,16 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     .on('postgres_changes', { event: 'INSERT', schema: DB_SCHEMA, table: 'board_items', filter: `board_id=eq.${boardId}` }, async ({ new: row }) => {
       if (items.has(row.id)) return;
       if ((row.kind === 'image' || row.kind === 'audio') && row.data?.path) urls = { ...urls, ...(await signedUrls([row.data.path])) };
-      items.set(row.id, row); cardEl(row);
+      items.set(row.id, row); cardEl(row); if (row.kind === 'image') notifyFlt();
     })
     .on('postgres_changes', { event: 'UPDATE', schema: DB_SCHEMA, table: 'board_items', filter: `board_id=eq.${boardId}` }, ({ new: row }) => {
       if (st.drag?.id === row.id || st.editing?.id === row.id || saveT.has(row.id)) return;
       const cur = items.get(row.id); if (!cur) return;
       if (cur.updated_at && row.updated_at && row.updated_at < cur.updated_at) return;
-      items.set(row.id, row); cardEl(row);
+      items.set(row.id, row); cardEl(row); if (row.kind === 'image') { viewerHook?.(row); notifyFlt(); }
     })
     .on('postgres_changes', { event: 'DELETE', schema: DB_SCHEMA, table: 'board_items' }, ({ old }) => {
-      if (old?.id && items.has(old.id)) { items.delete(old.id); world.querySelector(`[data-id="${old.id}"]`)?.remove(); }
+      if (old?.id && items.has(old.id)) { items.delete(old.id); pals.delete(old.id); world.querySelector(`[data-id="${old.id}"]`)?.remove(); notifyFlt(); }
     })
     .subscribe();
 
@@ -1233,6 +1389,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     renderAll();
     relayoutAllCols();
     pdfPending();
+    notifyFlt();
     setTimeout(() => backfillThumbs(), 2500);
     st.viewReady = true;
     if (savedView) { st.view = { ...savedView }; applyView(); } else fit();
@@ -1256,6 +1413,13 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     worldAt: (cx, cy) => { const r = stage.getBoundingClientRect(); return cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom ? toWorld(cx, cy) : null; },
     setColor: (c, delay) => setBg(c, delay),
     get zoom() { return st.view.k; },
+    // filtro das imagens (boardfilter.js)
+    images: () => images().map((it) => ({ id: it.id, data: it.data })),
+    filter: () => ({ tags: [...flt.tags], color: flt.color?.hex || null, scene: flt.scene }),
+    setFilter, matches: () => images().filter(fltMatch).length,
+    loadPals: (cb) => loadPals(cb).then(() => new Map(pals)),
+    onFilter: (f) => { fltSubs.add(f); return () => fltSubs.delete(f); },
+    scenes: () => scenesP(),
     destroy() {
       st.dead = true; dc?.cancel(); commitEdit(); flushItems();
       pending.forEach((it) => cleanupFiles(it)); pending.clear(); offLocks && offLocks(); presence?.setCard(null);

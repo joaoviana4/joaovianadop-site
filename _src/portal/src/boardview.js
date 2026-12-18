@@ -49,7 +49,7 @@ export function boardPreview(el, p, { boardId, title = 'Board', href, base, heig
   });
   rs.addEventListener('dblclick', () => { box.style.height = `${height}px`; saveH(height); });
 
-  const b = mountBoard(el.querySelector('.bp-root'), { projectId: p.id, boardId, embedded: true, onOpenBoard: (id) => { location.hash = `${base}/b/${id}`; } });
+  const b = mountBoard(el.querySelector('.bp-root'), { projectId: p.id, boardId, embedded: true, canEdit: p.canEdit !== false, onOpenBoard: (id) => { location.hash = `${base}/b/${id}`; } });
   el.querySelector('[data-bprm]')?.addEventListener('click', () => onRemove());
   // sai sozinho quando a página muda ou o elemento desaparece
   let dead = false;

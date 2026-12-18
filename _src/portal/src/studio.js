@@ -1826,7 +1826,7 @@ async function boardView(projectId, boardId) {
   const { mountBoard } = await boardMod;
   if (!app.querySelector('.pv-board')) return;
   const board = mountBoard(app.querySelector('.pv-board'), {
-    projectId: p.id, boardId: cur.id, presence: bp,
+    projectId: p.id, boardId: cur.id, presence: bp, canEdit: p.canEdit !== false,
     onOpenBoard: (id) => go(`${base}/b/${id}`),
     onUp: async () => {
       if (cur.parent_id) return go(`${base}/b/${cur.parent_id}`);
@@ -1844,6 +1844,8 @@ async function boardView(projectId, boardId) {
     },
   });
   onCleanup(() => board.destroy());
+  // filtrar as imagens (etiquetas, cor, cena): o botão aparece no canto quando o board tem imagens
+  import('./boardfilter.js').then((m) => { if (!app.querySelector('.pv-board')) return; onCleanup(m.mountBoardFilter(app.querySelector('.pv'), board)); }).catch(() => {});
 
   // ferramentas: clicar junta no centro; arrastar para o board junta onde se largar
   app.querySelectorAll('[data-tool]').forEach((x) => {
