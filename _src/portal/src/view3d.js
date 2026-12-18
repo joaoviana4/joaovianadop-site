@@ -214,7 +214,7 @@ export async function create3d(host, { onStatus = () => {}, edit = false, onPick
   function size() {
     const r = host.getBoundingClientRect(); const aspect = model?.cam?.aspect || 16 / 9;
     w = Math.max(160, Math.round(r.width)); h = edit ? Math.max(160, Math.round(r.height)) : Math.round(w / aspect);
-    if (edit) { camera.aspect = w / h; camera.updateProjectionMatrix(); }
+    if (edit) { camera.aspect = w / h; camera.updateProjectionMatrix(); if (lock) applyLock(); }
     renderer.setSize(w, h); draw();
   }
   const ro = new ResizeObserver(size); ro.observe(host);
@@ -232,7 +232,7 @@ export async function create3d(host, { onStatus = () => {}, edit = false, onPick
     controls = new OrbitControls(camera, renderer.domElement);
     controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.PAN };
     controls.zoomToCursor = true; controls.screenSpacePanning = true; controls.maxPolarAngle = Math.PI * 0.495;
-    controls.addEventListener('change', () => { if (mode === 'render') stopRender(true); draw(); });
+    controls.addEventListener('change', () => { if (mode === 'render') stopRender(true); if (lock && !progMove) { lock = null; applyLock(); } draw(); });
     giz = new THREE.Group(); scene.add(giz);
     labelsBox = document.createElement('div'); labelsBox.className = 'v3-labs'; host.append(labelsBox);
     host.tabIndex = 0;
@@ -247,13 +247,30 @@ export async function create3d(host, { onStatus = () => {}, edit = false, onPick
     const ext = Math.max(4, Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
     controls.target.copy(P3(cx, cy, 1)); camera.position.copy(P3(cx + ext * 0.45, cy + ext * 0.95, ext * 0.75 + 2)); controls.update();
   }
+  // ver pela câmara do mapa: mesma posição, direção e objetiva; uma moldura com o formato da imagem (o resto escurece)
+  let lock = null, progMove = false;
+  const frameEl = edit ? Object.assign(document.createElement('div'), { className: 'v3-frame', hidden: true }) : null; if (frameEl) host.append(frameEl);
+  function applyLock() {
+    if (!frameEl) return;
+    if (!lock) { frameEl.hidden = true; if (camera.fov !== 45) { camera.fov = 45; camera.updateProjectionMatrix(); } return; }
+    const A = lock.aspect || 16 / 9; let fw, fh;
+    if (w / h > A) { fh = h; fw = h * A; camera.fov = lock.fov; } else { fw = w; fh = w / A; camera.fov = (2 * Math.atan(Math.tan(rad(lock.fov / 2)) * (h / fh)) * 180) / Math.PI; }
+    camera.updateProjectionMatrix(); frameEl.hidden = false; frameEl.style.width = `${Math.round(fw)}px`; frameEl.style.height = `${Math.round(fh)}px`; frameEl.dataset.lab = lock.lab || '';
+  }
+  function viewCam(id) {
+    if (!controls || !model) return; const C = (model.cams || []).find((c) => c.id === id) || (model.cams || []).find((c) => c.id === model.camId) || (model.cams || [])[0]; if (!C) return;
+    const p0 = P3(C.x, C.y, C.z); camera.position.copy(p0); controls.target.copy(p0.clone().add(dirOf(C.rot, C.tilt).multiplyScalar(3)));
+    lock = { id: C.id, aspect: C.aspect, fov: C.fov, lab: model.labels?.[C.id] || '' }; applyLock();
+    progMove = true; controls.update(); progMove = false; draw();
+  }
   function setView(k) {
+    if (k === '0') { viewCam(null); return; }
+    if (lock) { lock = null; applyLock(); }
     if (!controls) return; const t = controls.target, d = Math.max(3, camera.position.distanceTo(t));
     if (k === '7') camera.position.set(t.x, t.y + d, t.z + 0.001);
     if (k === '1') camera.position.set(t.x, t.y, t.z + d);
     if (k === '3') camera.position.set(t.x + d, t.y, t.z);
-    if (k === '0' && model?.cam) { const C = model.cam; const p0 = P3(C.x, C.y, C.z); camera.position.copy(p0); t.copy(p0.clone().add(dirOf(C.rot, C.tilt).multiplyScalar(3))); camera.fov = C.fov; camera.updateProjectionMatrix(); }
-    else if (camera.fov !== 45) { camera.fov = 45; camera.updateProjectionMatrix(); }
+    if (camera.fov !== 45) { camera.fov = 45; camera.updateProjectionMatrix(); }
     controls.update(); draw();
   }
   function editExtras(m) {
@@ -419,6 +436,7 @@ export async function create3d(host, { onStatus = () => {}, edit = false, onPick
       if (!syncRaf) syncRaf = requestAnimationFrame(() => { syncRaf = 0; sync(); });
     },
     view(k) { setView(k); },
+    viewCam(id) { viewCam(id); },
     render() { if (mode === 'render') stopRender(); else startRender(); },
     get rendering() { return mode === 'render'; },
     setTarget(n) { target = n; },

@@ -86,6 +86,13 @@ L1 = lastSave().find((i) => i.id === 'l1'); ok(L1.rot === rot0, `R + Esc não mu
 await pg.keyboard.press('7'); await pg.waitForTimeout(400); await pg.screenshot({ path: `${SHOTS}/m3-2-cima.png` });
 await pg.keyboard.press('0'); await pg.waitForTimeout(400); await pg.screenshot({ path: `${SHOTS}/m3-3-camara.png` });
 await pg.keyboard.press('1'); await pg.waitForTimeout(400);
+// ver pela câmara: moldura com o formato da imagem; rodar a vista tira a moldura
+await pg.selectOption('[data-m3cam]', 'c1'); await pg.waitForTimeout(500);
+const fr = await pg.evaluate(() => { const f = document.querySelector('.v3-frame'); if (!f || f.hidden) return null; const r = f.getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height), lab: f.dataset.lab }; });
+ok(fr && Math.abs(fr.w / fr.h - 16 / 9) < 0.03 && fr.lab === '1.1', `ver pela câmara 1.1: moldura ${fr && `${fr.w}×${fr.h}`} (${fr?.lab})`);
+await pg.screenshot({ path: `${SHOTS}/m3-cam.png` });
+await pg.keyboard.press('1'); await pg.waitForTimeout(300);
+ok(await pg.evaluate(() => document.querySelector('.v3-frame')?.hidden), 'outra vista tira a moldura');
 await pg.screenshot({ path: `${SHOTS}/m3-4-tr.png`, clip: cv });
 // render: não pára por redesenhos que não mudam a cena (escolher outra coisa)
 await pg.click('[data-m3r]'); await pg.waitForFunction(() => /passagens/.test(document.querySelector('[data-m3s]')?.textContent || ''), null, { timeout: 120000 }).catch(() => {});
