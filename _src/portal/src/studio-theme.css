@@ -1713,3 +1713,41 @@ button.ov-chip:hover { border-color: color-mix(in srgb, var(--tc, var(--text)) 5
 .lmh-h { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .lmh-h .btn { margin-left: auto; }
 @media (max-width: 700px) { .lm-cv { top: auto; bottom: 190px; } .lm-tl { bottom: 100px; width: calc(100vw - 16px); } .lm-tl-w { width: auto; flex: 1; } .lm-tl-n { display: none; } }
+
+/* Mapa de luz: Lux (lux na cara, diafragma, mapa de calor) */
+.lm-ab.on, .lm-ab.on:hover { background: #2E9E5B; border-color: #2E9E5B; color: #fff; }
+.lm-lux { position: absolute; left: 12px; bottom: 36px; z-index: 11; width: 304px; padding: 10px 12px 8px; border-radius: 14px; background: rgba(16, 16, 22, .94); border: 1px solid rgba(255, 255, 255, .1); box-shadow: 0 18px 50px rgba(0, 0, 0, .35); color: #f4f1e8; backdrop-filter: blur(8px); font-size: 12px; }
+.lm-lux-h { display: flex; align-items: baseline; gap: 6px; cursor: pointer; user-select: none; }
+.lm-lux.min { width: auto; padding: 6px 8px 6px 12px; }
+.lm-lux.min .lm-lux-h { align-items: center; }
+.lm-lux.min .lm-lux-f, .lm-lux.min [data-luxdyn], .lm-lux.min .lm-lux-n { display: none; }
+.lm-lux.min .lm-lux-h span { color: #f4f1e8; font-weight: 600; }
+.lm-lux-h b { font-size: 13px; }
+.lm-lux-h span { color: rgba(244, 241, 232, .6); flex: 1; }
+.lm-lux-f { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; margin: 8px 0 6px; }
+.lm-lux-f label { display: flex; flex-direction: column; gap: 2px; font-size: 10.5px; color: rgba(244, 241, 232, .6); }
+.lm-lux-f input, .lm-lux-f select { width: 100%; min-width: 0; height: 28px; padding: 0 4px; border-radius: 7px; border: 1px solid rgba(255, 255, 255, .14); background: rgba(255, 255, 255, .05); color: #f4f1e8; font: inherit; font-size: 12px; }
+.lm-lux-f select option { color: #111; }
+.lm-lux-req { margin: 0 0 6px; }
+.lm-lux-req small { display: block; color: rgba(244, 241, 232, .55); font-size: 11px; }
+.lm-lux-b { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 2px; }
+.lm-lux-b span { display: flex; flex-direction: column; align-items: center; gap: 1px; font-variant-numeric: tabular-nums; }
+.lm-lux-b i { width: 100%; height: 10px; border-radius: 3px; }
+.lm-lux-b b { font-size: 11px; }
+.lm-lux-b small { font-size: 9.5px; color: rgba(244, 241, 232, .6); white-space: nowrap; }
+.lm-lux-n { margin: 6px 0 0; font-size: 10.5px; color: rgba(244, 241, 232, .5); }
+.lm-luz .lm-luz-h { color: var(--text); font-weight: 700; }
+.lm-luz-h small { font-weight: 400; color: var(--muted); }
+.lm-luz-v { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.lm-luz-v b { font-size: 15px; }
+.lm-luz-v em { font-style: normal; font-size: 11.5px; padding: 1px 7px; border-radius: 99px; background: color-mix(in srgb, var(--c) 22%, transparent); color: var(--text); border: 1px solid color-mix(in srgb, var(--c) 60%, transparent); }
+.lm-luz-p { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.lm-luz-p li { display: grid; grid-template-columns: 78px minmax(0, 1fr) 60px; align-items: center; gap: 6px; }
+.lm-luz-p li > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lm-luz-p li > i { height: 6px; border-radius: 99px; background: rgba(244, 241, 232, .08); overflow: hidden; }
+.lm-luz-p li > i > i { display: block; height: 100%; background: #E3D33F; border-radius: 99px; }
+.lm-luz-p b { text-align: right; font-variant-numeric: tabular-nums; }
+.lm-cv-x2 { margin: 4px 0 0; display: flex; gap: 10px; flex-wrap: wrap; font-size: 12px; color: rgba(244, 241, 232, .75); }
+.lm-cv-x2 b { color: #fff; }
+.lm-cv-x2 i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
+@media (max-width: 700px) { .lm-lux { left: 8px; right: 8px; width: auto; bottom: auto; top: 160px; z-index: 12; } .lm-lux.min { left: auto; right: 8px; } .lm-lux.min .lm-lux-h b { font-size: 12px; } }

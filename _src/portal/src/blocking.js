@@ -174,7 +174,7 @@ export function camView(cam, items, { G, sensors, labels = {}, W = 380 } = {}) {
   }
 
   // luzes e outras câmaras que entram no plano
-  const lights = [], cams = [];
+  const lights = [], lightIds = [], cams = [];
   for (const it of items) {
     if ((it.kind !== 'light' && it.kind !== 'camera' && it.kind !== 'stand') || it.id === cam.id) continue;
     const z = it.height == null || it.height === '' ? (it.kind === 'camera' ? 1.5 : 2.2) : +it.height;
@@ -183,7 +183,7 @@ export function camView(cam, items, { G, sensors, labels = {}, W = 380 } = {}) {
     if (!inside || it.kind === 'stand') continue;
     const lab = labels[it.id] || (it.kind === 'light' ? 'Luz' : 'Câmara');
     const size = Math.max(3, Math.min(16, 40 / q.d));
-    if (it.kind === 'light') lights.push(lab); else cams.push(lab);
+    if (it.kind === 'light') { lights.push(lab); lightIds.push(it.id); } else cams.push(lab);
     objs.push({ d: q.d, svg: it.kind === 'light'
       ? `<circle cx="${s.x.toFixed(1)}" cy="${s.y.toFixed(1)}" r="${(size * 2.2).toFixed(1)}" fill="url(#cvglow)"/><circle cx="${s.x.toFixed(1)}" cy="${s.y.toFixed(1)}" r="${(size * 0.6).toFixed(1)}" fill="#fff6d8"/><text x="${s.x.toFixed(1)}" y="${(s.y - size - 4).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="700" fill="#FFD27A" font-family="Archivo, sans-serif">${esc(lab)}</text>`
       : `<rect x="${(s.x - size).toFixed(1)}" y="${(s.y - size * 0.6).toFixed(1)}" width="${(size * 2).toFixed(1)}" height="${(size * 1.2).toFixed(1)}" rx="2" fill="#1E2AD4" stroke="#fff" stroke-width="0.8"/><text x="${s.x.toFixed(1)}" y="${(s.y - size - 4).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="700" fill="#9DB0FF" font-family="Archivo, sans-serif">${esc(lab)}</text>` });
@@ -204,5 +204,5 @@ export function camView(cam, items, { G, sensors, labels = {}, W = 380 } = {}) {
     ${objs.map((o) => o.svg).join('')}
     <g stroke="rgba(255,255,255,.22)" stroke-width="0.6" fill="none"><line x1="${W / 3}" y1="0" x2="${W / 3}" y2="${H}"/><line x1="${(2 * W) / 3}" y1="0" x2="${(2 * W) / 3}" y2="${H}"/><line x1="0" y1="${H / 3}" x2="${W}" y2="${H / 3}"/><line x1="0" y1="${(2 * H) / 3}" x2="${W}" y2="${(2 * H) / 3}"/></g>
   </svg>`;
-  return { svg, W, H, framing, subject: subject?.name || '', inFrame, lights, cams, li };
+  return { svg, W, H, framing, subject: subject?.name || '', subjectId: subject?.id || null, inFrame, lights, lightIds, cams, li };
 }

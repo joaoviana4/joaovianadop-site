@@ -4,6 +4,7 @@ import { newLightmapData } from './lmdata.js';
 import { loadGear, addGearModal, gearName, specLine, lensFocals, MOD_KINDS, FABRICS, CATALOG, loadCatalog } from './gear.js';
 import { makeHistory, bindUndoKeys } from './tablekit.js';
 import { camView, pathLen, schedule, stateAt, SPEED_LABEL } from './blocking.js';
+import { buildScene, lightAt, facing, FACE_H, DEF_EXPO, T_STOPS, luxFor, stopFor, tLabel, stopsLabel, fmtLux, sourceSeen, heatImage, BANDS, native } from './photometry.js';
 
 // Mapa de luz (planta vista de cima) para DF e gaffers.
 // · As luzes, câmaras, objetivas e modificadores vêm da lista de Equipamento do projeto.
@@ -16,6 +17,8 @@ import { camView, pathLen, schedule, stateAt, SPEED_LABEL } from './blocking.js'
 //   estimado e o travelling passam para o plano. Pessoas e câmaras podem ter marcas de movimento, que se animam:
 //   cada uma começa no início, com outra ou depois de outra, à sua velocidade; uma câmara pode seguir uma pessoa.
 //   A "vista da câmara" mostra o que a câmara selecionada vê (blocking.js).
+// · Lux (photometry.js): quanta luz chega à cara de cada pessoa, que diafragma pede, o contraste, e um mapa de calor
+//   em stops à volta do diafragma de trabalho. A exposição de referência (ISO, fps, obturador, ND, T) fica no mapa.
 // Tudo em metros; grelha de 1 m.
 
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -48,7 +51,7 @@ export { newLightmapData } from './lmdata.js';
 export function lightmapTool(main, p, tool, opts = {}) {
   const { characters = [], base = '' } = opts;
   const data = { items: [], ...(tool.data || {}) };
-  const st = { sel: null, view: null, drag: null, anim: null, playing: false, markFor: null, viewCam: null };
+  const st = { sel: null, view: null, drag: null, anim: null, playing: false, markFor: null, viewCam: null, lux: (() => { try { return localStorage.getItem('lm-lux') === '1'; } catch { return false; } })() };
   let gear = [], shots = [], scenes = [], chars = [];
   const shotOf = (id) => shots.find((x) => x.id === id);
   loadCatalog().then(() => { if (popKind) drawPop(); });
@@ -69,6 +72,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
         ${data.shot_id || data.location_id ? '<span class="lm-links" data-links></span>' : ''}
         <label class="lm-limit" title="Ligado: só o que está na lista de equipamento. Desligado: também o catálogo geral, e o que juntares entra sozinho na lista."><input type="checkbox" data-limit ${data.limit ? 'checked' : ''}><span class="lm-sw"></span><span data-limitlabel>${data.limit ? 'Só a lista de equipamento' : 'Lista + catálogo geral'}</span></label>
         <button type="button" class="lm-ab" data-undo title="Desfazer (Ctrl+Z)" aria-label="Desfazer">↶</button>
+        <button type="button" class="lm-ab${st.lux ? ' on' : ''}" data-lux aria-pressed="${st.lux}" title="Lux na cara de cada pessoa, diafragma e mapa de calor"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 16a7 7 0 0 1 14 0z"/><path d="M12 9v3M4 20h16"/></svg>Lux</button>
         <button type="button" class="lm-ab" data-fit title="Ver tudo">${ICON.fit}</button>
         <button type="button" class="lm-ab" data-png title="Exportar imagem">PNG</button>
         <button type="button" class="lm-ab primary" data-pdf>${ICON.open} PDF</button>
@@ -86,6 +90,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
       <div class="lm-pop" data-pop hidden role="dialog"></div>
       <aside class="lm-props" data-props hidden></aside>
       <div class="lm-cv" data-cv hidden></div>
+      <div class="lm-lux" data-luxp hidden></div>
       <div class="lm-tl" data-animbar role="group" aria-label="Movimento"></div>
       <div class="lm-drawer" data-drawer hidden><div class="lm-foot">
         <section class="lm-legend" data-legend></section>
@@ -111,7 +116,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
     const cct = s.cct ? clamp(+it.cct || s.cct[1], s.cct[0], s.cct[1]) : (+it.cct || +it.temp || 5600);
     const k = effK(cct, it.gel);
     const mod = G(it.mod_id); const mk = mod?.specs?.mod;
-    let beam = +s.beam || +it.beam || 50;
+    let beam = g ? native(g, s).beam : +it.beam || 50;
     if (mk === 'softbox') beam = 110; else if (mk === 'dome') beam = 90; else if (mk === 'lantern') beam = 360; else if (mk === 'grid') beam = 40; else if (mk === 'fresnel') beam = clamp(+it.spot || 25, 12, 50);
     if (it.diff) beam = Math.min(360, beam + (/grid cloth|216|opal|250/i.test(it.diff) ? 30 : 15));
     if (s.type === 'Prático' && !mk) beam = 360;
@@ -123,6 +128,67 @@ export function lightmapTool(main, p, tool, opts = {}) {
     return { g, s, cct, k, beam, level, watts, draw, color, mod };
   };
   const labels = () => { let l = 0, c = 0, n = 0; const m = {}; data.items.forEach((it) => { if (it.kind === 'light') m[it.id] = 'L' + ++l; if (it.kind === 'camera') m[it.id] = (it.shot_id && shotOf(it.shot_id)?.code) || it.code || 'C' + ++c; if (it.kind === 'natural') m[it.id] = 'N' + ++n; }); return m; };
+
+  // ---------- luz: lux, diafragma e mapa de calor (photometry.js) ----------
+  const expo = () => ({ ...DEF_EXPO, ...(data.expo || {}) });
+  let scn = null, heat = null, heatKey = '', readings = null;
+  const camZ = (c) => (c.height == null || c.height === '' ? 1.5 : +c.height);
+  const refCam = (shown) => shown.find((x) => x.kind === 'camera' && x.id === st.viewCam) || shown.find((x) => x.kind === 'camera' && x.id === st.sel) || shown.find((x) => x.kind === 'camera') || null;
+  const sceneOf = (shown) => buildScene(shown, { info: lightInfo, G });
+  // na cara de uma pessoa (fotómetro virado para a câmara): lux, diafragma, stops face ao T de trabalho e contraste
+  function reading(person, scene, cam) {
+    const P = { x: person.x, y: person.y, z: FACE_H }; const ex = expo();
+    const r = lightAt(scene, P, cam ? facing(P, cam, camZ(cam)) : null);
+    const key = r.parts[0]; const rest = r.E - (key?.E || 0);
+    return { E: r.E, parts: r.parts, N: stopFor(r.E, ex), rel: r.E > 0 ? Math.log2(r.E / luxFor(+ex.t, ex)) : -Infinity, key, ratio: key && rest > key.E * 0.02 ? r.E / rest : null };
+  }
+  const bandCol = (rel) => (!(rel >= -4.5) ? '#8A8A99' : BANDS.find(([k]) => k === Math.max(-4, Math.min(4, Math.round(rel))))[1]);
+  const partName = (id, lab = labels()) => { const it = data.items.find((x) => x.id === id); if (!it) return '?'; if (it.kind === 'mod') return G(it.gear_id)?.name || 'Rebatedor'; return `${lab[id] || ''}${it.kind === 'natural' ? ` ${NATURAL[it.type] || ''}` : ''}`.trim(); };
+  const fmtRatio = (x) => (x >= 10 ? Math.round(x) : Math.round(x * 10) / 10).toLocaleString('pt-PT');
+  function heatBounds() {
+    let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+    data.items.forEach((it) => [it, ...(it.path || [])].forEach((q) => { x1 = Math.min(x1, q.x); y1 = Math.min(y1, q.y); x2 = Math.max(x2, q.x); y2 = Math.max(y2, q.y); }));
+    if (!Number.isFinite(x1)) return null;
+    const cx = (x1 + x2) / 2, cy = (y1 + y2) / 2, hw = Math.min(30, (x2 - x1) / 2 + 3), hh = Math.min(30, (y2 - y1) / 2 + 3);
+    return { x0: cx - hw, y0: cy - hh, x1: cx + hw, y1: cy + hh };
+  }
+  // painel do Lux: exposição de referência (fica no mapa, para toda a equipa) e as faixas do mapa de calor
+  const ND_OPTS = [[0, 'Sem'], [1, '0.3'], [2, '0.6'], [3, '0.9'], [4, '1.2'], [5, '1.5'], [6, '1.8'], [7, '2.1']];
+  let luxMin = (() => { try { return matchMedia('(max-width: 700px)').matches; } catch { return false; } })();
+  function luxPanel(first) {
+    const box = main.querySelector('[data-luxp]'); box.hidden = !st.lux; if (!st.lux) { box.innerHTML = ''; return; }
+    const ex = expo();
+    if (first || !box.querySelector('[data-luxdyn]')) {
+      box.innerHTML = `<div class="lm-lux-h" data-luxmin role="button" tabindex="0" title="Encolher / abrir"><b>Lux na cara</b><span data-luxwho></span><button type="button" class="lm-cv-x" data-luxx aria-label="Fechar o Lux" title="Fechar">${ICON.close}</button></div>
+        <div class="lm-lux-f">
+          <label>ISO<input data-ex="iso" type="number" min="25" max="25600" step="1" value="${ex.iso}"></label>
+          <label>fps<input data-ex="fps" type="number" min="1" max="240" step="any" value="${ex.fps}"></label>
+          <label>Obturador<input data-ex="shutter" type="number" min="1" max="360" step="0.5" value="${ex.shutter}"></label>
+          <label title="ND na câmara (filtro na matte box ou interno)">ND<select data-ex="nd">${ND_OPTS.map(([v, l]) => `<option value="${v}" ${v === +ex.nd ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+          <label title="O diafragma a que queres filmar: o mapa de calor mostra os stops acima e abaixo dele">Diafragma<select data-ex="t">${T_STOPS.map((v) => `<option value="${v}" ${v === +ex.t ? 'selected' : ''}>T${v}</option>`).join('')}</select></label>
+        </div><div data-luxdyn></div>
+        <p class="lm-lux-n">Aproximado: fichas técnicas ou estimativa pelo consumo. Confirma com o fotómetro.</p>`;
+      box.querySelectorAll('[data-ex]').forEach((inp) => {
+        inp.addEventListener('focus', () => hist.push('exposição'), { once: true });
+        inp.addEventListener(inp.tagName === 'SELECT' ? 'change' : 'input', () => { const v = Number(inp.value); if (!(v > 0) && inp.dataset.ex !== 'nd') return; data.expo = { ...expo(), [inp.dataset.ex]: v }; drawSvg(); props(); save(); });
+      });
+      box.querySelector('[data-luxx]').onclick = (e) => { e.stopPropagation(); setLux(false); };
+      const tog = () => { luxMin = !luxMin; luxPanel(); };
+      box.querySelector('[data-luxmin]').onclick = tog;
+      box.querySelector('[data-luxmin]').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tog(); } };
+    }
+    box.classList.toggle('min', luxMin);
+    const shown = shownAt(); const cam = refCam(shown); const lab = labels(); const req = luxFor(+ex.t, ex);
+    box.querySelector('[data-luxwho]').textContent = luxMin ? `T${ex.t} · ${fmtLux(req)}` : `a ${FACE_H.toLocaleString('pt-PT')} m${cam ? `, virada para ${lab[cam.id] || 'a câmara'}` : ''}`;
+    const t = (+ex.shutter / 360) / (+ex.fps || 25);
+    box.querySelector('[data-luxdyn]').innerHTML = `<p class="lm-lux-req">Para <b>T${ex.t}</b> a cara precisa de <b>${fmtLux(req)}</b><small>1/${Math.round(1 / t)} s${+ex.nd ? ` · ND −${ex.nd} stops` : ''}</small></p>
+      <div class="lm-lux-b">${BANDS.map(([k, c]) => `<span title="${k ? stopsLabel(k) + ' stop' + (Math.abs(k) > 1 ? 's' : '') : 'No diafragma'}"><i style="background:${c}"></i><b>${k ? stopsLabel(k) : '0'}</b><small>${fmtLux(req * 2 ** k).replace(' lx', '')}</small></span>`).join('')}</div>`;
+  }
+  function setLux(on) {
+    st.lux = on; try { localStorage.setItem('lm-lux', on ? '1' : '0'); } catch { /* sem armazenamento */ }
+    const b = main.querySelector('[data-lux]'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
+    luxPanel(true); drawSvg();
+  }
 
   function size() { const r = canvas.getBoundingClientRect(); return { w: r.width, h: r.height, r }; }
   function fit() {
@@ -136,7 +202,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
   }
 
   // ---------- desenho ----------
-  const T = (x, y, s, txt, o = {}) => `<text x="${x}" y="${y}" text-anchor="${o.a || 'middle'}" font-size="${s}" fill="${o.fill || '#F4F1E8'}" ${o.op ? `fill-opacity="${o.op}"` : ''} font-family="Instrument Sans, sans-serif" font-weight="${o.w || 600}" pointer-events="none">${esc(txt)}</text>`;
+  const T = (x, y, s, txt, o = {}) => `<text x="${x}" y="${y}" text-anchor="${o.a || 'middle'}" font-size="${s}" fill="${o.fill || '#F4F1E8'}" ${o.op ? `fill-opacity="${o.op}"` : ''} ${o.halo ? `stroke="#101017" stroke-width="${s * 0.28}" paint-order="stroke" stroke-linejoin="round"` : ''} font-family="Instrument Sans, sans-serif" font-weight="${o.w || 600}" pointer-events="none">${esc(txt)}</text>`;
   function itemSvg(it, lab, selected, defs) {
     const sel = selected ? ' sel' : '';
     const wrap = (inner) => `<g class="lm-item${sel}" data-id="${it.id}" transform="translate(${it.x} ${it.y}) rotate(${it.rot || 0})">${inner}</g>`;
@@ -146,8 +212,9 @@ export function lightmapTool(main, p, tool, opts = {}) {
       const gid = `lg-${tool.id}-${it.id}`;
       defs.push(`<radialGradient id="${gid}" cx="0" cy="0" r="${R}" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="${L.color}" stop-opacity="${0.15 + 0.4 * L.level}"/><stop offset="0.6" stop-color="${L.color}" stop-opacity="${0.06 + 0.15 * L.level}"/><stop offset="1" stop-color="${L.color}" stop-opacity="0"/></radialGradient>`);
       const a = rad(Math.min(L.beam, 359) / 2);
-      const beam = L.beam >= 300 ? `<circle r="${R * 0.75}" fill="url(#${gid})" pointer-events="none"/>`
-        : `<path d="M0 0 L${R * Math.cos(-a)} ${R * Math.sin(-a)} A${R} ${R} 0 ${L.beam > 180 ? 1 : 0} 1 ${R * Math.cos(a)} ${R * Math.sin(a)} Z" fill="url(#${gid})" stroke="${L.color}" stroke-opacity="0.35" stroke-width="0.015" pointer-events="none"/>`;
+      const bf = st.lux ? 'none' : `url(#${gid})`;
+      const beam = L.beam >= 300 ? `<circle r="${R * 0.75}" fill="${bf}" ${st.lux ? `stroke="${L.color}" stroke-opacity="0.35" stroke-width="0.015"` : ''} pointer-events="none"/>`
+        : `<path d="M0 0 L${R * Math.cos(-a)} ${R * Math.sin(-a)} A${R} ${R} 0 ${L.beam > 180 ? 1 : 0} 1 ${R * Math.cos(a)} ${R * Math.sin(a)} Z" fill="${bf}" stroke="${L.color}" stroke-opacity="0.35" stroke-width="0.015" pointer-events="none"/>`;
       const t = L.s.type || it.type || '';
       let body;
       const stroke = off ? '#FF6B5E' : '#0B0B14';
@@ -192,7 +259,9 @@ export function lightmapTool(main, p, tool, opts = {}) {
       return `${wrap(`<rect x="0" y="${-w / 2}" width="${3.5}" height="${w}" fill="${col}" fill-opacity="${0.06 + 0.16 * lev}" pointer-events="none"/><rect x="-0.25" y="${-w / 2}" width="0.5" height="${w}" fill="#000" fill-opacity="0"/><rect x="-0.08" y="${-w / 2}" width="0.16" height="${w}" fill="${col}" fill-opacity="0.9"/>`)}${T(it.x, it.y - w / 2 - 0.15, 0.22, `${lab} · ${NATURAL[it.type] || ''}`)}`;
     }
     if (it.kind === 'person') {
-      return `${wrap(`<circle r="0.26" fill="#E5579B" stroke="#0B0B14" stroke-width="0.03"/><path d="M0.18 -0.1 L0.34 0 L0.18 0.1" fill="#E5579B"/>`)}${T(it.x, it.y + 0.55, 0.24, it.name || 'Pessoa', { w: 500 })}`;
+      const R = readings?.[it.id];
+      const lux = R ? T(it.x, it.y + 0.84, 0.21, R.E > 0 ? `${fmtLux(R.E)} · ${tLabel(R.N)}` : 'sem luz', { fill: bandCol(R.rel), w: 700, halo: true }) : '';
+      return `${wrap(`<circle r="0.26" fill="#E5579B" stroke="#0B0B14" stroke-width="0.03"/><path d="M0.18 -0.1 L0.34 0 L0.18 0.1" fill="#E5579B"/>`)}${T(it.x, it.y + 0.55, 0.24, it.name || 'Pessoa', { w: 500, halo: !!R })}${lux}`;
     }
     const w = +it.w || 1, h = +it.h || 0.2;
     let extra = '';
@@ -212,13 +281,23 @@ export function lightmapTool(main, p, tool, opts = {}) {
     const order = ['set', 'natural', 'stand', 'light', 'mod', 'person', 'camera'];
     const items = [...shown].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
     const defs = [];
-    const body = pathsSvg() + items.map((it) => itemSvg(it, lab[it.id], it.id === st.sel, defs)).join('');
+    const scene = sceneOf(shown); scn = scene; const cam = refCam(shown);
+    readings = st.lux ? Object.fromEntries(shown.filter((x) => x.kind === 'person').map((q) => [q.id, reading(q, scene, cam)])) : null;
+    let heatSvg = '';
+    const hb = st.lux && heatBounds();
+    if (hb) {
+      const ex = expo(); const coarse = !!(st.drag && st.drag.mode !== 'pan') || st.playing;
+      const key = JSON.stringify([shown.filter((x) => x.kind !== 'person'), ex, hb, coarse, gear.length, cam?.id]);
+      if (key !== heatKey) { heat = heatImage(scene, { ...hb, cells: coarse ? 2500 : 9000, cam, camZ: cam ? camZ(cam) : 1.5, Ereq: luxFor(+ex.t, ex) }); heatKey = key; }
+      heatSvg = `<image href="${heat.url}" x="${heat.x}" y="${heat.y}" width="${heat.w}" height="${heat.h}" preserveAspectRatio="none" pointer-events="none"/>`;
+    }
+    const body = heatSvg + pathsSvg() + items.map((it) => itemSvg(it, lab[it.id], it.id === st.sel, defs)).join('');
     svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
     svg.innerHTML = `<defs><pattern id="lmgrid-${tool.id}" width="${v.k}" height="${v.k}" patternUnits="userSpaceOnUse" x="${v.x}" y="${v.y}"><path d="M ${v.k} 0 L 0 0 0 ${v.k}" fill="none" stroke="rgba(244,241,232,0.08)" stroke-width="1"/></pattern>${defs.join('')}</defs>
       <rect width="${w}" height="${h}" fill="#101017"/><rect width="${w}" height="${h}" fill="url(#lmgrid-${tool.id})"/>
       <g transform="translate(${v.x} ${v.y}) scale(${v.k})" style="mix-blend-mode:normal">${body}${handle}</g>`;
     main.querySelector('.lm-scale i').style.width = v.k + 'px';
-    foot(lab); animBar(); drawView();
+    foot(lab); animBar(); drawView(); luxPanel();
   }
   // marcas de movimento: linha tracejada com setas a meio de cada troço e as marcas numeradas (1 é onde começa)
   function pathsSvg() {
@@ -237,8 +316,12 @@ export function lightmapTool(main, p, tool, opts = {}) {
     const shown = shownAt(); const lab = labels();
     const v = camView(shown.find((x) => x.id === cam.id), shown, { G, sensors: SENSORS, labels: lab, W: Math.min(380, window.innerWidth - 48) });
     box.hidden = false;
+    const ex = expo(); const scene = scn || sceneOf(shown); const camS = shown.find((x) => x.id === cam.id); const eye = { x: camS.x, y: camS.y, z: camZ(camS) };
+    const sub = v.subjectId && shown.find((x) => x.id === v.subjectId); const R = sub && reading(sub, scene, camS);
+    const burn = v.lightIds.map((id, i) => { const q = sourceSeen(scene, id, eye, ex); return q && Number.isFinite(q.stops) ? `${v.lights[i]} ${q.stops > 6 ? 'queima' : stopsLabel(q.stops)}` : v.lights[i]; });
     box.innerHTML = `<div class="lm-cv-h"><b>${esc(lab[cam.id] || 'Câmara')}</b><span>${esc(v.li.f)}mm · ${v.li.hfov.toFixed(0)}°</span>${v.framing ? `<span class="lm-cv-f" title="Estimado a partir do mapa">${esc(v.framing)}</span>` : ''}<button type="button" class="lm-cv-x" data-cvx aria-label="Fechar a vista da câmara" title="Fechar">${ICON.close}</button></div>${v.svg}
-      <p class="lm-cv-n">${cam.aim ? `<span class="lm-cv-aim">Segue ${esc(data.items.find((x) => x.id === cam.aim)?.name || 'uma pessoa')}</span> · ` : ''}${v.inFrame.length ? `Em campo: ${esc(v.inFrame.join(', '))}` : 'Ninguém em campo'}${v.lights.length ? ` · <b class="lm-cv-w">${esc(v.lights.join(', '))} ${v.lights.length > 1 ? 'aparecem' : 'aparece'} no plano</b>` : ''}${v.cams.length ? ` · <b class="lm-cv-w">${esc(v.cams.join(', '))} em campo</b>` : ''}</p>`;
+      <p class="lm-cv-n">${cam.aim ? `<span class="lm-cv-aim">Segue ${esc(data.items.find((x) => x.id === cam.aim)?.name || 'uma pessoa')}</span> · ` : ''}${v.inFrame.length ? `Em campo: ${esc(v.inFrame.join(', '))}` : 'Ninguém em campo'}${v.lights.length ? ` · <b class="lm-cv-w">${esc(burn.join(', '))} — ${v.lights.length > 1 ? 'aparecem' : 'aparece'} no plano</b>` : ''}${v.cams.length ? ` · <b class="lm-cv-w">${esc(v.cams.join(', '))} em campo</b>` : ''}</p>
+      ${R ? `<p class="lm-cv-x2"><span>${esc(sub.name || 'Pessoa')}: <b>${R.E > 0 ? `${tLabel(R.N)}</b> (${fmtLux(R.E)})` : 'sem luz</b>'}</span><span><i style="background:${bandCol(R.rel)}"></i>${Number.isFinite(R.rel) ? `${stopsLabel(R.rel)} face a T${ex.t}` : ''}</span>${R.ratio ? `<span>contraste ${fmtRatio(R.ratio)}:1</span>` : ''}</p>` : ''}`;
     box.querySelector('[data-cvx]').onclick = () => { st.viewCam = null; drawView(); props(); };
   }
   // posições no instante da barra de movimento (st.anim de 0 a 1 do tempo total)
@@ -427,10 +510,10 @@ export function lightmapTool(main, p, tool, opts = {}) {
         ${standSel(it, 'light')}
         <label class="mini">Tela<select data-k="fabric">${FABRICS.map((x) => `<option value="${esc(x)}" ${x === (it.fabric ?? '') ? 'selected' : ''}>${x || '—'}</option>`).join('')}</select></label>${fld('notes', 'Notas', it.notes)}`;
     }
-    if (it.kind === 'natural') f = `<label class="mini">Tipo<select data-k="type">${Object.entries(NATURAL).map(([k, v]) => `<option value="${k}" ${k === it.type ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+    if (it.kind === 'natural') f = `<label class="mini">Tipo<select data-k="type">${Object.entries(NATURAL).map(([k, v]) => `<option value="${k}" ${k === it.type ? 'selected' : ''}>${v}</option>`).join('')}</select></label>${it.type === 'sol' ? `<label class="mini lm-range">Altura do sol <b data-out="elev">${it.elev ?? 35}°</b><input data-k="elev" type="range" min="2" max="90" step="1" value="${it.elev ?? 35}"></label>` : ''}
       <label class="mini lm-range">Temperatura <b data-out="cct">${+it.cct || 5600}K</b><input data-k="cct" type="range" min="2000" max="12000" step="100" value="${+it.cct || 5600}"></label>
       <label class="mini lm-range">Força <b data-out="intensity">${Math.round(+it.intensity || 0)}%</b><input data-k="intensity" type="range" min="0" max="100" value="${+it.intensity || 0}"></label>${fld('notes', 'Notas (hora, direção…)', it.notes)}`;
-    if (it.kind === 'person') f = `<label class="mini">Nome<input data-k="name" list="lm-chars" value="${esc(it.name || '')}"><datalist id="lm-chars">${characters.map((c) => `<option value="${esc(c)}">`).join('')}</datalist></label>${movBlock(it)}`;
+    if (it.kind === 'person') f = `<label class="mini">Nome<input data-k="name" list="lm-chars" value="${esc(it.name || '')}"><datalist id="lm-chars">${characters.map((c) => `<option value="${esc(c)}">`).join('')}</datalist></label><div class="lm-read lm-luz" data-read></div>${movBlock(it)}`;
     if (it.kind === 'set') f = `<label class="mini">Peça<select data-k="piece">${Object.entries(SET).map(([k, v]) => `<option value="${k}" ${k === it.piece ? 'selected' : ''}>${v[0]}</option>`).join('')}</select></label><div class="lm-pair">${fld('w', 'Largura (m)', it.w, 'number', 'step="0.1" min="0.1"')}${fld('h', 'Profundidade (m)', it.h, 'number', 'step="0.05" min="0.05"')}</div>`;
     const title = { light: 'Luz', camera: 'Câmara', person: 'Pessoa', set: 'Décor', mod: 'Modificador', natural: 'Luz natural', stand: 'Tripé / suporte' }[it.kind];
     box.innerHTML = `<h3 class="h3">${title} <span class="muted">${esc(labels()[it.id] || '')}</span></h3>${head}${f}${fld('rot', 'Rotação (°)', Math.round(it.rot || 0), 'number', 'step="5"')}
@@ -438,7 +521,9 @@ export function lightmapTool(main, p, tool, opts = {}) {
     const readout = () => {
       const r = box.querySelector('[data-read]'); if (!r) return;
       if (it.kind === 'light') { const L = lightInfo(it); r.innerHTML = `<span><b>${L.s.color === 'rgb' && it.rgb ? 'RGB' : `${L.k}K`}</b> efetivos${it.gel && gelOf(it.gel)[2] ? ` (com ${esc(it.gel)})` : ''}</span><span>Feixe <b>${L.beam >= 300 ? '360°' : Math.round(L.beam) + '°'}</b></span><span>Consumo <b>${Math.round(L.draw)} W</b>${L.watts ? ` de ${L.watts}` : ''}${it.battery ? ' · bateria' : ''}</span>${gelOf(it.gel)[3] ? `<span>−${gelOf(it.gel)[3]} stop${gelOf(it.gel)[3] > 1 ? 's' : ''} (ND)</span>` : ''}`; }
-      if (it.kind === 'camera') { const cam = G(it.gear_id); const lens = G(it.lens_id); const sw = cam?.specs?.sensor_w || 24.89; const sq = lens?.specs?.squeeze || 1; const hf = (2 * Math.atan((sw * sq) / (2 * (+it.focal || 35))) * 180) / Math.PI; const est = estimate(it); r.innerHTML = `<span>Campo horizontal <b>${hf.toFixed(1)}°</b></span><span>Sensor <b>${sw} mm</b>${sq > 1 ? ` · anamórfica ${sq}x` : ''}</span>${est.framing ? `<span>Daqui: <b>${esc(est.framing)}</b>${est.subject ? ` de ${esc(est.subject)}` : ''}</span>` : ''}`; }
+      if (it.kind === 'camera') { const cam = G(it.gear_id); const lens = G(it.lens_id); const sw = cam?.specs?.sensor_w || 24.89; const sq = lens?.specs?.squeeze || 1; const hf = (2 * Math.atan((sw * sq) / (2 * (+it.focal || 35))) * 180) / Math.PI; const est = estimate(it); r.innerHTML = `<span>Campo horizontal <b>${hf.toFixed(1)}°</b></span><span>Sensor <b>${sw} mm</b>${sq > 1 ? ` · anamórfica ${sq}x` : ''}</span>${est.framing ? `<span>Daqui: <b>${esc(est.framing)}</b>${est.subject ? ` de ${esc(est.subject)}` : ''}</span>` : ''}${expoLine(it, est)}`; }
+      if (it.kind === 'light') r.insertAdjacentHTML('beforeend', lightLux(it));
+      if (it.kind === 'person') r.innerHTML = personLux(it);
     };
     readout();
     box.querySelectorAll('[data-k]').forEach((inp) => {
@@ -457,7 +542,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
         if (k === 'piece') { it.w = SET[it.piece][1]; it.h = SET[it.piece][2]; }
         if (k === 'gear_id' && it.kind === 'light') { const s = G(v)?.specs; if (s?.cct) it.cct = clamp(+it.cct || s.cct[1], s.cct[0], s.cct[1]); delete it.type; delete it.temp; delete it.model; delete it.beam; }
         if (k === 'lens_id') { const fs = lensFocals(G(v)); if (fs?.length && !fs.includes(+it.focal)) it.focal = fs[Math.min(2, fs.length - 1)]; }
-        const out = box.querySelector(`[data-out="${k}"]`); if (out) out.textContent = k === 'cct' ? `${v}K` : k === 'spot' ? `${v}°` : `${Math.round(v)}%`;
+        const out = box.querySelector(`[data-out="${k}"]`); if (out) out.textContent = k === 'cct' ? `${v}K` : k === 'spot' || k === 'elev' ? `${v}°` : `${Math.round(v)}%`;
         if (k === 'rgb') box.querySelector('[data-norgb]')?.removeAttribute('hidden');
         if (['gear_id', 'mod_id', 'lens_id', 'stand_id', 'piece', 'type'].includes(k) || inp.tagName === 'SELECT') draw(); else { drawSvg(); readout(); }
         save();
@@ -496,6 +581,30 @@ export function lightmapTool(main, p, tool, opts = {}) {
   // enquadramento no começo do plano (com a câmara já virada para quem segue)
   const estimate = (cam) => { const sh = stateAt(data.items, 0); return camView(sh.find((x) => x.id === cam.id) || cam, sh, { G, sensors: SENSORS, labels: labels(), W: 320 }); };
   const mapScene = () => data.scene_id || (data.shot_id && shotOf(data.shot_id)?.scene_id) || null;
+  // leituras de luz nas propriedades (posições no instante da barra de movimento)
+  function personLux(it) {
+    const shown = shownAt(); const me = shown.find((x) => x.id === it.id); const cam = refCam(shown); const scene = scn || sceneOf(shown);
+    const R = reading(me, scene, cam); const ex = expo(); const lab = labels();
+    if (!(R.E > 0)) return `<span class="lm-luz-h">Luz na cara</span><span>Não chega luz nenhuma a ${esc(it.name || 'esta pessoa')}.</span>`;
+    const top = R.parts[0].E;
+    return `<span class="lm-luz-h">Luz na cara <small>a ${FACE_H.toLocaleString('pt-PT')} m${cam ? `, virada para ${esc(lab[cam.id] || 'a câmara')}` : ''}</small></span>
+      <span class="lm-luz-v"><b>${fmtLux(R.E)}</b><b>${tLabel(R.N)}</b><em style="--c:${bandCol(R.rel)}">${stopsLabel(R.rel)} face a T${ex.t}</em></span>
+      <span>${R.ratio ? `Contraste <b>${fmtRatio(R.ratio)}:1</b> (${stopsLabel(Math.log2(R.ratio)).replace('+', '')} stop${Math.log2(R.ratio) > 1.17 ? 's' : ''}) · chave <b>${esc(partName(R.key.id, lab))}</b>` : `Só ${esc(partName(R.key.id, lab))} — sem enchimento`}</span>
+      <ul class="lm-luz-p">${R.parts.slice(0, 6).map((q) => `<li><span>${esc(partName(q.id, lab))}</span><i><i style="width:${Math.max(3, (q.E / top) * 100)}%"></i></i><b>${fmtLux(q.E)}</b></li>`).join('')}</ul>`;
+  }
+  function lightLux(it) {
+    const shown = shownAt(); const scene = scn || sceneOf(shown); const S = scene.src.find((x) => x.id === it.id); if (!S) return '';
+    const cam = refCam(shown);
+    const hits = shown.filter((x) => x.kind === 'person').map((q) => ({ q, part: reading(q, scene, cam).parts.find((x) => x.id === it.id) })).filter((h) => h.part && h.part.E >= 1).sort((a, b) => b.part.E - a.part.E);
+    return `<span>No eixo <b>${fmtLux(S.I)}</b> a 1 m · ${fmtLux(S.I / 9)} a 3 m <small>(${S.from === 'ficha' ? 'ficha técnica' : 'estimado pelo consumo'})</small></span><span>${hits.length ? `Na cara: ${hits.map((h) => `${esc(h.q.name || 'Pessoa')} <b>${fmtLux(h.part.E)}</b>`).join(' · ')}` : 'Não chega à cara de ninguém'}</span>`;
+  }
+  function expoLine(it, est) {
+    const shown = stateAt(data.items, 0); const me = shown.find((x) => x.id === it.id); const sub = est.subjectId && shown.find((x) => x.id === est.subjectId); if (!me || !sub) return '';
+    const R = reading(sub, sceneOf(shown), me); const ex = expo();
+    const lens = G(it.lens_id); const max = parseFloat(String(lens?.specs?.tstop || '').replace(',', '.').replace(/^[^\d]*/, ''));
+    const short = R.E > 0 && max > 0 && R.N < max * 0.95;
+    return `<span>Exposição de ${esc(sub.name || 'Pessoa')}: <b>${R.E > 0 ? tLabel(R.N) : 'sem luz'}</b>${R.E > 0 ? ` (${fmtLux(R.E)} · ISO ${ex.iso})` : ''}</span>${short ? `<span class="danger-text">A objetiva só abre a T${max}: falta ${stopsLabel(2 * Math.log2(max / R.N)).replace('+', '')} stop de luz</span>` : ''}`;
+  }
   function planBlock(cam) {
     const sh = cam.shot_id && shotOf(cam.shot_id);
     if (sh) return `<div class="lm-plan"><div class="row between"><a class="chip" href="${base}/plano/${sh.id}">${ICON.camera} Plano ${esc(sh.code || '')}</a><button type="button" class="link-btn small" data-unlink title="A câmara deixa de estar ligada a este plano (o plano continua na shotlist)">Desligar</button></div>
@@ -599,6 +708,16 @@ export function lightmapTool(main, p, tool, opts = {}) {
     const cap = gear.filter((g) => g.category === 'power' && g.specs?.capacity_w).reduce((a, g) => a + g.specs.capacity_w * (g.qty || 1), 0);
     return { now, max, amps: max / 230, circuits: Math.max(1, Math.ceil(max / 3680)), bat, cap };
   }
+  // exposição para o PDF: a referência e a leitura na cara de cada pessoa (posições do início)
+  function expoPdf() {
+    const shown = stateAt(data.items, 0); const people = shown.filter((x) => x.kind === 'person'); const scene = sceneOf(shown);
+    if (!people.length || !scene.src.length) return null;
+    const cam = refCam(shown); const ex = expo(); const lab = labels(); const t = (+ex.shutter / 360) / (+ex.fps || 25);
+    return {
+      line: `ISO ${ex.iso} · ${ex.fps} fps · ${ex.shutter}° (1/${Math.round(1 / t)} s)${+ex.nd ? ` · ND ${(ex.nd * 0.3).toFixed(1)}` : ''} · a trabalhar a T${ex.t}, a cara precisa de ${fmtLux(luxFor(+ex.t, ex))}${cam ? ` · fotómetro virado para ${lab[cam.id] || 'a câmara'}` : ''}. Valores aproximados.`,
+      rows: people.map((q) => { const R = reading(q, scene, cam); return { name: q.name || 'Pessoa', lux: R.E > 0 ? fmtLux(R.E) : 'sem luz', t: R.E > 0 ? tLabel(R.N) : '—', rel: Number.isFinite(R.rel) ? `${stopsLabel(R.rel)} face a T${ex.t}` : '', more: [R.ratio ? `contraste ${fmtRatio(R.ratio)}:1` : '', R.key ? `chave ${partName(R.key.id, lab)}` : ''].filter(Boolean).join(' · ') }; }),
+    };
+  }
   function material() {
     const u = used();
     return [...u.entries()].map(([id, n]) => ({ g: G(id), n })).filter((x) => x.g).sort((a, b) => a.g.category.localeCompare(b.g.category) || gearName(a.g).localeCompare(gearName(b.g)));
@@ -646,7 +765,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
     else { let a = (Math.atan2(m.y - it.y, m.x - it.x) * 180) / Math.PI; if (!e.shiftKey) a = Math.round(a / 5) * 5; it.rot = a; if (it.aim) { const nm = data.items.find((x) => x.id === it.aim)?.name; delete it.aim; toast(`A câmara deixou de seguir ${nm || 'a pessoa'} (rodaste-a à mão).`); props(); } }
     d.moved = true; drawSvg();
   };
-  const up = () => { if (st.drag?.moved) { save(); props(); } st.drag = null; };
+  const up = () => { const d = st.drag; st.drag = null; if (d?.moved) { save(); props(); if (st.lux && d.mode !== 'pan') drawSvg(); } };
   window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
   svg.addEventListener('wheel', (e) => {
     e.preventDefault(); const { r } = size(); const px = e.clientX - r.left, py = e.clientY - r.top;
@@ -682,6 +801,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
   document.addEventListener('pointerdown', popOut, true);
   main.querySelector('[data-undo]').addEventListener('click', () => hist.undo());
   main.querySelector('[data-fit]').addEventListener('click', fit);
+  main.querySelector('[data-lux]').addEventListener('click', () => setLux(!st.lux));
   // recomeçar: só a câmara do plano e os atores (os escolhidos no plano, ou os da cena); Ctrl+Z volta atrás
   main.querySelector('[data-reset]').addEventListener('click', async () => {
     if (data.items.length && !(await confirmBox('Recomeçar este mapa de luz? Fica só a câmara e os atores do plano. Dá para voltar atrás com Ctrl+Z.', 'Recomeçar'))) return;
@@ -701,7 +821,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
   main.querySelector('[data-pdf]').addEventListener('click', async () => {
     const url = await svgPng(svg, 2);
     const lab = labels();
-    exportMapPdf({ title: tool.title, project: p, img: url, legend: legendRows(lab), material: material(), power: powerInfo(), notes: data.notes || '' });
+    exportMapPdf({ title: tool.title, project: p, img: url, legend: legendRows(lab), material: material(), power: powerInfo(), expo: expoPdf(), notes: data.notes || '' });
   });
 
   // ligações ao plano e ao décor
@@ -756,7 +876,7 @@ async function exportPng(svg, title) {
 }
 
 // PDF: o mapa, a legenda das luzes e câmaras, o material e o consumo — pronto para mandar ao gaffer
-function exportMapPdf({ title, project, img, legend, material, power }) {
+function exportMapPdf({ title, project, img, legend, material, power, expo }) {
   const kw = (w) => (w / 1000).toLocaleString('pt-PT', { maximumFractionDigits: 2 }) + ' kW';
   const html = `<!doctype html><html lang="pt"><head><meta charset="utf-8"><title>${esc(title)}</title><style>
     @page { size: A4 landscape; margin: 10mm; } * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -774,6 +894,7 @@ function exportMapPdf({ title, project, img, legend, material, power }) {
   <div class="wrap"><img class="map" src="${img}" alt="">
     <div>
       <h2>Legenda</h2><table>${legend.map((r) => `<tr><td class="l"><i style="background:${r.color}"></i>${esc(r.lab || '')}</td><td><b>${esc(r.what)}</b><br>${esc(r.how)}${r.notes ? `<br><span class="muted">${esc(r.notes)}</span>` : ''}</td></tr>`).join('')}</table>
+      ${expo ? `<h2>Exposição</h2><p class="muted">${esc(expo.line)}</p><table>${expo.rows.map((r) => `<tr><td><b>${esc(r.name)}</b></td><td>${esc(r.lux)}</td><td><b>${esc(r.t)}</b></td><td>${esc(r.rel)}${r.more ? `<br><span class="muted">${esc(r.more)}</span>` : ''}</td></tr>`).join('')}</table>` : ''}
       <h2>Material</h2><table>${material.map(({ g, n }) => `<tr><td class="l">${n}×</td><td>${esc(gearName(g))}${n > g.qty ? ` <span class="over">(só há ${g.qty})</span>` : ''}<br><span class="muted">${esc(specLine(g))}</span></td></tr>`).join('')}</table>
       <h2>Consumo</h2><div class="pw"><span><b>${kw(power.max)}</b>tudo a 100%</span><span><b>${kw(power.now)}</b>com as intensidades</span><span><b>${power.amps.toLocaleString('pt-PT', { maximumFractionDigits: 1 })} A</b>a 230 V</span><span><b>${power.circuits}</b>circuitos de 16 A</span>${power.cap ? `<span class="${power.max > power.cap ? 'over' : ''}"><b>${kw(power.cap)}</b>geradores/baterias</span>` : ''}</div>
     </div></div></body></html>`;
