@@ -14,7 +14,7 @@ const norm = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g,
 const fmtDay = (iso) => (iso ? new Date(iso).toLocaleDateString('pt-PT', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 const projOf = (c) => c.projeto || c.projeto_claude || NONE;
 
-const S = { convs: [], fichas: 0, proj: new Map(), open: null, hits: null, serverHits: null, focus: null, hover: null, projFilter: null, q: '', results: [] };
+const S = { convs: [], fichas: 0, proj: new Map(), open: null, hits: null, serverHits: null, focus: null, hover: null, projFilter: null, q: '', results: [], only: null };
 
 // ---------- arranque ----------
 async function boot() {
@@ -52,6 +52,7 @@ function shell() {
     <header class="cb-top">
       <div class="cb-brand"><b>Cérebro</b><span class="cb-count" data-count></span></div>
       <div class="cb-actions">
+        <button type="button" class="cb-btn" data-stats>Estatísticas</button>
         <button type="button" class="cb-btn" data-fichas>Fichas</button>
         <button type="button" class="cb-btn" data-import>Importar</button>
         <button type="button" class="cb-btn ghost" data-out title="Sair">Sair</button>
@@ -75,6 +76,7 @@ function shell() {
   q.addEventListener('keydown', (e) => { if (e.key === 'Escape') { q.value = ''; S.q = ''; localFilter(); serverSearch(); } if (e.key === 'Enter' && S.results[0]) openConv(S.results[0].id); });
   $('[data-import]').onclick = openImport;
   $('[data-fichas]').onclick = openFichas;
+  $('[data-stats]').onclick = openStats;
   $('[data-out]').onclick = async () => { await sb.auth.signOut(); login(); };
   initCanvas();
 }
@@ -82,7 +84,7 @@ function shell() {
 async function load() {
   const all = [];
   for (let from = 0; ; from += 1000) {
-    const { data, error } = await sb.from('cerebro_conversas').select('id, titulo, resumo, projeto, projeto_claude, etiquetas, criada_em, n_mensagens, origem').order('criada_em').range(from, from + 999);
+    const { data, error } = await sb.from('cerebro_conversas').select('id, titulo, resumo, projeto, projeto_claude, etiquetas, criada_em, atualizada_em, n_mensagens, origem').order('criada_em').range(from, from + 999);
     if (error) { toast(error.message); break; }
     all.push(...data); if (data.length < 1000) break;
   }
@@ -93,7 +95,8 @@ async function load() {
   const sizes = new Map(); all.forEach((c) => sizes.set(projOf(c), (sizes.get(projOf(c)) || 0) + 1));
   const order = [...sizes.entries()].sort((a, b) => (a[0] === NONE) - (b[0] === NONE) || b[1] - a[1]);
   S.proj = new Map(order.map(([p, n], i) => [p, { n, color: p === NONE ? '#c9cbd6' : PALETTE[i % PALETTE.length] }]));
-  $('[data-count]').textContent = all.length ? `${all.length} conversas · ${S.fichas} fichas` : 'vazio';
+  const hoje = todayConvs().length;
+  $('[data-count]').textContent = all.length ? `${all.length} conversas · ${S.fichas} fichas${hoje ? ` · ${hoje} hoje` : ''}` : 'vazio';
   legend();
   layout();
   if (!all.length) emptyHint();
@@ -127,11 +130,11 @@ function layout() {
   brain.setData(sorted, (c) => ({ color: S.proj.get(projOf(c))?.color || '#fff', group: projOf(c) }));
   draw();
 }
-const matches = (c) => (!S.projFilter || projOf(c) === S.projFilter) && (!S.hits || S.hits.has(c.id) || S.serverHits?.has(c.id));
+const matches = (c) => (!S.only || S.only.has(c.id)) && (!S.projFilter || projOf(c) === S.projFilter) && (!S.hits || S.hits.has(c.id) || S.serverHits?.has(c.id));
 function draw() {
   if (!brain) return;
   // aberta: a conversa do painel (fica só ela acesa, com um ponto); focus: a da lista por baixo do rato
-  brain.update({ match: S.hits || S.projFilter ? matches : null, focus: S.focus, open: S.open });
+  brain.update({ match: S.hits || S.projFilter || S.only ? matches : null, focus: S.focus, open: S.open });
   // no ecrã largo, a lista e o painel ficam à direita: o cérebro chega-se para a esquerda
   const wide = innerWidth >= 1000;
   const panelOn = !$('[data-panel]')?.hidden, resOn = !$('[data-results]')?.hidden;
@@ -186,7 +189,7 @@ const mark = (s) => esc(String(s).replace(/\s+/g, ' ')).replace(/«/g, '<mark>')
 
 // ---------- painel ----------
 function panel(html) {
-  S.open = null; // fichas e importar: nenhuma conversa aberta (openConv volta a pôr a sua)
+  S.open = null; S.only = null; // fichas e importar: nenhuma conversa aberta (openConv volta a pôr a sua)
   const el = $('[data-panel]'); el.hidden = false;
   el.innerHTML = `<button type="button" class="cb-x" aria-label="Fechar" data-close>×</button>${html}`;
   el.querySelector('[data-close]').onclick = closePanel;
@@ -194,7 +197,7 @@ function panel(html) {
   draw();
   return el;
 }
-function closePanel() { const el = $('[data-panel]'); el.hidden = true; el.innerHTML = ''; S.focus = null; S.open = null; draw(); }
+function closePanel() { const el = $('[data-panel]'); el.hidden = true; el.innerHTML = ''; S.focus = null; S.open = null; S.only = null; draw(); }
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('[data-panel]')?.hidden && document.activeElement?.dataset?.q === undefined) closePanel(); });
 
 // pouco markdown: **negrito**, títulos e quebras de linha (o texto é sempre escapado antes)
@@ -238,6 +241,65 @@ function hl(text, words) {
     h = h.replace(/[\p{L}\p{N}]+/gu, (tok) => (re.test(norm(tok)) ? `<mark>${tok}</mark>` : tok)); re.lastIndex = 0;
   }
   return h;
+}
+
+// ---------- estatísticas (contadas aqui, com o que já está carregado: não custa nada) ----------
+// "hoje" é a data da conversa (começada ou continuada hoje), não a data em que entrou no cérebro
+const dayKey = (iso) => { const d = new Date(iso); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; };
+const monthKey = (iso) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+const monthName = (k) => { const [y, m] = k.split('-').map(Number); const t = new Date(y, m - 1, 1).toLocaleDateString('pt-PT', { month: 'long', year: 'numeric' }); return t.charAt(0).toUpperCase() + t.slice(1); };
+const lastOf = (c) => c.atualizada_em || c.criada_em;
+const todayConvs = () => { const k = dayKey(new Date()); return S.convs.filter((c) => dayKey(lastOf(c)) === k); };
+const nTxt = (n, um, muitos) => `${n.toLocaleString('pt-PT')} ${n === 1 ? um : muitos}`;
+function topOf(list, key, k) {
+  const m = new Map(); list.forEach((c) => [].concat(key(c) || []).forEach((v) => v && m.set(v, (m.get(v) || 0) + 1)));
+  return [...m.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'pt')).slice(0, k);
+}
+// projetos (com a cor do mapa) e temas (as etiquetas das conversas), os mais frequentes primeiro
+const temas = (list, np, nt) => {
+  const ps = topOf(list, projOf, np).map(([p, n]) => `<span class="cb-tema" style="--c:${S.proj.get(p)?.color}"><i></i>${esc(p)} <b>${n}</b></span>`);
+  const ts = topOf(list, (c) => c.etiquetas, nt).map(([t, n]) => `<span class="cb-tema t">${esc(t)} <b>${n}</b></span>`);
+  return ps.length || ts.length ? `<div class="cb-temas">${ps.join('')}${ts.join('')}</div>` : '';
+};
+const convRow = (c) => `<button type="button" class="cb-res" data-id="${c.id}" style="--c:${S.proj.get(projOf(c))?.color}"><i></i><span class="cb-res-t">${esc(c.titulo || '(sem título)')}</span><span class="cb-res-m">${esc(fmtDay(c.criada_em))} · ${esc(projOf(c))} · ${nTxt(c.n_mensagens, 'mensagem', 'mensagens')}</span></button>`;
+function wireRows(box) {
+  box.querySelectorAll('[data-id]').forEach((b) => { b.onclick = () => openConv(b.dataset.id); b.onmouseenter = () => { S.focus = b.dataset.id; draw(); }; b.onmouseleave = () => { S.focus = null; draw(); }; });
+}
+function openStats() {
+  const all = S.convs; const hoje = todayConvs();
+  const byNew = (a, b) => String(lastOf(b)).localeCompare(String(lastOf(a)));
+  const tk = dayKey(new Date()); const novas = hoje.filter((c) => dayKey(c.criada_em) === tk).length;
+  const last = [...all].sort(byNew)[0];
+  const months = new Map(); all.forEach((c) => { const k = monthKey(c.criada_em); if (!months.has(k)) months.set(k, []); months.get(k).push(c); });
+  const keys = [...months.keys()].sort().reverse();
+  const max = Math.max(1, ...keys.map((k) => months.get(k).length));
+  const msgs = (l) => l.reduce((s, c) => s + (c.n_mensagens || 0), 0);
+  const el = panel(`<h2 class="cb-title">Estatísticas</h2>
+    ${all.length ? `<p class="cb-dim">${nTxt(all.length, 'conversa', 'conversas')} e ${nTxt(msgs(all), 'mensagem', 'mensagens')} desde ${esc(monthName(keys[keys.length - 1]).toLowerCase())}.</p>` : ''}
+    <h3 class="cb-sub">Hoje</h3>
+    ${hoje.length ? `<p class="cb-big"><b>${hoje.length}</b>${hoje.length === 1 ? 'conversa guardada' : 'conversas guardadas'}</p>
+      <p class="cb-dim">${nTxt(novas, 'nova', 'novas')} · ${nTxt(hoje.length - novas, 'continuada', 'continuadas')} · ${nTxt(msgs(hoje), 'mensagem', 'mensagens')}</p>
+      ${temas(hoje, 4, 8)}<div data-hoje>${[...hoje].sort(byNew).map(convRow).join('')}</div>`
+    : `<p>Hoje ainda não foi guardada nenhuma conversa.</p>${last ? `<p class="cb-dim">A última foi guardada a ${esc(fmtDay(lastOf(last)))}: ${esc(last.titulo || '(sem título)')}.</p>` : ''}`}
+    <h3 class="cb-sub">Por mês</h3>
+    ${keys.map((k) => { const l = months.get(k); return `<div class="cb-mo">
+      <button type="button" class="cb-mo-h" data-m="${k}" aria-expanded="false">
+        <span class="cb-mo-l">${esc(monthName(k))}</span><span class="cb-mo-n"><b>${l.length}</b> ${l.length === 1 ? 'conversa' : 'conversas'} · ${nTxt(msgs(l), 'mensagem', 'mensagens')}</span>
+        <span class="cb-mo-bar"><i style="width:${Math.max(2, Math.round((l.length / max) * 100))}%"></i></span>
+      </button>${temas(l, 3, 5)}<div class="cb-mo-list" hidden></div></div>`; }).join('') || '<p class="cb-dim">Ainda não há conversas.</p>'}`);
+  // no mapa: os pontos das conversas de hoje; ao abrir um mês, os desse mês
+  const showToday = () => { S.only = hoje.length ? new Set(hoje.map((c) => c.id)) : null; draw(); };
+  showToday();
+  const today = el.querySelector('[data-hoje]'); if (today) wireRows(today);
+  el.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => {
+    const open = b.getAttribute('aria-expanded') === 'true';
+    el.querySelectorAll('[data-m]').forEach((o) => { o.setAttribute('aria-expanded', 'false'); const box = o.parentElement.querySelector('.cb-mo-list'); box.hidden = true; box.innerHTML = ''; });
+    if (open) return showToday();
+    const l = [...months.get(b.dataset.m)].sort(byNew);
+    const box = b.parentElement.querySelector('.cb-mo-list');
+    b.setAttribute('aria-expanded', 'true'); box.hidden = false; box.innerHTML = l.map(convRow).join(''); wireRows(box);
+    S.only = new Set(l.map((c) => c.id)); draw();
+  }));
 }
 
 // ---------- fichas ----------

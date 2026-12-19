@@ -14,7 +14,7 @@ const conversas = [], mensagens = [];
 for (let i = 0; i < 140; i++) {
   const w = WORDS[i % WORDS.length]; const p = PROJ[i % PROJ.length];
   const d = new Date(Date.UTC(2026, 7, 1) + i * 86400000 * 0.9).toISOString();
-  conversas.push({ id: uuid(i), origem: 'claude.ai', titulo: `${w[0].toUpperCase() + w.slice(1)} para ${p || 'uma ideia solta'}`, resumo: `Conversa sobre ${w} ${p ? `no projeto ${p}` : ''}. **Decisão:** testar outra vez.`, projeto: p, projeto_claude: null, etiquetas: [], criada_em: d, atualizada_em: d, n_mensagens: 2 + (i % 9), n_carateres: 500, importada_em: d });
+  conversas.push({ id: uuid(i), origem: 'claude.ai', titulo: `${w[0].toUpperCase() + w.slice(1)} para ${p || 'uma ideia solta'}`, resumo: `Conversa sobre ${w} ${p ? `no projeto ${p}` : ''}. **Decisão:** testar outra vez.`, projeto: p, projeto_claude: null, etiquetas: [w, i % 2 ? 'ideias' : 'produção'], criada_em: d, atualizada_em: i >= 138 ? new Date().toISOString() : d, n_mensagens: 2 + (i % 9), n_carateres: 500, importada_em: d });
   mensagens.push({ id: crypto.randomUUID(), conversa_id: uuid(i), ordem: 0, autor: 'eu', texto: `Preciso de ajuda com ${w}. Quem foi ao mar perdeu o lugar, mas a maré volta.`, anexos: [], criada_em: d });
   mensagens.push({ id: crypto.randomUUID(), conversa_id: uuid(i), ordem: 1, autor: 'claude', texto: `Claro. Sobre ${w}: ${'texto comprido de exemplo. '.repeat(i % 3 ? 4 : 160)}`, anexos: [], criada_em: d });
 }
@@ -60,6 +60,12 @@ await pg.click('[data-fichas]'); await pg.waitForTimeout(400);
 await pg.click('[data-f]'); await pg.waitForTimeout(400);
 await pg.fill('[data-conteudo]', 'Frases curtas. Trato por tu. Sem travessões.'); await pg.click('[data-save]'); await pg.waitForTimeout(400);
 console.log('ficha guardada:', db.cerebro_fichas[0].conteudo);
+
+await pg.click('[data-stats]'); await pg.waitForTimeout(400);
+console.log('estatísticas: hoje', (await pg.textContent('.cb-big'))?.replace(/\s+/g, ' '), '· conversas de hoje', await pg.locator('[data-hoje] .cb-res').count(), '· meses', await pg.locator('[data-m]').count(), '· temas', await pg.locator('.cb-panel .cb-tema').count());
+await pg.click('[data-m] >> nth=0'); await pg.waitForTimeout(300);
+console.log('mês aberto:', await pg.textContent('[data-m] >> nth=0 >> .cb-mo-l'), '→ conversas', await pg.locator('.cb-mo-list .cb-res').count());
+await pg.click('[data-close]'); await pg.waitForTimeout(200);
 
 // importar: um export inventado (conversas, projeto com documento, memórias)
 const zipPath = `${OUT}/export-teste.zip`;

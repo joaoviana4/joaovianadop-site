@@ -79,6 +79,25 @@ body.cb-body { margin: 0; background: #08080c; color: #e9eaf2; font-family: 'Ins
 .cb-prog { height: 6px; background: rgba(255,255,255,.08); border-radius: 99px; overflow: hidden; }
 .cb-prog i { display: block; height: 100%; width: 0; background: #9fb3ff; transition: width .2s; }
 
+/* estatísticas: hoje e por mês (uma barra por mês: quantas conversas) */
+.cb-big { margin: 6px 0 0; font-size: 15px; display: flex; align-items: baseline; gap: 8px; }
+.cb-big b { font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.cb-temas { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 10px; }
+.cb-tema { font-size: 12px; color: #c9cbd6; background: rgba(255,255,255,.06); border-radius: 6px; padding: 3px 8px; display: inline-flex; align-items: center; gap: 6px; }
+.cb-tema i { width: 7px; height: 7px; background: var(--c); flex: none; }
+.cb-tema.t { color: #9fa2b8; }
+.cb-tema b { color: #7d8098; font-weight: 600; font-variant-numeric: tabular-nums; }
+.cb-mo { border-top: 1px solid rgba(255,255,255,.08); padding: 4px 0 2px; }
+.cb-mo-h { font: inherit; color: #e9eaf2; background: none; border: 0; width: 100%; text-align: left; cursor: pointer; display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 8px 12px; padding: 10px 6px 6px; border-radius: 9px; }
+.cb-mo-h:hover, .cb-mo-h[aria-expanded="true"] { background: rgba(255,255,255,.05); }
+.cb-mo-l { font-weight: 600; font-size: 14px; }
+.cb-mo-n { font-size: 12.5px; color: #8f92a8; font-variant-numeric: tabular-nums; }
+.cb-mo-n b { color: #e9eaf2; font-weight: 700; }
+.cb-mo-bar { grid-column: 1 / -1; height: 6px; background: rgba(255,255,255,.05); border-radius: 3px; overflow: hidden; }
+.cb-mo-bar i { display: block; height: 100%; background: #9fb3ff; border-radius: 0 3px 3px 0; }
+.cb-mo .cb-temas { padding: 0 6px; }
+.cb-mo-list { padding-bottom: 8px; }
+
 /* ecrã grande: os resultados numa coluna à direita, para não taparem os pontos que se acendem */
 @media (min-width: 1000px) {
   .cb-results { position: fixed; right: 18px; top: 70px; bottom: 100px; width: 380px; max-height: none; margin: 0; }
@@ -87,7 +106,9 @@ body.cb-body { margin: 0; background: #08080c; color: #e9eaf2; font-family: 'Ins
   .cb-brand { flex-direction: column; gap: 0; }
   .cb-count { font-size: 12px; }
   .cb-legend { display: none; }
-  .cb-top { padding: 14px 16px; }
+  .cb-top { padding: 14px 16px; gap: 10px; }
+  .cb-actions { gap: 5px; flex-wrap: wrap; justify-content: flex-end; }
+  .cb-actions .cb-btn { padding: 7px 10px; font-size: 12px; }
   .cb-search { bottom: 14px; }
   .cb-panel { width: 100vw; top: 0; border-left: 0; border-radius: 0; z-index: 5; }
 }
