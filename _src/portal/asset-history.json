@@ -1,5 +1,62 @@
 [
  {
+<<<<<<< Updated upstream
+=======
+  "at": "2026-12-18T14:13:31.001Z",
+  "files": [
+   "anotacao-D5p_KPKV.js",
+   "auth-CWQ4XXPL.js",
+   "auth-CyNdmTBK.css",
+   "avail-BEod_HTm.js",
+   "avatar-BSdseWqb.js",
+   "board-D4yql0ns.js",
+   "boardfilter-BmKxaDVT.js",
+   "boardview-BiHAE7Pf.js",
+   "brainstorm-CYFX1LNk.js",
+   "budget-DMjLx3fy.js",
+   "calendar-Nxvx7bJt.js",
+   "callsheet-DmDoNfYw.js",
+   "collab-BrGWOdSp.js",
+   "distribution-DkNzCoDj.js",
+   "estrutura-DNgRTAVb.js",
+   "exceljs.min-DToZDAvm.js",
+   "finance-BUzJWhDF.js",
+   "gcal-D67VtQE2.js",
+   "gear-C8kS7P7D.js",
+   "gearbase-DC4dzhel.js",
+   "head-BMNXvrc1.glb",
+   "head-col-lrtiHrXO.jpg",
+   "head-nrm-CeJmrFHk.jpg",
+   "head-spec-B0mf-NeK.jpg",
+   "index-CINW9Wxq.js",
+   "lightmap-qlRsS4YL.js",
+   "lmhub-Ke3rneh_.js",
+   "marketing-_MpIRrYR.js",
+   "miniplayer-CSw_L6db.js",
+   "mkstats-B-Qnwf-m.js",
+   "oauth-Bw0UASLa.js",
+   "pdf-BnPRJEQ6.js",
+   "pdf.worker.min-DpVc9URo.js",
+   "pdf.worker.min-yatZIOMy.mjs",
+   "props-CSacPrRB.js",
+   "refan-D5q91lWo.js",
+   "reunioes-BEBJP9u6.js",
+   "rodagem-yG084iCz.js",
+   "shootdays-BQeP7DQU.js",
+   "shot-ClLswpX3.js",
+   "shotlist-DSmKT9xg.js",
+   "studio-BbQ09Ab5.js",
+   "tasks-DeULaAtL.js",
+   "timepick-Cec9wA3x.js",
+   "topics-DwJnvWH8.js",
+   "transport-DeVLZ8yn.js",
+   "treatment-Bmj610_x.js",
+   "view3d-B67Ff0K1.js",
+   "wardrobe-2FK86jJW.js"
+  ]
+ },
+ {
+>>>>>>> Stashed changes
   "at": "2026-12-18T14:27:56.293Z",
   "files": [
    "anotacao-DAd0Z8nk.js",
@@ -338,6 +395,7 @@
   ]
  },
  {
+<<<<<<< Updated upstream
   "at": "2026-12-19T13:06:35.431Z",
   "files": [
    "anotacao-BW0KNkGp.js",
@@ -360,10 +418,35 @@
    "gcal-CqnSdg4i.js",
    "gear-Bhgl3nMu.js",
    "gearbase-DIK-roic.js",
+=======
+  "at": "2026-12-19T13:19:23.681Z",
+  "files": [
+   "anotacao-CO-hVFS0.js",
+   "auth-BhvXqU75.css",
+   "auth-DfGT2Qw4.js",
+   "avail-BlW7FfyN.js",
+   "avatar-Dj9-mgvd.js",
+   "board-CZ6UjYfu.js",
+   "boardfilter-s_CRze1u.js",
+   "boardview-CZnRV9yV.js",
+   "brainstorm-BDJYnJeF.js",
+   "budget-CBGeyaDo.js",
+   "calendar-CS34gUN6.js",
+   "callsheet-DJZmO5p5.js",
+   "collab-oWAEP1vW.js",
+   "distribution-DWFcKvn8.js",
+   "estrutura-CTE9m67G.js",
+   "exceljs.min-DToZDAvm.js",
+   "finance-CgOXSkHc.js",
+   "gcal-CEfzlMVg.js",
+   "gear-B-o_6s8F.js",
+   "gearbase-Dx9JPuuw.js",
+>>>>>>> Stashed changes
    "head-BMNXvrc1.glb",
    "head-col-lrtiHrXO.jpg",
    "head-nrm-CeJmrFHk.jpg",
    "head-spec-B0mf-NeK.jpg",
+<<<<<<< Updated upstream
    "index-C4K6V9Xg.js",
    "index-CpjsaNy-.js",
    "lightmap-CQQfPOZq.js",
@@ -451,6 +534,37 @@
    "treatment-C6H1ohXh.js",
    "view3d-C3glf_pG.js",
    "wardrobe-D3lVyjaB.js"
+=======
+   "index-CIRfE5Se.js",
+   "index-DZomUaaG.js",
+   "lightmap-B6G-hN0F.js",
+   "lmhub-CwwkD0qp.js",
+   "marketing-Cpamhhsx.js",
+   "miniplayer-DAaWvoWC.js",
+   "mkstats-CGtqrLAN.js",
+   "model-worker-CvIHSfNF-BbC14iXu.js",
+   "oauth-DetjDJGy.js",
+   "pdf-BnPRJEQ6.js",
+   "pdf.worker.min-DpVc9URo.js",
+   "pdf.worker.min-yatZIOMy.mjs",
+   "props-DhzQG9GO.js",
+   "refan-DlptFcNt.js",
+   "reunioes-CRXqbNW5.js",
+   "rodagem-BFLNahLp.js",
+   "shootdays-Ckiy0wib.js",
+   "shot-di9i6MXJ.js",
+   "shotlist-BpOv3Sun.js",
+   "sitestats-BwtHzb9H.js",
+   "studio-DYvqbbzt.js",
+   "sunplace-BYJyirTo.js",
+   "tasks-B_m88PL3.js",
+   "timepick-Cec9wA3x.js",
+   "topics-Wcpz1XoO.js",
+   "transport-BwRKKscF.js",
+   "treatment-dwqXfS7I.js",
+   "view3d-qDMWT5r0.js",
+   "wardrobe-CrkkmROu.js"
+>>>>>>> Stashed changes
   ]
  }
 ]

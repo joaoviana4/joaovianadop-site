@@ -369,6 +369,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     if (it.kind === 'palette') it.w = Math.max(it.w, 28 + (it.data?.colors || []).length * 70 + 40);
     el.style.cssText = `left:${it.x}px;top:${it.y}px;width:${it.w}px;height:${it.h}px;z-index:${it.z}`;
     el.innerHTML = `${inner(it)}<div class="rs" data-rs aria-hidden="true"></div>`;
+    if (it.kind === 'note' || it.kind === 'title') decorateRefs(el);
     el.classList.toggle('in-fold', !!(it.data?.col && it.kind !== 'column' && isFolded(it.data.col)));
     if (it.kind === 'note') fitNotesSoon();
     if (it.kind === 'image') imageCrop(it, el);
@@ -663,8 +664,12 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
       pending.delete(row.id); items.set(row.id, { ...row }); cardEl(items.get(row.id)); select(row.id);
     } else {
       const it = items.get(op.row.id); if (!it) return op;
+<<<<<<< Updated upstream
       items.delete(it.id); world.querySelector(`[data-id="${it.id}"]`)?.remove(); if (st.sel === it.id) { st.sel = null; placeBar(); }
       lnSoon();
+=======
+      items.delete(it.id); world.querySelector(`[data-id="${it.id}"]`)?.remove(); if (st.sel === it.id) { st.sel = null; placeBar(); } refreshRefs();
+>>>>>>> Stashed changes
       await sb.from('board_items').delete().eq('id', it.id);
     }
     return op;
@@ -919,7 +924,9 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   function fitNotesSoon() { if (fitQ) return; fitQ = requestAnimationFrame(() => { fitQ = null; [...items.values()].forEach((x) => x.kind === 'note' && !(st.editing && st.editing.id === x.id) && fitNote(x)); }); }
   function startEdit(id, el) {
     if (!el) return;
-    el.oninput = () => fitNote(items.get(id));
+    const refsOk = el.dataset.field === 'text' && ['note', 'title'].includes(items.get(id)?.kind) && canEdit;
+    el.oninput = () => { fitNote(items.get(id)); if (refsOk) slashCheck(id, el); };
+    el.onkeydown = (e) => { if (refsOk) slashKey(e, id, el); };
     st.editing = { id, el, before: items.get(id) ? snap(items.get(id)) : null }; bar.hidden = true;
     const rich = el.dataset.field === 'text' && ['note', 'title'].includes(items.get(id)?.kind);
     if (rich) el.contentEditable = 'true';
@@ -933,6 +940,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   }
   function commitEdit() {
     const ed = st.editing; if (!ed) return;
+    slashHide(); ed.el.onkeydown = null;
     st.editing = null; ed.el.contentEditable = 'false'; setTimeout(placeBar);
     const it = items.get(ed.id); if (!it) return;
     if (ed.before) { const b = JSON.stringify(ed.before.data); queueMicrotask(() => { if (JSON.stringify(it.data || {}) !== b) record({ t: 'upd', id: it.id, before: ed.before }); }); }
@@ -948,11 +956,159 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     it.data = d; save(it, ['data']);
     if (f === 'item' || it.kind === 'board') cardEl(it);
     if (it.kind === 'board' && f === 'title' && d.board_id && !d.link) sb.from('boards').update({ title: text || 'Board' }).eq('id', d.board_id).then(() => {});
+    if (it.kind === 'note' || it.kind === 'title') refreshRefs();
+  }
+
+  // ---------- referências nos textos: /foto e /texto ----------
+  // Num texto do board (nota ou título), escrever / mostra "Fotos" e "Textos"; /foto abre as fotos todas do board para
+  // escolher (como os planos na folha de serviço) e /texto os textos. Fica no texto uma etiqueta (span data-ref="img:id,id"
+  // ou "txt:id") presa aos cartões, não aos nomes; clicar nela abre as fotos ou os textos num pop-up, com "Ir até…" que
+  // leva ao cartão no board. Por agora só dentro do mesmo board.
+  const REF_KEYS = { img: ['foto', 'fotos', 'imagem', 'imagens'], txt: ['texto', 'textos', 'nota', 'notas'] };
+  const REF_LABEL = { img: 'Fotos do board', txt: 'Textos do board' };
+  const textOf = (it) => String(it?.data?.text || '').replace(/\s+/g, ' ').trim();
+  const refParse = (ref) => { const m = String(ref || '').match(/^(img|txt):(.+)$/); return m ? { kind: m[1], ids: m[2].split(',').filter(Boolean) } : null; };
+  function decorateRefs(el) {
+    el.querySelectorAll('span[data-ref]').forEach((s) => {
+      const r = refParse(s.dataset.ref); if (!r) return;
+      const live = r.ids.filter((id) => items.get(id));
+      s.className = `bref${live.length ? '' : ' gone'}`; s.contentEditable = 'false'; s.dataset.ui = 'ref';
+      if (r.kind === 'img') {
+        s.title = live.length ? 'Abrir as fotos' : 'As fotos já não estão no board';
+        const th = live.slice(0, 3).map((id) => { const u = imgSrc(items.get(id)); return u ? `<img src="${esc(u)}" alt="" draggable="false">` : ''; }).join('');
+        s.innerHTML = `${th}<b>${live.length ? `${live.length} ${live.length === 1 ? 'foto' : 'fotos'}` : 'fotos apagadas'}</b>`;
+      } else {
+        s.title = live.length ? 'Abrir o texto' : 'O texto já não está no board';
+        const t = live.length === 1 ? textOf(items.get(live[0])) : '';
+        s.innerHTML = `<i aria-hidden="true">¶</i><b>${esc(live.length === 1 ? (t.length > 30 ? `${t.slice(0, 28)}…` : t || 'Texto') : live.length ? `${live.length} textos` : 'texto apagado')}</b>`;
+      }
+    });
+  }
+  const refreshRefs = () => world.querySelectorAll('.card span[data-ref]').forEach((s) => decorateRefs(s.parentElement || s));
+
+  // o menu que aparece ao escrever /
+  let slash = null;   // { id, el, node, start, end, kinds, i, box }
+  function slashHide() { slash?.box?.remove(); slash = null; }
+  function slashCheck(id, el) {
+    const sel = getSelection(); const node = sel.anchorNode;
+    if (!sel.isCollapsed || !node || node.nodeType !== 3 || !el.contains(node)) return slashHide();
+    const before = node.data.slice(0, sel.anchorOffset);
+    const m = before.match(/(^|[\s\u00a0])\/([\p{L}]{0,12})$/u);
+    if (!m) return slashHide();
+    const word = m[2].toLowerCase();
+    const kinds = Object.keys(REF_KEYS).filter((k) => REF_KEYS[k].some((w) => w.startsWith(word)));
+    if (!kinds.length) return slashHide();
+    const start = sel.anchorOffset - word.length - 1, end = sel.anchorOffset;
+    const exact = Object.keys(REF_KEYS).find((k) => REF_KEYS[k].includes(word) && (word.length >= 4));
+    slashHide();
+    slash = { id, el, node, start, end, kinds, i: 0 };
+    if (exact) return slashPick(exact);
+    // menu por baixo do cursor
+    const rr = document.createRange(); rr.setStart(node, start); rr.setEnd(node, end);
+    const rc = rr.getBoundingClientRect(), rb = root.getBoundingClientRect();
+    const box = document.createElement('div'); box.className = 'bref-menu'; box.setAttribute('role', 'listbox');
+    box.innerHTML = kinds.map((k, i) => `<button type="button" role="option" data-k="${k}" aria-selected="${i === 0}">${k === 'img' ? ICON.image : '<i aria-hidden="true">¶</i>'}<span><b>/${REF_KEYS[k][0]}</b> ${REF_LABEL[k]}</span></button>`).join('');
+    box.style.left = `${Math.max(4, rc.left - rb.left)}px`; box.style.top = `${rc.bottom - rb.top + 6}px`;
+    box.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); });
+    box.querySelectorAll('[data-k]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); slashPick(b.dataset.k); }));
+    root.appendChild(box); slash.box = box;
+  }
+  function slashKey(e, id, el) {
+    if (!slash?.box) return;
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); slashHide(); return; }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault(); slash.i = (slash.i + (e.key === 'ArrowDown' ? 1 : -1) + slash.kinds.length) % slash.kinds.length;
+      slash.box.querySelectorAll('[data-k]').forEach((b, i) => b.setAttribute('aria-selected', i === slash.i)); return;
+    }
+    if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); slashPick(slash.kinds[slash.i]); }
+  }
+  async function slashPick(kind) {
+    const s = slash; if (!s) return;
+    slash.box?.remove(); slash = null;
+    // o sítio onde se escreveu /foto (vale mesmo que o cartão perca o foco enquanto se escolhe)
+    const rng = document.createRange();
+    try { rng.setStart(s.node, Math.max(0, s.start)); rng.setEnd(s.node, Math.min(s.node.length, s.end)); } catch { return; }
+    const ids = await pickRefs(kind, s.id);
+    if (!ids?.length || !s.el.isConnected) { s.el.focus(); const sel = getSelection(); sel.removeAllRanges(); const c = rng.cloneRange(); c.collapse(false); sel.addRange(c); return; }
+    if (!(st.editing && st.editing.el === s.el)) startEdit(s.id, s.el);
+    rng.deleteContents();
+    const chip = document.createElement('span'); chip.dataset.ref = `${kind}:${ids.join(',')}`; chip.textContent = kind === 'img' ? `${ids.length} fotos` : 'texto';
+    const sp = document.createTextNode('\u00a0');
+    rng.insertNode(sp); rng.insertNode(chip);
+    decorateRefs(s.el);
+    s.el.focus();
+    const sel = getSelection(); sel.removeAllRanges(); const c = document.createRange(); c.setStartAfter(sp); c.collapse(true); sel.addRange(c);
+    fitNote(items.get(s.id));
+  }
+
+  // escolher fotos ou textos do board (por colunas, como no board)
+  function pickRefs(kind, self) {
+    return new Promise((resolve) => {
+      const img = kind === 'img';
+      const list = [...items.values()].filter((x) => (img ? x.kind === 'image' && (x.data?.path || x.data?.thumb) : (x.kind === 'note' || x.kind === 'title') && x.id !== self && textOf(x)));
+      if (!list.length) { toast(img ? 'Ainda não há fotos neste board.' : 'Ainda não há outros textos neste board.'); resolve(null); return; }
+      const pos = (a, b) => (Math.abs(a.y - b.y) > 40 ? a.y - b.y : a.x - b.x);
+      const cols = [...items.values()].filter((c) => c.kind === 'column').sort(pos);
+      const groups = [...cols.map((c) => ({ title: c.data?.title || 'Coluna', list: list.filter((x) => x.data?.col === c.id).sort((a, b) => (a.data.ci ?? 0) - (b.data.ci ?? 0)) })),
+        { title: cols.length ? 'Fora das colunas' : '', list: list.filter((x) => !x.data?.col || !items.get(x.data.col)).sort(pos) }].filter((g) => g.list.length);
+      if (groups.length === 1 && !groups[0].list[0].data?.col) groups[0].title = '';   // tudo fora das colunas: sem título
+      const one = (x) => (img
+        ? `<label class="cs-pi"><input type="checkbox" value="${x.id}"><span class="cs-pimg"><img src="${esc(imgSrc(x) || '')}" alt="" loading="lazy"></span>${x.data?.caption ? `<span class="cs-pt">${esc(x.data.caption)}</span>` : ''}</label>`
+        : `<label class="cs-pi"><input type="checkbox" value="${x.id}"><span class="cs-pt bref-pt">${esc(textOf(x).slice(0, 180))}${textOf(x).length > 180 ? '…' : ''}</span></label>`);
+      let done = false;
+      const m = modal(`<h2>${REF_LABEL[kind]}</h2><p class="muted small">Escolhe ${img ? 'as fotos' : 'os textos'} para pôr no texto. Clicar na etiqueta abre-${img ? 'as' : 'os'} em grande, com um botão para ir até ${img ? 'elas' : 'eles'} no board.</p>
+        <div class="cs-pick ${img ? 'is-grid' : ''}" data-refpick>${groups.map((g) => `<fieldset>${g.title ? `<legend><label><input type="checkbox" data-all> ${esc(g.title)}</label></legend>` : ''}<div class="cs-pl">${g.list.map(one).join('')}</div></fieldset>`).join('')}</div>
+        <div class="row end"><button type="button" class="btn ghost" data-close>Cancelar</button><button type="button" class="btn primary" data-ok>Pôr no texto</button></div>`, { wide: true, onClose: () => { if (!done) resolve(null); } });
+      m.el.querySelectorAll('[data-all]').forEach((a) => a.addEventListener('change', () => a.closest('fieldset').querySelectorAll('input[value]').forEach((c) => (c.checked = a.checked))));
+      m.el.querySelector('[data-ok]').addEventListener('click', () => {
+        const ids = [...m.el.querySelectorAll('input[value]:checked')].map((c) => c.value);
+        done = true; m.close(); resolve(ids.length ? ids : null);
+      });
+    });
+  }
+
+  // clicar na etiqueta: as fotos ou os textos em grande, cada um com "Ir até…"
+  function openRef(ref) {
+    const r = refParse(ref); if (!r) return;
+    const img = r.kind === 'img';
+    const live = r.ids.map((id) => items.get(id)).filter(Boolean), gone = r.ids.length - live.length;
+    const n = live.length;
+    const m = modal(`<h2>${img ? (n === 1 ? 'Foto' : `Fotos (${n})`) : (n === 1 ? 'Texto' : `Textos (${n})`)}</h2>
+      ${gone ? `<p class="muted small">${gone} ${img ? (gone === 1 ? 'foto já não está' : 'fotos já não estão') : (gone === 1 ? 'texto já não está' : 'textos já não estão')} no board.</p>` : ''}
+      <div class="bref-pop ${img ? 'is-img' : 'is-txt'}${n === 1 ? ' one' : ''}">${live.map((x) => (img
+        ? `<figure><img src="${esc(imgSrc(x) || '')}" alt="${esc(x.data?.caption || '')}" data-full="${esc(x.data?.path || '')}">${x.data?.caption ? `<figcaption>${esc(x.data.caption)}</figcaption>` : ''}<button type="button" class="btn ghost sm" data-goto="${x.id}">Ir até à foto</button></figure>`
+        : `<article><div class="bref-txt" style="${fmtStyle(x.kind, x.data?.fmt)}">${x.data?.html ? cleanHtml(x.data.html) : esc(x.data?.text || '')}</div><button type="button" class="btn ghost sm" data-goto="${x.id}">Ir até ao texto</button></article>`)).join('')}</div>
+      <div class="row end"><button type="button" class="btn ghost" data-close>Fechar</button></div>`, { wide: true });
+    decorateRefs(m.el);
+    // as fotos em tamanho grande (a miniatura aparece logo; a grande substitui-a quando chega)
+    m.el.querySelectorAll('img[data-full]').forEach(async (im) => { const pth = im.dataset.full; if (!pth) return; const u = urls[pth] || await signedUrl(pth).catch(() => null); if (u && im.isConnected) im.src = u; });
+    m.el.querySelectorAll('[data-goto]').forEach((b) => b.addEventListener('click', () => { m.close(); goTo(b.dataset.goto); }));
+  }
+  // levar o board até um cartão (centrado, com zoom para se ver bem) e destacá-lo por um momento
+  function goTo(id) {
+    const it = items.get(id); if (!it) return;
+    if (st.editing) commitEdit();
+    const col = it.data?.col && items.get(it.data.col);
+    if (col && isFolded(col.id)) toggleFold(col);
+    const r = stage.getBoundingClientRect();
+    const k = Math.max(0.25, Math.min(1.2, (r.width * 0.6) / Math.max(1, it.w), (r.height * 0.6) / Math.max(1, it.h)));
+    const to = { k, x: r.width / 2 - (it.x + it.w / 2) * k, y: r.height / 2 - (it.y + it.h / 2) * k };
+    const from = { ...st.view }, t0 = performance.now(), D = 420;
+    const step = (t) => {
+      const u = Math.min(1, (t - t0) / D), e = 1 - Math.pow(1 - u, 3);
+      st.view = { k: from.k + (to.k - from.k) * e, x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e }; applyView();
+      if (u < 1) { requestAnimationFrame(step); return; }
+      select(id);
+      const el = world.querySelector(`[data-id="${id}"]`);
+      if (el) { el.classList.remove('ref-flash'); void el.offsetWidth; el.classList.add('ref-flash'); setTimeout(() => el.classList.remove('ref-flash'), 1800); }
+    };
+    requestAnimationFrame(step);
   }
 
   // ---------- botões dentro dos cartões ----------
   async function onUi(btn, it) {
     if (btn.dataset.ui === 'colfold') return toggleFold(it);
+    if (btn.dataset.ui === 'ref') return openRef(btn.dataset.ref);
     if (!['link', 'media', 'play', 'openboard', 'decomp', 'cover'].includes(btn.dataset.ui)) mark(it, 'ui-' + btn.dataset.ui);
     const d = { ...(it.data || {}) }; const i = +btn.dataset.i;
     switch (btn.dataset.ui) {
@@ -1102,7 +1258,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     const ui = e.target.closest('[data-ui]'); if (!ui) return;
     if (st.linking) { e.preventDefault(); return; }
     const card = ui.closest('.card'); const it = card && items.get(card.dataset.id); if (!it) return;
-    if (!['link', 'media', 'play', 'openboard'].includes(ui.dataset.ui) && blocked(it.id)) { e.preventDefault(); return; }
+    if (!['link', 'media', 'play', 'openboard', 'ref'].includes(ui.dataset.ui) && blocked(it.id)) { e.preventDefault(); return; }
     if (ui.dataset.ui !== 'link') e.preventDefault();
     onUi(ui, it);
   });
@@ -1429,7 +1585,11 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   async function remove(it) {
     if (it.kind !== 'board') record({ t: 'del', row: rowOf(it) });
     const mem = it.kind === 'column' ? members(it.id) : [];
+<<<<<<< Updated upstream
     items.delete(it.id); world.querySelector(`[data-id="${it.id}"]`)?.remove(); st.sel = null; placeBar(); lnSoon();
+=======
+    items.delete(it.id); world.querySelector(`[data-id="${it.id}"]`)?.remove(); st.sel = null; placeBar(); refreshRefs();
+>>>>>>> Stashed changes
     if (it.kind === 'image') { pals.delete(it.id); notifyFlt(); }
     mem.forEach((m) => { const d = { ...(m.data || {}) }; delete d.col; delete d.ci; m.data = d; save(m, ['data']); });
     if (it.data?.col) layoutCol(items.get(it.data.col));
@@ -1472,8 +1632,12 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
       items.set(row.id, row); cardEl(row); if (row.kind === 'image') { viewerHook?.(row); notifyFlt(); }
     })
     .on('postgres_changes', { event: 'DELETE', schema: DB_SCHEMA, table: 'board_items' }, ({ old }) => {
+<<<<<<< Updated upstream
       if (old?.id && links.has(old.id)) { dropRow(old.id); return; }
       if (old?.id && items.has(old.id)) { items.delete(old.id); pals.delete(old.id); world.querySelector(`[data-id="${old.id}"]`)?.remove(); notifyFlt(); lnSoon(); }
+=======
+      if (old?.id && items.has(old.id)) { items.delete(old.id); pals.delete(old.id); world.querySelector(`[data-id="${old.id}"]`)?.remove(); notifyFlt(); refreshRefs(); }
+>>>>>>> Stashed changes
     })
     .subscribe();
 
