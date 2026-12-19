@@ -3368,3 +3368,14 @@ main > .cv-headblk + .ov { margin-top: 18px; }
 .txt[contenteditable="true"] .bref, .txt[contenteditable="plaintext-only"] .bref { padding-right: 2px; }
 .txt[contenteditable="true"] .bref::after, .txt[contenteditable="plaintext-only"] .bref::after { content: '×'; display: inline-grid; place-items: center; width: 18px; height: 18px; margin-left: 4px; border-radius: 50%; font-size: 14px; line-height: 1; opacity: .65; }
 .txt[contenteditable="true"] .bref:hover::after { opacity: 1; background: color-mix(in srgb, var(--blue, #1E2AD4) 25%, transparent); }
+
+/* board: vários cartões selecionados (board.js setMulti/drawMulti) */
+.stage .sel-box { position: absolute; z-index: 30; pointer-events: none; border: 1.5px solid #6F7BFF; background: rgba(111, 123, 255, .12); border-radius: 4px; }
+.card.msel { outline: 2px solid #6F7BFF; outline-offset: 2px; }
+.msel-frame { position: absolute; pointer-events: none; border: 1.5px dashed #6F7BFF; border-radius: 6px; box-sizing: border-box; }
+.msel-h { position: absolute; right: calc(var(--hs) / -2); bottom: calc(var(--hs) / -2); width: var(--hs); height: var(--hs); border-radius: 50%; background: #fff; border: calc(var(--hs) / 7) solid #6F7BFF; pointer-events: auto; cursor: nwse-resize; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+.msel-bar { position: absolute; z-index: 31; display: flex; align-items: center; gap: 2px; padding: 4px 4px 4px 12px; border-radius: 99px; background: var(--panel, #fff); border: 1px solid var(--line); box-shadow: 0 6px 20px rgba(0,0,0,.18); font-size: 13px; white-space: nowrap; }
+.msel-bar b { font-weight: 600; margin-right: 6px; }
+.msel-bar button { border: 0; background: none; color: var(--text); font: inherit; font-size: 14px; min-width: 32px; height: 32px; padding: 0 10px; border-radius: 99px; cursor: pointer; }
+.msel-bar button:hover { background: var(--hover, rgba(127,127,127,.12)); }
+.stage.space-pan, .stage.space-pan * { cursor: grab !important; }
