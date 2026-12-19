@@ -1786,6 +1786,7 @@ async function boardView(projectId, boardId) {
     </nav>
     <div class="pv-tools" role="toolbar" aria-label="Juntar ao board">
       ${tools.map(([k, l, ic]) => `<button type="button" data-tool="${k}" title="${l}" aria-label="Juntar ${l.toLowerCase()}">${ic}<span>${l}</span></button>`).join('')}
+      <button type="button" data-blnk title="Seta: toca num cartão e depois noutro" aria-label="Ligar dois cartões com uma seta" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19L19 5M11 5h8v8"/></svg><span>Seta</span></button>
       <hr>
       <button type="button" data-color title="Cor do cartão selecionado" aria-label="Cor do cartão selecionado" aria-expanded="false" disabled><span class="cdot"></span><span>Cor</span></button>
     </div>
@@ -1840,6 +1841,7 @@ async function boardView(projectId, boardId) {
       go(base);
     },
     onZoom: (k) => (pct.textContent = Math.round(k * 100) + '%'),
+    onLinking: (on) => app.querySelector('[data-blnk]')?.setAttribute('aria-pressed', String(on)),
     onSelect: (info) => {
       selInfo = info;
       cBtn.disabled = !info;
@@ -1878,6 +1880,7 @@ async function boardView(projectId, boardId) {
     });
     x.addEventListener('dragstart', (e) => e.preventDefault());
   });
+  app.querySelector('[data-blnk]').addEventListener('click', () => board.link());
   app.querySelector('[data-undo]').addEventListener('click', () => board.undo());
   app.querySelector('[data-redo]').addEventListener('click', () => board.redo());
   app.querySelector('[data-z=in]').addEventListener('click', () => board.zoomBy(1.2));

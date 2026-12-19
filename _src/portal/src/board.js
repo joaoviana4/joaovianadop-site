@@ -31,7 +31,7 @@ async function copyToSystem(it) {
 import { FONTS, SIZES, TEXT_COLORS, loadFonts, cleanHtml, fmtStyle } from './textfmt.js';
 export { FONTS, cleanHtml };
 
-export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom, onSelect, presence, embedded = false, canEdit = true }) {
+export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom, onSelect, onLinking, presence, embedded = false, canEdit = true }) {
   // embedded: o board dentro de uma página (pré-visualização). Só responde ao teclado, ao colar e à roda do rato
   // depois de se clicar dentro dele; fora disso a página faz scroll e cola normalmente.
   let active = !embedded;
@@ -42,7 +42,9 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   const lockedBy = (id) => locked.get(id);
   const blocked = (id) => { const w = lockedBy(id); if (!w) return false; toast(`${w.uid === presence?.me ? 'Tu, noutra janela' : w.name} está a mexer neste cartão.`); return true; };
   const items = new Map();
-  const st = { view: { x: 0, y: 0, k: 1 }, sel: null, editing: null, drag: null, pointers: new Map(), pinch: null, dead: false };
+  // setas entre cartões (board_items com kind 'arrow' e data { from, to }): ficam à parte dos cartões
+  const links = new Map();
+  const st = { view: { x: 0, y: 0, k: 1 }, sel: null, lsel: null, linking: null, editing: null, drag: null, pointers: new Map(), pinch: null, dead: false };
   let fmtReady = false;
   const viewKey = `bygrain-view-${boardId}`;
   // a posição e o zoom de cada board ficam guardados neste aparelho: ao voltar, o board está como o deixaste
@@ -159,6 +161,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   function applyView() {
     const { x, y, k } = st.view;
     world.style.transform = `translate(${x}px, ${y}px) scale(${k})`;
+    world.style.setProperty('--bk', k); // o botão de tirar a seta fica sempre do mesmo tamanho no ecrã
     stage.style.backgroundPosition = `${x}px ${y}px`;
     stage.style.backgroundSize = `${96 * k}px ${96 * k}px`;
     onZoom && onZoom(k);
@@ -380,6 +383,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     const lk = lockedBy(it.id);
     el.classList.toggle('card-locked', !!lk);
     if (lk) { el.style.setProperty('--lk', lk.color || '#F08A24'); el.dataset.lockName = lk.name; } else delete el.dataset.lockName;
+    if (links.size) lnSoon();
     return el;
   }
   // recortar na própria imagem: a imagem não muda de escala, o cartão acompanha o recorte (igual às páginas)
@@ -475,8 +479,103 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     return false;
   }
   function relayoutAllCols() { [...items.values()].filter((c) => c.kind === 'column').forEach((c) => layoutCol(c, false)); }
-  function renderAll() { world.innerHTML = ''; [...items.values()].sort((a, b) => a.z - b.z).forEach(cardEl); }
+  function renderAll() { world.innerHTML = ''; [...items.values()].sort((a, b) => a.z - b.z).forEach(cardEl); lnSoon(); }
+
+  // ---------- setas ----------
+  // Uma camada SVG por baixo dos cartões. Cada seta vai da borda de um cartão à borda do outro (com uma folga),
+  // linha fina e ponta aberta pequena; acompanha os cartões quando se mexem. Clicar na seta seleciona-a
+  // (Delete ou × para a tirar, com Desfazer). Setas de cartões que já não existem simplesmente não se desenham.
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  const LN_GAP = 8, LN_HEAD = 11;
+  let lnSvg = null, lnX = null, lnQ = 0, lnHint = null;
+  function lnLayer() {
+    if (!lnSvg || !world.contains(lnSvg)) { lnSvg = document.createElementNS(SVGNS, 'svg'); lnSvg.setAttribute('class', 'bln-layer'); world.prepend(lnSvg); }
+    return lnSvg;
+  }
+  const lnRect = (id) => { const it = id && items.get(id); if (!it || (it.data?.col && it.kind !== 'column' && isFolded(it.data.col))) return null; return it; };
+  function lnEdge(r, tx, ty) {
+    const cx = r.x + r.w / 2, cy = r.y + r.h / 2, dx = tx - cx, dy = ty - cy;
+    if (!dx && !dy) return { x: cx, y: cy };
+    const t = Math.min(dx ? (r.w / 2 + LN_GAP) / Math.abs(dx) : Infinity, dy ? (r.h / 2 + LN_GAP) / Math.abs(dy) : Infinity);
+    return { x: cx + dx * t, y: cy + dy * t };
+  }
+  function lnGeo(A, B) {
+    const ac = { x: A.x + A.w / 2, y: A.y + A.h / 2 }, bc = { x: B.x + B.w / 2, y: B.y + B.h / 2 };
+    const p1 = lnEdge(A, bc.x, bc.y), p2 = lnEdge(B, ac.x, ac.y);
+    const dx = p2.x - p1.x, dy = p2.y - p1.y, L = Math.hypot(dx, dy);
+    // cartões encostados ou por cima um do outro: não há espaço para a seta
+    if (L < 16 || dx * (bc.x - ac.x) + dy * (bc.y - ac.y) <= 0) return null;
+    const ux = dx / L, uy = dy / L, hx = p2.x - ux * LN_HEAD, hy = p2.y - uy * LN_HEAD, s = LN_HEAD * 0.5;
+    const f = (n) => Math.round(n * 10) / 10;
+    return { line: `M${f(p1.x)} ${f(p1.y)}L${f(p2.x)} ${f(p2.y)}`, head: `M${f(hx - uy * s)} ${f(hy + ux * s)}L${f(p2.x)} ${f(p2.y)}L${f(hx + uy * s)} ${f(hy - ux * s)}`, mx: f((p1.x + p2.x) / 2), my: f((p1.y + p2.y) / 2) };
+  }
+  function drawLinks() {
+    lnQ = 0; if (st.dead) return;
+    const svg = lnLayer(); let html = ''; let mid = null;
+    links.forEach((l) => {
+      const A = lnRect(l.data?.from), B = lnRect(l.data?.to); if (!A || !B) return;
+      const g = lnGeo(A, B); if (!g) return;
+      const on = st.lsel === l.id; if (on) mid = g;
+      html += `<g class="bln${on ? ' on' : ''}" data-blink="${esc(l.id)}"><path class="bln-hit" d="${g.line}"/><path class="bln-l" d="${g.line}${g.head}"/></g>`;
+    });
+    const lk = st.linking;
+    if (lk?.from && lk.pt) { const A = lnRect(lk.from); const g = A && lnGeo(A, { x: lk.pt.x, y: lk.pt.y, w: 0, h: 0 }); if (g) html += `<g class="bln bln-pre"><path class="bln-l" d="${g.line}${g.head}"/></g>`; }
+    svg.innerHTML = html;
+    if (st.lsel && !mid) st.lsel = null;
+    if (mid && canEdit) {
+      if (!lnX || !world.contains(lnX)) { lnX = document.createElement('button'); lnX.type = 'button'; lnX.className = 'bln-x'; lnX.dataset.blinkx = ''; lnX.title = 'Tirar a seta (Delete)'; lnX.setAttribute('aria-label', 'Tirar a seta'); lnX.innerHTML = ICON.close; world.appendChild(lnX); }
+      lnX.style.left = `${mid.mx}px`; lnX.style.top = `${mid.my}px`; lnX.style.zIndex = maxZ() + 2;
+    } else if (lnX) { lnX.remove(); lnX = null; }
+  }
+  function lnSoon() { if (!lnQ) lnQ = requestAnimationFrame(drawLinks); }
+  function selectLink(id) { if (st.sel) select(null); st.lsel = id; lnSoon(); }
+  const linked = (a, b) => [...links.values()].some((l) => (l.data?.from === a && l.data?.to === b) || (l.data?.from === b && l.data?.to === a));
+  async function addLink(from, to) {
+    if (linked(from, to)) return toast('Estes dois cartões já estão ligados.');
+    const { data: ins, error } = await sb.from('board_items').insert({ board_id: boardId, kind: 'arrow', x: 0, y: 0, w: 0, h: 0, z: 0, data: { from, to } }).select().single();
+    if (error) return toast('Não foi possível ligar: ' + error.message);
+    links.set(ins.id, ins); record({ t: 'add', row: rowOf(ins) }); lnSoon();
+  }
+  async function removeLink(l) {
+    if (!l) return;
+    record({ t: 'del', row: rowOf(l) });
+    links.delete(l.id); st.lsel = null; lnSoon();
+    const { error } = await sb.from('board_items').delete().eq('id', l.id);
+    if (error) return toast(error.message);
+    undoToast('Seta tirada.', () => { if (document.body.contains(world)) undo(); });
+  }
+  async function applyLinkOp(op, dir) {
+    if ((op.t === 'add') === (dir === 'redo')) {
+      const { error } = await sb.from('board_items').insert(op.row);
+      if (error && !/duplicate/i.test(error.message)) { toast(error.message); return null; }
+      links.set(op.row.id, { ...op.row });
+    } else { links.delete(op.row.id); if (st.lsel === op.row.id) st.lsel = null; await sb.from('board_items').delete().eq('id', op.row.id); }
+    lnSoon(); return op;
+  }
+  // pôr/tirar uma linha que pode ser cartão ou seta (desfazer um board, tempo real)
+  function putRow(r) { if (r.kind === 'arrow') { links.set(r.id, { ...r }); lnSoon(); } else { items.set(r.id, { ...r }); cardEl(items.get(r.id)); } }
+  function dropRow(id) { if (links.delete(id)) { if (st.lsel === id) st.lsel = null; lnSoon(); return; } items.delete(id); world.querySelector(`[data-id="${id}"]`)?.remove(); lnSoon(); }
+  // modo "Seta": toca no cartão de onde sai e depois no cartão onde acaba (Esc ou Cancelar para sair)
+  function setLinkHint() { if (lnHint) lnHint.querySelector('span').textContent = st.linking?.from ? 'Agora toca no cartão onde a seta acaba' : 'Toca no cartão de onde sai a seta'; }
+  function startLink() {
+    if (!canEdit) return;
+    if (st.linking) { stopLink(); return; }
+    if (st.editing) commitEdit();
+    st.linking = { from: st.sel && items.get(st.sel) ? st.sel : null, pt: null };
+    st.lsel = null; stage.classList.add('bln-mode');
+    lnHint = document.createElement('div'); lnHint.className = 'bln-hint'; lnHint.setAttribute('role', 'status');
+    lnHint.innerHTML = '<span></span><button type="button" class="btn ghost sm" data-blncancel>Cancelar</button>';
+    lnHint.addEventListener('pointerdown', (e) => e.stopPropagation());
+    lnHint.querySelector('[data-blncancel]').addEventListener('click', () => stopLink());
+    root.appendChild(lnHint); setLinkHint(); lnSoon(); onLinking?.(true);
+  }
+  function stopLink() {
+    if (!st.linking) return;
+    st.linking = null; stage.classList.remove('bln-mode'); lnHint?.remove(); lnHint = null; lnSoon(); onLinking?.(false);
+  }
+
   function select(id) {
+    if (id && st.lsel) { st.lsel = null; lnSoon(); }
     st.sel = id;
     presence?.setCard(id || null);
     world.querySelectorAll('.card').forEach((c) => c.classList.toggle('sel', c.dataset.id === id));
@@ -520,6 +619,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   }
   async function applyOp(op, dir) {
     if (op.t === 'decomp') return applyDecomp(op, dir);
+    if (op.row?.kind === 'arrow') return applyLinkOp(op, dir);
     if (op.t === 'upd') {
       const it = items.get(op.id); if (!it) return null;
       const now = snap(it); Object.assign(it, JSON.parse(JSON.stringify(op.before)));
@@ -535,6 +635,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     } else {
       const it = items.get(op.row.id); if (!it) return op;
       items.delete(it.id); world.querySelector(`[data-id="${it.id}"]`)?.remove(); if (st.sel === it.id) { st.sel = null; placeBar(); }
+      lnSoon();
       await sb.from('board_items').delete().eq('id', it.id);
     }
     return op;
@@ -871,9 +972,21 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     const ui = e.target.closest('[data-ui]');
     if (st.editing && e.target.closest('.txt') === st.editing.el) return;
     if (st.editing) commitEdit();
+    if (e.target.closest('[data-blinkx]')) { e.preventDefault(); removeLink(links.get(st.lsel)); return; }
+    // modo "Seta": o primeiro cartão é a origem, o segundo o destino; arrastar no vazio continua a mexer a vista
+    if (st.linking && card) {
+      e.preventDefault();
+      const c = items.get(card.dataset.id); if (!c) return;
+      if (!st.linking.from) { st.linking.from = c.id; select(c.id); setLinkHint(); lnSoon(); return; }
+      if (c.id === st.linking.from) return;
+      const from = st.linking.from; stopLink(); select(null); addLink(from, c.id); return;
+    }
+    const lnk = !card && e.target.closest('[data-blink]');
+    if (lnk && !st.linking) { e.preventDefault(); selectLink(lnk.dataset.blink); return; }
     if (ui) return;
     if (!card) {
-      select(null);
+      if (!st.linking) select(null);
+      if (st.lsel) { st.lsel = null; lnSoon(); }
       st.drag = { mode: 'pan', sx: e.clientX, sy: e.clientY, vx: st.view.x, vy: st.view.y };
       stage.classList.add('panning');
     } else {
@@ -897,6 +1010,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
       const wx = (p.cx - r.left - p.vx) / p.k, wy = (p.cy - r.top - p.vy) / p.k;
       st.view = { k: k2, x: cx - wx * k2, y: cy - wy * k2 }; applyView(); return;
     }
+    if (st.linking?.from && e.pointerType === 'mouse') { st.linking.pt = toWorld(e.clientX, e.clientY); lnSoon(); }
     const g = st.drag; if (!g) return;
     const dx = e.clientX - g.sx, dy = e.clientY - g.sy;
     if (g.mode === 'pan') { st.view.x = g.vx + dx; st.view.y = g.vy + dy; applyView(); return; }
@@ -907,7 +1021,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
       it.x = Math.round(g.ox + dx / k); it.y = Math.round(g.oy + dy / k); el.style.left = it.x + 'px'; el.style.top = it.y + 'px';
       if (g.mem) g.mem.forEach(({ m, x, y }) => { m.x = x + (it.x - g.ox); m.y = y + (it.y - g.oy); const me = world.querySelector(`[data-id="${m.id}"]`); if (me) { me.style.left = m.x + 'px'; me.style.top = m.y + 'px'; } });
       else if (g.moved) { const c = colUnder(it, toWorld(e.clientX, e.clientY)); world.querySelectorAll('.k-column.col-drop').forEach((x) => x.dataset.id !== c?.id && x.classList.remove('col-drop')); if (c) world.querySelector(`[data-id="${c.id}"]`)?.classList.add('col-drop'); }
-      placeBar();
+      placeBar(); if (links.size) lnSoon();
     }
     else {
       const [mw, mh] = MIN[it.kind] || [80, 60];
@@ -915,6 +1029,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
       if (it.kind === 'image' && it.data?.w) h = w / (cropAspect(it.data.crop, it.data.w, it.data.h) || it.data.w / it.data.h);
       it.w = Math.round(w); it.h = Math.round(h); el.style.width = it.w + 'px'; el.style.height = it.h + 'px';
       if (it.kind === 'column') layoutCol(it, false);
+      if (links.size) lnSoon();
     }
   };
   window.addEventListener('pointermove', onMove);
@@ -936,6 +1051,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   window.addEventListener('pointercancel', end);
 
   stage.addEventListener('dblclick', (e) => {
+    if (st.linking || e.target.closest('[data-blink], [data-blinkx]')) return;
     const card = e.target.closest('.card'); if (!card) { add('note').then(() => {}); return; }
     const it = items.get(card.dataset.id); if (!it) return;
     if (blocked(it.id)) return;
@@ -946,6 +1062,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   });
   stage.addEventListener('click', (e) => {
     const ui = e.target.closest('[data-ui]'); if (!ui) return;
+    if (st.linking) { e.preventDefault(); return; }
     const card = ui.closest('.card'); const it = card && items.get(card.dataset.id); if (!it) return;
     if (!['link', 'media', 'play', 'openboard'].includes(ui.dataset.ui) && blocked(it.id)) { e.preventDefault(); return; }
     if (ui.dataset.ui !== 'link') e.preventDefault();
@@ -1143,6 +1260,10 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     } else if (mod && e.key.toLowerCase() === 'd' && st.sel) {
       e.preventDefault(); const it = items.get(st.sel); if (!it || it.kind === 'board') return;
       create(it.kind, { x: it.x + it.w / 2 + 30, y: it.y + it.h / 2 + 30 }, JSON.parse(JSON.stringify(it.data)), [it.w, it.h]);
+    } else if (e.key === 'Escape' && (st.linking || st.lsel)) {
+      e.preventDefault(); if (st.linking) stopLink(); else { st.lsel = null; lnSoon(); }
+    } else if ((e.key === 'Delete' || e.key === 'Backspace') && st.lsel && canEdit) {
+      e.preventDefault(); removeLink(links.get(st.lsel));
     } else if ((e.key === 'Delete' || e.key === 'Backspace') && st.sel) {
       // apaga o cartão selecionado, mesmo que o foco tenha ficado num botão da barra
       e.preventDefault(); const it = items.get(st.sel); if (!it) return;
@@ -1165,12 +1286,14 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   async function decompose(srcId, card) {
     if (dc) dc.cancel();
     if (srcId === boardId) return toast('Não dá para copiar um board para dentro dele próprio.');
-    const [{ data: src }, { data: rows, error }] = await Promise.all([
+    const [{ data: src }, { data: allRows, error }] = await Promise.all([
       sb.from('boards').select('id, title, kind, parent_id, data, project_id, group_id, position, created_by, visible_to').eq('id', srcId).maybeSingle(),
       sb.from('board_items').select('*').eq('board_id', srcId),
     ]);
     if (error) return toast(error.message);
-    if (!rows?.length) return toast(`O board «${src?.title || 'Board'}» está vazio: não há nada para passar.`);
+    // as setas passam também, ligadas às cópias dos cartões (não contam para o tamanho nem para a pré-visualização)
+    const rows = (allRows || []).filter((r) => r.kind !== 'arrow'), lrows = (allRows || []).filter((r) => r.kind === 'arrow');
+    if (!rows.length) return toast(`O board «${src?.title || 'Board'}» está vazio: não há nada para passar.`);
     const nu = await signedUrls(rows.filter((r) => r.kind === 'image' || r.kind === 'audio').map((r) => r.data?.path).concat(rows.filter((r) => r.kind === 'board').map((r) => r.data?.cover)));
     urls = { ...urls, ...nu };
     const bx = Math.min(...rows.map((r) => r.x)), by = Math.min(...rows.map((r) => r.y));
@@ -1217,11 +1340,13 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
       if (!ok) return;
       if (hits(gx, gy) && !(await confirmBox('Os elementos vão ficar por cima de outros. Colocar mesmo assim?', 'Colocar'))) return decompose(srcId, card);
       const z0 = maxZ() + 1, zMin = Math.min(...rows.map((r) => r.z));
+      const nid = new Map(rows.map((r) => [r.id, crypto.randomUUID()]));
       const copies = rows.map((r) => {
         const d = JSON.parse(JSON.stringify(r.data || {}));
         if (r.kind === 'board') d.link = true; // um board dentro do outro passa como ligação (não se apaga com o cartão)
-        return { id: crypto.randomUUID(), board_id: boardId, kind: r.kind, x: gx + (r.x - bx), y: gy + (r.y - by), w: r.w, h: r.h, z: z0 + (r.z - zMin), data: d };
-      });
+        if (d.col) d.col = nid.get(d.col) || undefined; // cartões dentro de colunas ficam na cópia da coluna
+        return { id: nid.get(r.id), board_id: boardId, kind: r.kind, x: gx + (r.x - bx), y: gy + (r.y - by), w: r.w, h: r.h, z: z0 + (r.z - zMin), data: d };
+      }).concat(lrows.filter((l) => nid.has(l.data?.from) && nid.has(l.data?.to)).map((l) => ({ id: crypto.randomUUID(), board_id: boardId, kind: 'arrow', x: 0, y: 0, w: 0, h: 0, z: 0, data: { ...l.data, from: nid.get(l.data.from), to: nid.get(l.data.to) } })));
       const { error: e1 } = await sb.from('board_items').insert(copies);
       if (e1) return toast('Não foi possível copiar: ' + e1.message);
       const op = { t: 'decomp', copies, card: card ? rowOf(card) : null, src: null, srcItems: null };
@@ -1234,12 +1359,13 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
             sb.from('board_items').select('id', { count: 'exact', head: true }).eq('kind', 'board').eq('data->>board_id', src.id),
             sb.from('boards').select('id', { count: 'exact', head: true }).eq('parent_id', src.id),
           ]);
-          if (!elsewhere && !kids) { const { error: e2 } = await sb.from('boards').delete().eq('id', src.id); if (!e2) { op.src = src; op.srcItems = rows; } }
+          if (!elsewhere && !kids) { const { error: e2 } = await sb.from('boards').delete().eq('id', src.id); if (!e2) { op.src = src; op.srcItems = allRows; } }
         }
       }
-      copies.forEach((c) => { items.set(c.id, { ...c }); cardEl(items.get(c.id)); });
+      copies.forEach(putRow);
+      const nCards = rows.length;
       record(op);
-      toast(`${copies.length} ${copies.length === 1 ? 'elemento passou' : 'elementos passaram'} para este board. Ctrl+Z para desfazer.`);
+      toast(`${nCards} ${nCards === 1 ? 'elemento passou' : 'elementos passaram'} para este board. Ctrl+Z para desfazer.`);
     }
     ui.querySelector('[data-dcx]').addEventListener('click', () => finish(false));
     ui.querySelector('[data-dcok]').addEventListener('click', () => finish(true));
@@ -1248,14 +1374,14 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   async function applyDecomp(op, dir) {
     if (dir === 'undo') {
       const ids = op.copies.map((c) => c.id);
-      ids.forEach((id) => { items.delete(id); world.querySelector(`[data-id="${id}"]`)?.remove(); });
+      ids.forEach(dropRow);
       if (ids.includes(st.sel)) { st.sel = null; placeBar(); }
       await sb.from('board_items').delete().in('id', ids);
       if (op.src) { const { error } = await sb.from('boards').insert(op.src); if (!error && op.srcItems?.length) await sb.from('board_items').insert(op.srcItems); }
       if (op.card) { const { error } = await sb.from('board_items').insert(op.card); if (!error || /duplicate/i.test(error.message)) { items.set(op.card.id, { ...op.card }); cardEl(items.get(op.card.id)); } }
     } else {
       const { error } = await sb.from('board_items').insert(op.copies); if (error && !/duplicate/i.test(error.message)) { toast(error.message); return null; }
-      op.copies.forEach((c) => { items.set(c.id, { ...c }); cardEl(items.get(c.id)); });
+      op.copies.forEach(putRow);
       if (op.card) { items.delete(op.card.id); world.querySelector(`[data-id="${op.card.id}"]`)?.remove(); await sb.from('board_items').delete().eq('id', op.card.id); }
       if (op.src) await sb.from('boards').delete().eq('id', op.src.id);
     }
@@ -1265,7 +1391,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   async function remove(it) {
     if (it.kind !== 'board') record({ t: 'del', row: rowOf(it) });
     const mem = it.kind === 'column' ? members(it.id) : [];
-    items.delete(it.id); world.querySelector(`[data-id="${it.id}"]`)?.remove(); st.sel = null; placeBar();
+    items.delete(it.id); world.querySelector(`[data-id="${it.id}"]`)?.remove(); st.sel = null; placeBar(); lnSoon();
     if (it.kind === 'image') { pals.delete(it.id); notifyFlt(); }
     mem.forEach((m) => { const d = { ...(m.data || {}) }; delete d.col; delete d.ci; m.data = d; save(m, ['data']); });
     if (it.data?.col) layoutCol(items.get(it.data.col));
@@ -1295,18 +1421,21 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   // ---------- tempo real ----------
   const ch = sb.channel('board-' + boardId)
     .on('postgres_changes', { event: 'INSERT', schema: DB_SCHEMA, table: 'board_items', filter: `board_id=eq.${boardId}` }, async ({ new: row }) => {
-      if (items.has(row.id)) return;
+      if (items.has(row.id) || links.has(row.id)) return;
+      if (row.kind === 'arrow') { links.set(row.id, row); lnSoon(); return; }
       if ((row.kind === 'image' || row.kind === 'audio') && row.data?.path) urls = { ...urls, ...(await signedUrls([row.data.path])) };
       items.set(row.id, row); cardEl(row); if (row.kind === 'image') notifyFlt();
     })
     .on('postgres_changes', { event: 'UPDATE', schema: DB_SCHEMA, table: 'board_items', filter: `board_id=eq.${boardId}` }, ({ new: row }) => {
+      if (row.kind === 'arrow') { if (links.has(row.id)) { links.set(row.id, row); lnSoon(); } return; }
       if (st.drag?.id === row.id || st.editing?.id === row.id || saveT.has(row.id)) return;
       const cur = items.get(row.id); if (!cur) return;
       if (cur.updated_at && row.updated_at && row.updated_at < cur.updated_at) return;
       items.set(row.id, row); cardEl(row); if (row.kind === 'image') { viewerHook?.(row); notifyFlt(); }
     })
     .on('postgres_changes', { event: 'DELETE', schema: DB_SCHEMA, table: 'board_items' }, ({ old }) => {
-      if (old?.id && items.has(old.id)) { items.delete(old.id); pals.delete(old.id); world.querySelector(`[data-id="${old.id}"]`)?.remove(); notifyFlt(); }
+      if (old?.id && links.has(old.id)) { dropRow(old.id); return; }
+      if (old?.id && items.has(old.id)) { items.delete(old.id); pals.delete(old.id); world.querySelector(`[data-id="${old.id}"]`)?.remove(); notifyFlt(); lnSoon(); }
     })
     .subscribe();
 
@@ -1380,7 +1509,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     const { data, error } = await sb.from('board_items').select('*').eq('board_id', boardId);
     if (st.dead) return;
     if (error) { toast(error.message); return; }
-    data.forEach((r) => items.set(r.id, r));
+    data.forEach((r) => (r.kind === 'arrow' ? links : items).set(r.id, r));
     const childIds = data.filter((r) => r.kind === 'board' && r.data?.board_id).map((r) => r.data.board_id);
     let firstImgs = [];
     if (childIds.length) { const { data: imgs } = await sb.from('board_items').select('board_id, data, z').in('board_id', childIds).eq('kind', 'image').order('z'); firstImgs = imgs || []; }
@@ -1409,6 +1538,8 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
 
   return {
     add, fit, zoomBy, setZoom, colors: COLORS, undo, redo,
+    // setas: liga/desliga o modo de ligar dois cartões
+    link: () => startLink(), get linking() { return !!st.linking; },
     // coordenadas no board para um ponto do ecrã, ou null se estiver fora do board
     worldAt: (cx, cy) => { const r = stage.getBoundingClientRect(); return cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom ? toWorld(cx, cy) : null; },
     setColor: (c, delay) => setBg(c, delay),
@@ -1421,7 +1552,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     onFilter: (f) => { fltSubs.add(f); return () => fltSubs.delete(f); },
     scenes: () => scenesP(),
     destroy() {
-      st.dead = true; dc?.cancel(); commitEdit(); flushItems();
+      st.dead = true; dc?.cancel(); commitEdit(); flushItems(); cancelAnimationFrame(lnQ); lnHint?.remove();
       pending.forEach((it) => cleanupFiles(it)); pending.clear(); offLocks && offLocks(); presence?.setCard(null);
       document.removeEventListener('keydown', onKey); document.removeEventListener('paste', onPaste); document.removeEventListener('pointerdown', onDocDown, true); document.removeEventListener('selectionchange', onSelChange);
       window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end);

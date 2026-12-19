@@ -1950,3 +1950,18 @@ body:has(.lm-full) .toast { bottom: 92px; }
 .lm-fp-txt .lm-range b { order: 2; text-align: right; } .lm-fp-txt .lm-range input { order: 1; }
 .lm-fp-acts { margin-top: 12px; }
 .lm-fp-out .lm-warn { color: var(--late); }
+
+/* ---------- setas entre cartões (board.js) ---------- */
+.bln-layer { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; z-index: 0; }
+.bln-l { fill: none; stroke: rgba(var(--fg-rgb, 236, 236, 240), .34); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; transition: stroke .15s; }
+.bln-hit { fill: none; stroke: transparent; stroke-width: 16; vector-effect: non-scaling-stroke; pointer-events: stroke; cursor: pointer; }
+.bln:hover .bln-l { stroke: rgba(var(--fg-rgb, 236, 236, 240), .6); }
+.bln.on .bln-l, .bln-pre .bln-l { stroke: var(--blue, #6F7BFF); }
+.bln-pre .bln-l { stroke-dasharray: 3 5; }
+.bln-x { position: absolute; width: 24px; height: 24px; padding: 0; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--line, rgba(0,0,0,.1)); background: var(--panel, #fff); color: var(--text, inherit); box-shadow: 0 2px 8px rgba(0, 0, 0, .14); transform: translate(-50%, -50%) scale(calc(1 / var(--bk, 1))); cursor: pointer; }
+.bln-x svg { width: 12px; height: 12px; }
+.bln-x:hover { color: #E5484D; }
+.stage.bln-mode, .stage.bln-mode .card { cursor: crosshair; }
+.bln-hint { position: absolute; top: 68px; left: 50%; transform: translateX(-50%); z-index: 30; display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 16px; border-radius: 999px; background: color-mix(in srgb, var(--panel) 94%, transparent); border: 1px solid var(--line); box-shadow: 0 10px 30px rgba(0, 0, 0, .14); font-size: 13.5px; white-space: nowrap; }
+.pv-tools [data-blnk][aria-pressed="true"] { background: color-mix(in srgb, var(--blue) 14%, transparent); color: var(--blue); }
+@media (max-width: 600px) { .bln-hint { top: 66px; left: 12px; right: 12px; transform: none; justify-content: space-between; border-radius: 14px; white-space: normal; font-size: 13px; } }
