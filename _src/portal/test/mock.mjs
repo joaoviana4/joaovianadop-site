@@ -63,7 +63,18 @@ export async function launch(db, { rpc = {}, log = [], files = {}, args = [] } =
         return json(out, 200, extra);
       }
       if (m === 'PATCH') { const patch = req.postDataJSON(); const hit = pick(); hit.forEach((r) => Object.assign(r, patch)); log.push({ patch: table, body: patch, n: hit.length }); return single ? json(hit[0] || null) : json(hit); }
-      if (m === 'POST') { let body = req.postDataJSON(); body = Array.isArray(body) ? body : [body]; body = body.map((r) => ({ id: r.id || crypto.randomUUID(), ...r })); body.forEach((r) => rows.push(r)); log.push({ insert: table, body }); return single ? json(body[0]) : json(body, 201); }
+      if (m === 'POST') {
+        let body = req.postDataJSON(); body = Array.isArray(body) ? body : [body];
+        // upsert (Prefer: resolution=merge-duplicates / ignore-duplicates) pelas colunas de on_conflict
+        const pref = req.headers()['prefer'] || ''; const oc = (u.searchParams.get('on_conflict') || 'id').split(',');
+        if (/resolution=(merge|ignore)-duplicates/.test(pref)) {
+          const same = (a, r) => oc.every((k) => a[k] !== undefined && String(a[k]) === String(r[k]));
+          const out = [];
+          for (const r of body) { const o = rows.find((x) => same(x, r)); if (o) { if (/merge/.test(pref)) Object.assign(o, r); out.push(o); } else { const n = { id: r.id || crypto.randomUUID(), ...r }; rows.push(n); out.push(n); } }
+          log.push({ upsert: table, n: body.length }); return json(out, 201);
+        }
+        body = body.map((r) => ({ id: r.id || crypto.randomUUID(), ...r })); body.forEach((r) => rows.push(r)); log.push({ insert: table, body }); return single ? json(body[0]) : json(body, 201);
+      }
       if (m === 'DELETE') { const hit = pick(); db[table] = rows.filter((r) => !hit.includes(r)); return json(hit); }
     }
     return json({});

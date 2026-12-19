@@ -108,6 +108,7 @@ export default defineConfig(({ mode }) => {
           studio: resolve(__dirname, 'index.html'),
           tasks: resolve(__dirname, 'tasks/index.html'),
           oauth: resolve(__dirname, 'oauth/index.html'),
+          cerebro: resolve(__dirname, 'cerebro/index.html'),
         },
       },
     },
