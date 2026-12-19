@@ -59,10 +59,10 @@ export function mountReel(host, photos, { still = matchMedia('(prefers-reduced-m
   // ---------- painéis ----------
   // cada painel: largura atual (fração do banner), de onde para onde está a ir, e a foto que tem (cell)
   const slots = Array.from({ length: MAX_SLOTS }, () => ({ w: 0, from: 0, to: 0, cell: null }));
-  let layT0 = 0, layDur = 1, full = false;
-  function layout(n, wantFull) {
+  let layT0 = 0, layDur = 1;
+  // há sempre pelo menos duas fotos no banner (nunca uma sozinha a ocupar tudo)
+  function layout(n) {
     const out = Array(MAX_SLOTS).fill(0);
-    if (wantFull || n === 1) { out[Math.floor(Math.random() * n)] = 1; return out; }
     let idx = [...Array(n).keys()];
     if (n >= 3 && Math.random() < 0.3) idx.splice(Math.floor(Math.random() * n), 1);   // às vezes um painel a menos
     const min = 0.14;
@@ -91,17 +91,13 @@ export function mountReel(host, photos, { still = matchMedia('(prefers-reduced-m
   const drop = (cell) => { if (cell) { onScreen.delete(cell.ph); cell.ph.used = performance.now(); } };
   function fill() { slots.forEach((s) => { if ((s.to > 0 || s.w > 0) && !s.cell) s.cell = newCell(Math.max(s.to, s.w) * W / Math.max(1, H)); }); }
 
-  // ritmo: um painel corta a cada 2–3,5 s; a cada 4–6 cortes a colagem muda de forma; às vezes uma foto ocupa tudo
-  let nextCut = 0, cutsLeft = 5, fullUntil = 0, lastCut = -1;
+  // ritmo: um painel corta a cada 2–3,5 s; a cada 4–6 cortes a colagem muda de forma
+  let nextCut = 0, cutsLeft = 5, lastCut = -1;
   function tick(now) {
-    if (now - layT0 < layDur) return;
-    if (full && now >= fullUntil) { full = false; setLayout(layout(nSlots, false), now); nextCut = now + rnd(2200, 3400); return; }
-    if (now < nextCut || full) return;
+    if (now - layT0 < layDur || now < nextCut) return;
     if (--cutsLeft <= 0) {
       cutsLeft = Math.round(rnd(4, 6));
-      full = nSlots > 1 && Math.random() < 0.22;
-      if (full) fullUntil = now + rnd(3200, 4400);
-      setLayout(layout(nSlots, full), now, full ? 900 : 1100);
+      setLayout(layout(nSlots), now);
       nextCut = now + rnd(2400, 3600);
       return;
     }
@@ -247,12 +243,12 @@ export function mountReel(host, photos, { still = matchMedia('(prefers-reduced-m
     W = cv.width = nw; H = cv.height = nh; dpr = ndpr;
     printMax = Math.max(printMax, Math.min(1600, Math.ceil(Math.max(W * 0.75, H * 1.9))));
     if (firstDpr) makeGrain();
-    const n = cw >= 1100 ? 4 : cw >= 720 ? 3 : cw >= 440 ? 2 : 1;
+    const n = cw >= 1100 ? 4 : cw >= 720 ? 3 : 2;   // no telemóvel, duas lado a lado
     if (n !== nSlots) {
       nSlots = n;
       slots.forEach((s, i) => { if (i >= n && s.cell) { drop(s.cell); s.cell = null; } });
-      const l = layout(n, false); slots.forEach((s, i) => { s.w = s.from = s.to = l[i]; });
-      layT0 = 0; layDur = 1; full = false; fill(); feed();
+      const l = layout(n); slots.forEach((s, i) => { s.w = s.from = s.to = l[i]; });
+      layT0 = 0; layDur = 1; fill(); feed();
     }
     draw(performance.now());
   }
@@ -282,5 +278,5 @@ export function mountReel(host, photos, { still = matchMedia('(prefers-reduced-m
     pool.forEach((p) => { if (p.print) { p.print.width = p.print.height = 0; p.print = null; } });
     cv.remove(); shade.remove();
   }
-  return { destroy, get count() { return pool.length; } };
+  return { destroy, get count() { return pool.length; }, get panels() { return slots.filter((x) => x.cell && x.w * W > 2).length; } };
 }

@@ -52,6 +52,10 @@ ok(!a.equals(a2), 'está a animar (dois momentos diferentes)');
 const cvs = await pg.evaluate(() => { const c = document.querySelector('.hero canvas.hero-reel'); const h = document.querySelector('.hero'); return { cw: c.width, ch: c.height, hw: h.clientWidth, hh: h.clientHeight, title: getComputedStyle(document.querySelector('.hero-h')).color }; });
 ok(cvs.cw >= cvs.hw && cvs.ch >= cvs.hh, `o canvas ocupa o banner todo (${cvs.cw}×${cvs.ch} para ${cvs.hw}×${cvs.hh})`);
 ok(cvs.title === 'rgb(255, 255, 255)', 'título em branco');
+// nunca uma foto sozinha a ocupar o banner: sempre duas ou mais, também quando a colagem muda de forma
+let minP = 9, maxP = 0;
+for (let i = 0; i < 90; i++) { const n = await pg.evaluate(() => document.querySelector('.hero')._reel?.panels ?? 0); minP = Math.min(minP, n); maxP = Math.max(maxP, n); await pg.waitForTimeout(250); }
+ok(minP >= 2, `sempre pelo menos duas fotos durante 22 s (entre ${minP} e ${maxP})`);
 
 // escolher as fotos (quem edita o projeto)
 await pg.hover('.hero'); await pg.click('[data-hero-edit]');
@@ -72,10 +76,10 @@ ok(await pg.locator('.hero canvas.hero-reel').count() === 1, 'a colagem recomeç
 const pg2 = await page(B); await pg2.setViewportSize({ width: 1100, height: 800 }); await pg2.waitForTimeout(4500);
 ok(await pg2.locator('.hero canvas.hero-reel').count() === 1, 'ao abrir o Studio outra vez, a colagem está lá');
 await pg2.locator('.hero').screenshot({ path: `${SHOTS}/colagem-reabrir.png` });
-// no telemóvel: uma foto de cada vez
+// no telemóvel: duas fotos lado a lado
 await pg2.setViewportSize({ width: 390, height: 844 }); await pg2.waitForTimeout(1500);
 await pg2.locator('.hero').screenshot({ path: `${SHOTS}/colagem-telemovel.png` });
-ok(await pg2.locator('.hero canvas.hero-reel').count() === 1, 'no telemóvel também');
+ok(await pg2.locator('.hero canvas.hero-reel').count() === 1 && await pg2.evaluate(() => document.querySelector('.hero')._reel?.panels) === 2, 'no telemóvel também, com duas fotos lado a lado');
 await pg2.close();
 
 // tirar a colagem
