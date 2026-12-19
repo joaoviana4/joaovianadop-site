@@ -45,7 +45,7 @@ export function applyHero(el, c = cfg()) {
   el.classList.toggle('hero-compact', c.size === 'compact');
   el.classList.toggle('hero-tall', c.size === 'tall');
   const gl = el.querySelector('.grain-layer'); if (gl) gl.hidden = c.grain === false || !!c.reel;
-  el.style.backgroundColor = c.color || '';
+  el.style.backgroundColor = c.reel ? '' : c.color || '';   // com a colagem, a cor escolhida não pode espreitar nas bordas
   // texto claro em cima de imagem ou de cor escura; escuro em cima de cor clara
   const lum = (hex) => { const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return null; const n = parseInt(m[1], 16); return (0.2126 * (n >> 16 & 255) + 0.7152 * (n >> 8 & 255) + 0.0722 * (n & 255)) / 255; };
   const L = lum(c.color);
