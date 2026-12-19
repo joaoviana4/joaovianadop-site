@@ -1,8 +1,17 @@
-/* Cérebro (studio/cerebro/). Tudo com o prefixo cb- para não chocar com as classes do Studio. */
-body.cb-body:not(.is-auth) { margin: 0; background: #08080c; color: #e9eaf2; font-family: 'Instrument Sans', system-ui, sans-serif; overflow: hidden; }
+/* Cérebro (joaovianadop.com/cerebro/), página à parte do Studio. Prefixo cb-. */
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body.cb-body { margin: 0; background: #08080c; color: #e9eaf2; font-family: 'Instrument Sans', system-ui, sans-serif; overflow: hidden; }
 .cb { position: fixed; inset: 0; background: radial-gradient(ellipse at 50% 42%, #14142a 0%, #08080c 62%); }
 .cb-canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; touch-action: manipulation; }
-.cb-msg { display: grid; place-content: center; min-height: 100vh; text-align: center; color: #e9eaf2; background: #08080c; }
+.cb-msg { display: grid; place-content: center; justify-items: center; gap: 10px; min-height: 100vh; text-align: center; color: #e9eaf2; background: radial-gradient(ellipse at 50% 42%, #14142a 0%, #08080c 62%); padding: 20px; }
+.cb-msg h1 { font-family: 'Rubik', sans-serif; font-weight: 800; font-size: 28px; margin: 0 0 6px; }
+.cb-login { width: min(340px, calc(100vw - 40px)); display: grid; gap: 4px; text-align: left; }
+.cb-login h1 { text-align: center; }
+.cb-login .cb-btn { justify-self: stretch; padding: 11px; font-size: 15px; margin-top: 6px; background: #e9eaf2; color: #08080c; }
+.cb-login .cb-btn:hover { background: #fff; }
+.toast { position: fixed; left: 50%; bottom: 100px; transform: translateX(-50%); z-index: 9; background: #e9eaf2; color: #08080c; font-size: 14px; font-weight: 600; padding: 9px 14px; border-radius: 10px; box-shadow: 0 8px 30px rgba(0,0,0,.4); }
+.toast[hidden] { display: none; }
 
 .cb-top { position: absolute; top: 0; left: 0; right: 0; display: flex; justify-content: space-between; align-items: center; padding: 18px 22px; pointer-events: none; }
 .cb-top > * { pointer-events: auto; }
@@ -51,7 +60,7 @@ body.cb-body:not(.is-auth) { margin: 0; background: #08080c; color: #e9eaf2; fon
 .cb-sub { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: #8f92a8; margin: 20px 0 4px; }
 .cb-sub span { color: #6d7088; }
 .cb-field { display: grid; gap: 4px; font-size: 12px; color: #8f92a8; margin: 0 0 12px; }
-.cb-field input, .cb-field select { font: inherit; font-size: 14px; color: #fff; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.12); border-radius: 9px; padding: 8px 10px; }
+.cb-field input, .cb-field select { width: 100%; font: inherit; font-size: 14px; color: #fff; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.12); border-radius: 9px; padding: 8px 10px; }
 .cb-area { width: 100%; box-sizing: border-box; min-height: 52vh; font: 13.5px/1.55 ui-monospace, Menlo, monospace; color: #e9eaf2; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.12); border-radius: 10px; padding: 12px; resize: vertical; }
 .cb-sum { font-size: 14px; line-height: 1.55; color: #cfd1df; background: rgba(255,255,255,.04); border-radius: 12px; padding: 12px 14px; }
 .cb-h { display: block; margin-top: 6px; color: #fff; }

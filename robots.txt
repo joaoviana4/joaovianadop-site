@@ -2,5 +2,6 @@ User-agent: *
 Allow: /
 Disallow: /studio/
 Disallow: /bygrain/
+Disallow: /cerebro/
 
 Sitemap: https://joaovianadop.com/sitemap.xml

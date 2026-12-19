@@ -1,11 +1,11 @@
-// Cérebro (studio/cerebro/): mapa, pesquisa, painel da conversa, fichas e importação de um export inventado.
-// Antes: `sh _src/portal/build.sh` e `python3 -m http.server 4176` na raiz. Correr: node _src/portal/test/cerebro.mjs
+// Cérebro (joaovianadop.com/cerebro/): mapa, pesquisa, painel da conversa, fichas e importação de um export inventado.
+// Antes: `sh _src/portal/build-cerebro.sh` e `python3 -m http.server 4176` na raiz. Correr: node _src/portal/test/cerebro.mjs
 // Opcional: CEREBRO_ZIPS="a.zip,b.zip" para importar ZIPs verdadeiros no mock (só neste browser de teste; nada sai daqui).
 import { launch } from './mock.mjs';
 import { zipSync, strToU8 } from '../node_modules/fflate/esm/index.mjs';
 import { writeFileSync, mkdirSync } from 'node:fs';
 
-const B = 'http://localhost:4176/studio/cerebro/';
+const B = 'http://localhost:4176/cerebro/';
 const OUT = process.env.OUT || '/tmp/cerebro-test'; mkdirSync(OUT, { recursive: true });
 const PROJ = ['Curta da Praia', 'Videoclipe Azul', 'Documentário do Moinho', 'Loja de Lentes', null];
 const WORDS = ['luz', 'câmara', 'orçamento', 'guião', 'cartaz', 'montagem', 'cor', 'som', 'elenco', 'décor'];
@@ -32,7 +32,9 @@ const rpc = {
   },
 };
 
-const { b, page, errs } = await launch(db, { rpc });
+const { b, ctx, page, errs } = await launch(db, { rpc });
+// a sessão do Cérebro é à parte da do Studio (outra chave no browser)
+await ctx.addInitScript(() => { try { localStorage.setItem('cerebro-auth', localStorage.getItem('portal-studio-auth')); } catch {} });
 const pg = await page(B); await pg.waitForTimeout(2500);
 console.log('pontos (conversas):', await pg.evaluate(() => document.querySelector('[data-count]')?.textContent));
 await pg.screenshot({ path: `${OUT}/1-cerebro.png` });
@@ -87,5 +89,10 @@ await pg.screenshot({ path: `${OUT}/5-depois.png` });
 
 const ph = await page(B); await ph.setViewportSize({ width: 390, height: 844 }); await ph.waitForTimeout(2000);
 await ph.screenshot({ path: `${OUT}/6-telemovel.png` });
+// sem sessão: o ecrã de entrada (noutro contexto, sem a sessão de teste)
+const c2 = await b.newContext({ viewport: { width: 1280, height: 800 } }); const lg = await c2.newPage();
+await lg.goto(B); await lg.waitForTimeout(1200);
+console.log('sem sessão → formulário de entrada:', await lg.locator('[data-login] input').count(), 'campos');
+await lg.screenshot({ path: `${OUT}/7-entrar.png` });
 console.log('erros na página:', JSON.stringify(errs));
 await b.close();

@@ -2,7 +2,7 @@
 // Tudo acontece no browser: os ficheiros não passam por mais lado nenhum. Guarda-se só o texto
 // (as mensagens do João e do Claude, e o texto dos anexos colados); ferramentas, "pensamento" e imagens ficam de fora.
 import { unzipSync, strFromU8 } from 'fflate';
-import { sb } from './lib.js';
+import { sb } from './cerebro-sb.js';
 
 const MAX_ANEXO = 20000; // carateres de cada anexo de texto (ex.: uma mensagem colada para corrigir)
 const MAX_MSG = 200000;

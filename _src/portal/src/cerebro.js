@@ -1,11 +1,10 @@
-// Cérebro (joaovianadop.com/studio/cerebro/): as conversas com o Claude como pontos num cérebro, com pesquisa.
+// Cérebro (joaovianadop.com/cerebro/): as conversas com o Claude como pontos num cérebro, com pesquisa.
 // Cada ponto é uma conversa; as do mesmo projeto ficam juntas e com a mesma cor. Ao escrever na barra,
 // acendem-se as conversas que batem certo (título, resumo e, no servidor, o texto todo das mensagens).
 // Só o dono vê (RLS: studio.cerebro_e_dono). Dados: cerebro_conversas, cerebro_mensagens, cerebro_fichas.
-import './style.css';
+// Página à parte do Studio (build-cerebro.sh): só partilha a base de dados. Entra-se com email e palavra-passe.
 import './cerebro.css';
-import { sb, state, esc, $, loadProfile, toast, clearReadCache } from './lib.js';
-import { renderAuth } from './auth.js';
+import { sb, esc, $, toast } from './cerebro-sb.js';
 
 const app = $('#app');
 const PALETTE = ['#ff7a45', '#4f8cff', '#ff4fa3', '#3fd0ff', '#38e0a0', '#b18cff', '#ffd23f', '#ff5d6c', '#22c7b8', '#9fb3ff', '#ff9f1c', '#7ae582'];
@@ -18,13 +17,31 @@ const S = { convs: [], fichas: 0, proj: new Map(), pts: [], deco: [], hits: null
 
 // ---------- arranque ----------
 async function boot() {
-  await loadProfile();
-  if (!state.user) { document.body.classList.add('is-auth'); renderAuth(app, { onDone: boot }).show('login'); return; }
-  document.body.classList.remove('is-auth');
-  const { data: dono } = await sb.rpc('cerebro_e_dono');
-  if (!dono) { app.innerHTML = '<main class="cb-msg"><h1>Cérebro</h1><p>Este cérebro é privado.</p></main>'; return; }
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return login();
+  const { data: dono, error } = await sb.rpc('cerebro_e_dono');
+  if (error) { app.innerHTML = `<main class="cb-msg"><h1>Cérebro</h1><p>Sem ligação (${esc(error.message)}).</p><button type="button" class="cb-btn" onclick="location.reload()">Tentar outra vez</button></main>`; return; }
+  if (!dono) { app.innerHTML = '<main class="cb-msg"><h1>Cérebro</h1><p>Este cérebro é privado.</p><button type="button" class="cb-btn" data-out>Sair</button></main>'; $('[data-out]').onclick = async () => { await sb.auth.signOut(); login(); }; return; }
   shell();
   await load();
+}
+
+function login() {
+  app.innerHTML = `<main class="cb-msg"><form class="cb-login" data-login>
+    <h1>Cérebro</h1>
+    <label class="cb-field">Email <input type="email" name="email" autocomplete="username" required autofocus></label>
+    <label class="cb-field">Palavra-passe <input type="password" name="pw" autocomplete="current-password" required></label>
+    <p class="cb-err" data-err hidden></p>
+    <button type="submit" class="cb-btn">Entrar</button>
+  </form></main>`;
+  const f = $('[data-login]');
+  f.onsubmit = async (e) => {
+    e.preventDefault(); const b = f.querySelector('button'); b.disabled = true;
+    const { error } = await sb.auth.signInWithPassword({ email: f.email.value.trim(), password: f.pw.value });
+    b.disabled = false;
+    if (error) { const el = $('[data-err]'); el.hidden = false; el.textContent = /invalid/i.test(error.message) ? 'Email ou palavra-passe errados.' : error.message; return; }
+    boot();
+  };
 }
 
 function shell() {
@@ -36,6 +53,7 @@ function shell() {
       <div class="cb-actions">
         <button type="button" class="cb-btn" data-fichas>Fichas</button>
         <button type="button" class="cb-btn" data-import>Importar</button>
+        <button type="button" class="cb-btn ghost" data-out title="Sair">Sair</button>
       </div>
     </header>
     <div class="cb-legend" data-legend></div>
@@ -56,11 +74,11 @@ function shell() {
   q.addEventListener('keydown', (e) => { if (e.key === 'Escape') { q.value = ''; S.q = ''; localFilter(); serverSearch(); } if (e.key === 'Enter' && S.results[0]) openConv(S.results[0].id); });
   $('[data-import]').onclick = openImport;
   $('[data-fichas]').onclick = openFichas;
+  $('[data-out]').onclick = async () => { await sb.auth.signOut(); login(); };
   initCanvas();
 }
 
 async function load() {
-  clearReadCache();
   const all = [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await sb.from('cerebro_conversas').select('id, titulo, resumo, projeto, projeto_claude, etiquetas, criada_em, n_mensagens, origem').order('criada_em').range(from, from + 999);
