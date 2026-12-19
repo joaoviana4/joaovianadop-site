@@ -150,7 +150,9 @@ function tip(e, c) {
 function localFilter() {
   const words = norm(S.q).replace(/["']/g, ' ').split(/\s+/).filter((w) => w && !w.startsWith('-'));
   if (!words.length) { S.hits = null; S.serverHits = null; renderResults(); draw(); return; }
-  S.hits = new Set(S.convs.filter((c) => { const h = norm(`${c.titulo} ${c.resumo} ${projOf(c)} ${(c.etiquetas || []).join(' ')}`); return words.every((w) => h.includes(w)); }).map((c) => c.id));
+  // cada palavra tem de começar uma palavra do título, resumo, projeto ou etiquetas ("mar" não acende "amar")
+  const res = words.map((w) => new RegExp(`(^|[^a-z0-9])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+  S.hits = new Set(S.convs.filter((c) => { const h = norm(`${c.titulo} ${c.resumo} ${projOf(c)} ${(c.etiquetas || []).join(' ')}`); return res.every((r) => r.test(h)); }).map((c) => c.id));
   renderResults(); draw();
 }
 let searchSeq = 0;

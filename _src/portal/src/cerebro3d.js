@@ -134,14 +134,11 @@ export function createBrain(canvas, { onHover = () => {}, onClick = () => {} } =
         a = mix(0.08, 0.52, d * d) * k.y * (1.0 - 0.4 * filt) * (1.0 - tw * 0.3 * (0.5 + 0.5 * sin(t * 0.8 + k.y * 40.0)));
         size = floor(px * (0.75 + 0.45 * d) * w + 0.5);
       } else if (k.x < 1.5) {
-        // pixels de mensagens: nunca crescem nem brilham; ao pesquisar ou abrir, os outros apagam-se
+        // pixels de mensagens: nunca se acendem por zonas. Ao pesquisar ou abrir, apagam-se todos por igual
+        // e só ficam os pontos (um por conversa)
         a = mix(0.16, 1.0, d * d);
         size = floor(px * (0.85 + 0.6 * d) * w + 0.5);
-        if (filt > 0.5) {
-          if (s > 1.5) a = max(a, 0.6);
-          else if (s > 0.5) a *= 0.35;
-          else { a *= 0.14; cc = mix(c, vec3(0.6), 0.65); }
-        } else if (s > 1.5) a = max(a, 0.9);
+        if (filt > 0.5) { a *= 0.16; cc = mix(c, vec3(0.6), 0.65); }
       } else {
         // um ponto por conversa: só aparece quando bate com a pesquisa, está aberta ou com o rato por cima
         if (s < 0.5) { gl_Position = vec4(2.0, 2.0, 0.0, 1.0); gl_PointSize = 1.0; vc = vec4(0.0); return; }
@@ -284,7 +281,7 @@ export function createBrain(canvas, { onHover = () => {}, onClick = () => {} } =
     for (let i = 0; i < ranges.length; i++) {
       const r = ranges[i];
       const s = r.c.id === open ? 3 : i === hoverIdx || r.c.id === focus ? 2 : !open && match && match(r.c) ? 1 : 0;
-      state.fill(s, r.start, r.start + r.n); if (r.mk >= 0) state[r.mk] = s;
+      if (r.mk >= 0) state[r.mk] = s; // só o ponto da conversa muda; os pixels dela ficam como os outros
       if (opened && r.c.id === open && r.mk >= 0) aimAt(r.mk);
     }
     uploadState(); dirty = true; kick();
@@ -344,7 +341,7 @@ export function createBrain(canvas, { onHover = () => {}, onClick = () => {} } =
       let a, size;
       if (i >= MK) { const s = state[i]; if (s < 0.5) continue; a = 1; size = Math.max(3, Math.round(pxBase * (s > 2.5 ? 5 : s > 1.5 ? 4 : 2.6) * w)); }
       else if (i >= ND) { a = (0.08 + 0.44 * d * d) * kind[i * 2 + 1] * (filtering ? 0.6 : 1); size = Math.max(1, Math.round(pxBase * (0.75 + 0.45 * d) * w)); }
-      else { const s = state[i]; a = 0.16 + 0.84 * d * d; size = Math.max(1, Math.round(pxBase * (0.85 + 0.6 * d) * w)); if (filtering) { if (s > 1.5) a = Math.max(a, 0.6); else if (s > 0.5) a *= 0.35; else a *= 0.14; } else if (s > 1.5) a = Math.max(a, 0.9); }
+      else { a = (0.16 + 0.84 * d * d) * (filtering ? 0.16 : 1); size = Math.max(1, Math.round(pxBase * (0.85 + 0.6 * d) * w)); }
       g.globalAlpha = a; g.fillStyle = `rgb(${(col[i * 3] * 255) | 0},${(col[i * 3 + 1] * 255) | 0},${(col[i * 3 + 2] * 255) | 0})`;
       g.fillRect(Math.round(sx - size / 2), Math.round(sy - size / 2), size, size);
     }

@@ -17,6 +17,7 @@ returns boolean language sql stable security definer set search_path to ''
 as $$ select exists (select 1 from studio.cerebro_donos where user_id = auth.uid()) $$;
 
 -- sem acentos e em minúsculas, imutável (para os índices); a lista de etiquetas como texto
+-- (as colunas "busca" e as pesquisas passaram depois a usar cerebro_texto_busca: ver sem_datas.sql)
 create or replace function studio.cerebro_sem_acentos(t text)
 returns text language sql immutable parallel safe set search_path to ''
 as $$ select lower(extensions.unaccent('extensions.unaccent'::regdictionary, coalesce(t, ''))) $$;
