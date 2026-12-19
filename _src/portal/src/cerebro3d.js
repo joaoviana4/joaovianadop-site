@@ -112,7 +112,8 @@ export function createBrain(canvas, { onHover = () => {}, onClick = () => {} } =
   let pos = new Float32Array(0), col = new Float32Array(0), kind = new Float32Array(0), state = new Float32Array(0);
   let ranges = []; // por conversa: { c, start, n }
   let owner = new Int32Array(0); // ponto → conversa
-  let filtering = false, hoverIdx = -1;
+  let filtering = false, hoverIdx = -1, MK = 0; // MK: primeiro ponto-marcador (um por conversa)
+  let aim = null; // para onde rodar, para pôr a conversa aberta à frente
 
   // ---------- WebGL ----------
   let gl = null, prog, buf = {}, loc = {};
@@ -121,35 +122,52 @@ export function createBrain(canvas, { onHover = () => {}, onClick = () => {} } =
   const VS = `
     attribute vec3 p; attribute vec3 c; attribute vec2 k; attribute float s;
     uniform mat3 R; uniform vec2 sc; uniform vec2 off; uniform float cam, px, t, filt, tw;
-    varying vec4 vc; varying float vg, vcore;
+    varying vec4 vc; varying float vg, vcore, vring;
     void main() {
       vec3 q = R * p;
       float w = cam / (cam - q.z);
       gl_Position = vec4(q.x * w * sc.x + off.x, q.y * w * sc.y + off.y, 0.0, 1.0);
       float d = clamp(q.z * 0.62 + 0.5, 0.0, 1.0);
-      float size, a; vec3 cc = c; vg = 0.0; vcore = 0.5;
+      float size, a; vec3 cc = c; vg = 0.0; vcore = 0.5; vring = 0.0;
       if (k.x < 0.5) {
+        // pixels decorativos (a forma do cérebro)
         a = mix(0.08, 0.52, d * d) * k.y * (1.0 - 0.4 * filt) * (1.0 - tw * 0.3 * (0.5 + 0.5 * sin(t * 0.8 + k.y * 40.0)));
         size = floor(px * (0.75 + 0.45 * d) * w + 0.5);
-      } else {
+      } else if (k.x < 1.5) {
+        // pixels de mensagens: nunca crescem nem brilham; ao pesquisar ou abrir, os outros apagam-se
         a = mix(0.16, 1.0, d * d);
         size = floor(px * (0.85 + 0.6 * d) * w + 0.5);
-        if (s > 1.5) { a = 1.0; cc = mix(c, vec3(1.0), 0.35); vg = 0.75; size = size * 5.0; vcore = 0.16; }
-        else if (s > 0.5) { a = mix(0.5, 1.0, d); vg = 0.4 * filt; if (filt > 0.5) { size = size * 4.0; vcore = 0.17; } }
-        else if (filt > 0.5) { a *= 0.2; cc = mix(c, vec3(0.6), 0.65); }
+        if (filt > 0.5) {
+          if (s > 1.5) a = max(a, 0.6);
+          else if (s > 0.5) a *= 0.35;
+          else { a *= 0.14; cc = mix(c, vec3(0.6), 0.65); }
+        } else if (s > 1.5) a = max(a, 0.9);
+      } else {
+        // um ponto por conversa: só aparece quando bate com a pesquisa, está aberta ou com o rato por cima
+        if (s < 0.5) { gl_Position = vec4(2.0, 2.0, 0.0, 1.0); gl_PointSize = 1.0; vc = vec4(0.0); return; }
+        bool on = s > 1.5; // 2: com o rato por cima; 3: a conversa aberta (com anel)
+        float core = max(2.0, floor(px * (on ? 3.0 : 2.1) * w + 0.5));
+        size = min(64.0, floor(core / (on ? 0.2 : 0.34) + 0.5));
+        vcore = core / (2.0 * size);
+        a = on ? 1.0 : mix(0.5, 1.0, d);
+        cc = mix(c, vec3(1.0), on ? 0.5 : 0.3);
+        vg = on ? 0.8 : 0.5;
+        if (s > 2.5) vring = 0.4 + tw * 0.05 * sin(t * 3.0);
       }
       gl_PointSize = max(1.0, size);
       vc = vec4(cc * a, a);
     }`;
   const FS = `
     precision mediump float;
-    varying vec4 vc; varying float vg, vcore;
+    varying vec4 vc; varying float vg, vcore, vring;
     void main() {
       if (vg > 0.0) {
-        vec2 d = abs(gl_PointCoord - 0.5);
+        vec2 pc = gl_PointCoord - 0.5; vec2 d = abs(pc);
         if (max(d.x, d.y) < vcore) { gl_FragColor = vc; return; }
-        float h = 1.0 - smoothstep(0.0, 0.5, length(gl_PointCoord - 0.5));
-        gl_FragColor = vc * h * h * vg;
+        float r = length(pc);
+        float h = 1.0 - smoothstep(0.0, 0.5, r);
+        float ring = vring > 0.0 ? (1.0 - smoothstep(0.0, 0.04, abs(r - vring))) * 0.9 : 0.0;
+        gl_FragColor = vc * max(h * h * vg, ring);
         return;
       }
       gl_FragColor = vc;
@@ -207,7 +225,7 @@ export function createBrain(canvas, { onHover = () => {}, onClick = () => {} } =
     const free = Math.max(0, pts.length - ND);
     let wsum = 0; const gaps = convs.map((c, i) => { const w = i === 0 ? 0 : colorOf(c).group !== colorOf(convs[i - 1]).group ? 8 : 1; wsum += w; return w; });
     const unit = wsum ? free / wsum : 0;
-    N = ND + (pts.length - ND) + deco.length;
+    N = pts.length + deco.length + convs.length;
     pos = new Float32Array(N * 3); col = new Float32Array(N * 3); kind = new Float32Array(N * 2); state = new Float32Array(N);
     owner = new Int32Array(ND).fill(-1); ranges = [];
     const used = new Uint8Array(pts.length);
@@ -234,6 +252,18 @@ export function createBrain(canvas, { onHover = () => {}, onClick = () => {} } =
       pos.set([p.x, p.y, p.z], w * 3); col.set(DECO, w * 3); kind.set([0, dim], w * 2); w++;
     }
     for (const p of deco) { pos.set([p.x, p.y, p.z], w * 3); col.set(DECO, w * 3); kind.set([0, 0.75 * p.a], w * 2); w++; }
+    // um ponto por conversa: o pixel dela mais perto do meio do aglomerado
+    MK = w;
+    for (const r of ranges) {
+      r.mk = -1; if (!r.n) continue;
+      let mx = 0, my = 0, mz = 0;
+      for (let j = r.start; j < r.start + r.n; j++) { mx += pos[j * 3]; my += pos[j * 3 + 1]; mz += pos[j * 3 + 2]; }
+      mx /= r.n; my /= r.n; mz /= r.n;
+      let bj = r.start, bd = Infinity;
+      for (let j = r.start; j < r.start + r.n; j++) { const dd = (pos[j * 3] - mx) ** 2 + (pos[j * 3 + 1] - my) ** 2 + (pos[j * 3 + 2] - mz) ** 2; if (dd < bd) { bd = dd; bj = j; } }
+      pos.set(pos.subarray(bj * 3, bj * 3 + 3), w * 3); col.set(col.subarray(r.start * 3, r.start * 3 + 3), w * 3); kind.set([2, 0], w * 2);
+      r.mk = w; w++;
+    }
     N = w;
     // centrar (roda à volta do meio)
     let y0 = Infinity, y1 = -Infinity;
@@ -244,19 +274,31 @@ export function createBrain(canvas, { onHover = () => {}, onClick = () => {} } =
     upload(); refresh();
   }
 
-  // estado de cada conversa: 0 normal, 1 bate com a pesquisa, 2 em foco
-  let lastMatch = null, lastFocus = null;
-  function update({ match = null, focus = null } = {}) {
-    lastMatch = match; lastFocus = focus;
-    filtering = !!match;
+  // estado de cada conversa: 0 normal, 1 bate com a pesquisa, 2 com o rato por cima (no mapa ou na lista), 3 aberta.
+  // Com uma conversa aberta, só ela fica acesa: as outras da pesquisa apagam-se
+  let lastMatch = null, lastFocus = null, lastOpen = null;
+  function update({ match = null, focus = null, open = null } = {}) {
+    const opened = open && open !== lastOpen;
+    lastMatch = match; lastFocus = focus; lastOpen = open;
+    filtering = !!(match || open);
     for (let i = 0; i < ranges.length; i++) {
       const r = ranges[i];
-      const s = i === hoverIdx || r.c.id === focus ? 2 : match && match(r.c) ? 1 : 0;
-      state.fill(s, r.start, r.start + r.n);
+      const s = r.c.id === open ? 3 : i === hoverIdx || r.c.id === focus ? 2 : !open && match && match(r.c) ? 1 : 0;
+      state.fill(s, r.start, r.start + r.n); if (r.mk >= 0) state[r.mk] = s;
+      if (opened && r.c.id === open && r.mk >= 0) aimAt(r.mk);
     }
     uploadState(); dirty = true; kick();
   }
-  const refresh = () => update({ match: lastMatch, focus: lastFocus });
+  const refresh = () => update({ match: lastMatch, focus: lastFocus, open: lastOpen });
+  // rodar o cérebro até a conversa aberta ficar à frente
+  function aimAt(i) {
+    const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
+    let ty = Math.atan2(-x, z);
+    ty = yaw + ((((ty - yaw + Math.PI) % TAU) + TAU) % TAU) - Math.PI; // pelo caminho mais curto
+    aim = { yaw: ty, tilt: Math.max(-0.5, Math.min(0.85, Math.atan2(y, Math.hypot(x, z)) * 0.6 + 0.12)) };
+    vYaw = vTilt = 0;
+    if (REDUCED) { yaw = aim.yaw; tilt = aim.tilt; aim = null; }
+  }
 
   // ---------- câmara ----------
   function rot() {
@@ -300,8 +342,9 @@ export function createBrain(canvas, { onHover = () => {}, onClick = () => {} } =
       const w = CAM / (CAM - qz); const d = Math.max(0, Math.min(1, qz * 0.62 + 0.5));
       const sx = (v.ox + qx * w * v.s) * DPR, sy = (v.oy - qy * w * v.s) * DPR;
       let a, size;
-      if (i >= ND) { a = (0.08 + 0.44 * d * d) * kind[i * 2 + 1] * (filtering ? 0.6 : 1); size = Math.max(1, Math.round(pxBase * (0.75 + 0.45 * d) * w)); }
-      else { const s = state[i]; a = 0.16 + 0.84 * d * d; size = Math.max(1, Math.round(pxBase * (0.85 + 0.6 * d) * w)); if (s > 1.5) { a = 1; size *= 2; } else if (s > 0.5) { if (filtering) size = Math.round(size * 1.6); } else if (filtering) a *= 0.2; }
+      if (i >= MK) { const s = state[i]; if (s < 0.5) continue; a = 1; size = Math.max(3, Math.round(pxBase * (s > 2.5 ? 5 : s > 1.5 ? 4 : 2.6) * w)); }
+      else if (i >= ND) { a = (0.08 + 0.44 * d * d) * kind[i * 2 + 1] * (filtering ? 0.6 : 1); size = Math.max(1, Math.round(pxBase * (0.75 + 0.45 * d) * w)); }
+      else { const s = state[i]; a = 0.16 + 0.84 * d * d; size = Math.max(1, Math.round(pxBase * (0.85 + 0.6 * d) * w)); if (filtering) { if (s > 1.5) a = Math.max(a, 0.6); else if (s > 0.5) a *= 0.35; else a *= 0.14; } else if (s > 1.5) a = Math.max(a, 0.9); }
       g.globalAlpha = a; g.fillStyle = `rgb(${(col[i * 3] * 255) | 0},${(col[i * 3 + 1] * 255) | 0},${(col[i * 3 + 2] * 255) | 0})`;
       g.fillRect(Math.round(sx - size / 2), Math.round(sy - size / 2), size, size);
     }
@@ -315,17 +358,22 @@ export function createBrain(canvas, { onHover = () => {}, onClick = () => {} } =
     if (document.hidden) return; // volta com visibilitychange
     const dt = Math.min(0.1, (now - (last || now)) / 1000);
     const idle = now - lastInput > 2500 && !drag;
-    const spinning = !REDUCED && idle;
-    const moving = Math.abs(vYaw) > 1e-4 || Math.abs(vTilt) > 1e-4 || Math.abs(inset - insetNow) > 0.5;
+    const spinning = !REDUCED && idle && !lastOpen; // com uma conversa aberta, fica parado nela
+    const anim = spinning || (!REDUCED && !!lastOpen); // o anel da conversa aberta pulsa
+    const moving = Math.abs(vYaw) > 1e-4 || Math.abs(vTilt) > 1e-4 || Math.abs(inset - insetNow) > 0.5 || !!aim;
     // a rodar sozinho chega ~30 imagens por segundo; a arrastar, todas
-    if (spinning && !moving && !dirty && !drag && now - last < 32) { kick(); return; }
+    if (anim && !moving && !dirty && !drag && now - last < 32) { kick(); return; }
     last = now;
     if (spinning) { yaw += SPIN * dt; tilt += (TILT - tilt) * Math.min(1, dt * 0.6); }
+    if (aim && !drag) {
+      const k = Math.min(1, dt * 3.2); yaw += (aim.yaw - yaw) * k; tilt += (aim.tilt - tilt) * k;
+      if (Math.abs(aim.yaw - yaw) < 0.002 && Math.abs(aim.tilt - tilt) < 0.002) aim = null;
+    }
     if (!drag && (vYaw || vTilt)) { yaw += vYaw; tilt = clampTilt(tilt + vTilt); vYaw *= 0.92; vTilt *= 0.92; if (Math.abs(vYaw) < 1e-4) vYaw = 0; if (Math.abs(vTilt) < 1e-4) vTilt = 0; }
     insetNow += (inset - insetNow) * (REDUCED ? 1 : Math.min(1, dt * 7));
     render(now - t0); dirty = false;
     if (pendingPick) { pendingPick = false; doPick(); }
-    if (spinning || moving || drag) kick();
+    if (anim || moving || drag) kick();
     // parado depois de mexer: volta a rodar sozinho daqui a pouco
     else if (!REDUCED && !idleTimer) idleTimer = setTimeout(() => { idleTimer = 0; kick(); }, Math.max(60, 2600 - (now - lastInput)));
   }
@@ -341,7 +389,7 @@ export function createBrain(canvas, { onHover = () => {}, onClick = () => {} } =
     try { canvas.setPointerCapture(e.pointerId); } catch { /* */ }
     if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), z: zoom }; drag = null; return; }
     drag = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: 0 };
-    vYaw = vTilt = 0; lastInput = performance.now(); kick();
+    vYaw = vTilt = 0; aim = null; lastInput = performance.now(); kick();
   });
   canvas.addEventListener('pointermove', (e) => {
     if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -368,20 +416,25 @@ export function createBrain(canvas, { onHover = () => {}, onClick = () => {} } =
   canvas.addEventListener('wheel', (e) => { e.preventDefault(); zoom = clampZoom(zoom * Math.exp(-e.deltaY * 0.0012)); lastInput = performance.now() - 1500; dirty = true; kick(); }, { passive: false });
   const clampZoom = (z) => Math.max(0.7, Math.min(2.8, z));
 
-  // o pixel de mensagem mais perto do rato (os da frente ganham; ao pesquisar, só os que batem)
+  // a conversa debaixo do rato (as da frente ganham). Ao pesquisar: o ponto de cada conversa encontrada;
+  // senão: qualquer pixel de mensagem
   function pickAt(cx, cy) {
     const r = canvas.getBoundingClientRect(); const mx = cx - r.left, my = cy - r.top;
     const v = view(); const R = rot();
-    let best = -1, bd = 9;
-    for (let i = 0; i < ND; i++) {
-      if (filtering && state[i] < 0.5) continue;
+    const near = (i, lim) => {
       const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
       const qz = R[2] * x + R[5] * y + R[8] * z; const w = CAM / (CAM - qz);
-      const sx = v.ox + (R[0] * x + R[3] * y + R[6] * z) * w * v.s; if (Math.abs(sx - mx) > 12) continue;
-      const sy = v.oy - (R[1] * x + R[4] * y + R[7] * z) * w * v.s; if (Math.abs(sy - my) > 12) continue;
-      const d = Math.hypot(sx - mx, sy - my) - qz * 5; // à frente conta mais
-      if (d < bd) { bd = d; best = i; }
+      const sx = v.ox + (R[0] * x + R[3] * y + R[6] * z) * w * v.s; if (Math.abs(sx - mx) > lim) return Infinity;
+      const sy = v.oy - (R[1] * x + R[4] * y + R[7] * z) * w * v.s; if (Math.abs(sy - my) > lim) return Infinity;
+      return Math.hypot(sx - mx, sy - my) - qz * 5;
+    };
+    let best = -1, bd = 9;
+    if (lastMatch && !lastOpen) {
+      bd = 14;
+      ranges.forEach((rg, k) => { if (rg.mk < 0 || state[rg.mk] < 0.5) return; const d = near(rg.mk, 18); if (d < bd) { bd = d; best = k; } });
+      return best;
     }
+    for (let i = 0; i < ND; i++) { const d = near(i, 12); if (d < bd) { bd = d; best = i; } }
     return best >= 0 ? owner[best] : -1;
   }
   function doPick() { if (!mouse || drag) return; setHover(pickAt(mouse.clientX, mouse.clientY), mouse); }

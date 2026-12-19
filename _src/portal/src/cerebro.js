@@ -14,7 +14,7 @@ const norm = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g,
 const fmtDay = (iso) => (iso ? new Date(iso).toLocaleDateString('pt-PT', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 const projOf = (c) => c.projeto || c.projeto_claude || NONE;
 
-const S = { convs: [], fichas: 0, proj: new Map(), hits: null, serverHits: null, focus: null, hover: null, projFilter: null, q: '', results: [] };
+const S = { convs: [], fichas: 0, proj: new Map(), open: null, hits: null, serverHits: null, focus: null, hover: null, projFilter: null, q: '', results: [] };
 
 // ---------- arranque ----------
 async function boot() {
@@ -130,7 +130,8 @@ function layout() {
 const matches = (c) => (!S.projFilter || projOf(c) === S.projFilter) && (!S.hits || S.hits.has(c.id) || S.serverHits?.has(c.id));
 function draw() {
   if (!brain) return;
-  brain.update({ match: S.hits || S.projFilter ? matches : null, focus: S.focus });
+  // aberta: a conversa do painel (fica só ela acesa, com um ponto); focus: a da lista por baixo do rato
+  brain.update({ match: S.hits || S.projFilter ? matches : null, focus: S.focus, open: S.open });
   // no ecrã largo, a lista e o painel ficam à direita: o cérebro chega-se para a esquerda
   const wide = innerWidth >= 1000;
   const panelOn = !$('[data-panel]')?.hidden, resOn = !$('[data-results]')?.hidden;
@@ -183,6 +184,7 @@ const mark = (s) => esc(String(s).replace(/\s+/g, ' ')).replace(/«/g, '<mark>')
 
 // ---------- painel ----------
 function panel(html) {
+  S.open = null; // fichas e importar: nenhuma conversa aberta (openConv volta a pôr a sua)
   const el = $('[data-panel]'); el.hidden = false;
   el.innerHTML = `<button type="button" class="cb-x" aria-label="Fechar" data-close>×</button>${html}`;
   el.querySelector('[data-close]').onclick = closePanel;
@@ -190,7 +192,7 @@ function panel(html) {
   draw();
   return el;
 }
-function closePanel() { const el = $('[data-panel]'); el.hidden = true; el.innerHTML = ''; S.focus = null; draw(); }
+function closePanel() { const el = $('[data-panel]'); el.hidden = true; el.innerHTML = ''; S.focus = null; S.open = null; draw(); }
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('[data-panel]')?.hidden && document.activeElement?.dataset?.q === undefined) closePanel(); });
 
 // pouco markdown: **negrito**, títulos e quebras de linha (o texto é sempre escapado antes)
@@ -198,7 +200,6 @@ const md = (s) => esc(s).replace(/^#{1,4} (.+)$/gm, '<b class="cb-h">$1</b>').re
 
 async function openConv(id) {
   const c = S.convs.find((x) => x.id === id); if (!c) return;
-  S.focus = id; draw();
   const projs = [...S.proj.keys()].filter((p) => p !== NONE);
   const el = panel(`
     <div class="cb-meta" style="--c:${S.proj.get(projOf(c))?.color}"><i></i>${esc(fmtDay(c.criada_em))} · ${c.n_mensagens} mensagens · ${esc(c.origem)}</div>
@@ -207,12 +208,13 @@ async function openConv(id) {
     ${c.resumo ? `<div class="cb-sum">${md(c.resumo)}</div>` : '<p class="cb-dim">Sem resumo.</p>'}
     <div class="cb-row"><button type="button" class="cb-btn" data-read>Ler a conversa</button>${c.origem === 'claude.ai' ? `<a class="cb-btn ghost" href="https://claude.ai/chat/${esc(c.id)}" target="_blank" rel="noopener">Abrir no Claude</a>` : ''}</div>
     <div data-msgs></div>`);
+  S.open = id; draw(); // no mapa: só esta conversa, com um ponto, e o cérebro roda até ela
   const inp = el.querySelector('[data-proj]');
   inp.addEventListener('change', async () => {
     const v = inp.value.trim() || null;
     const { error } = await sb.from('cerebro_conversas').update({ projeto: v }).eq('id', c.id);
     if (error) return toast(error.message);
-    c.projeto = v; toast('Projeto mudado.'); await load(); S.focus = c.id; draw();
+    c.projeto = v; toast('Projeto mudado.'); await load(); S.open = c.id; draw();
   });
   el.querySelector('[data-read]').onclick = async (ev) => {
     ev.target.disabled = true; ev.target.textContent = 'A carregar…';
