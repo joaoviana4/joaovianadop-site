@@ -1,5 +1,5 @@
 // Teste: setas entre cartões nos boards — criar (botão "Seta", origem e destino), seguir o cartão ao arrastar,
-// selecionar e tirar (Delete e ×) com Desfazer, não repetir a mesma ligação, Esc para sair, e no telemóvel.
+// selecionar e tirar (Delete e ×) com Desfazer, curvar (pega do meio, duplo clique endireita), não repetir a mesma ligação, Esc para sair, e no telemóvel.
 // Dados inventados.
 import { launch, UID } from './mock.mjs';
 const B = 'http://localhost:4176/studio/', SHOTS = process.env.SHOTS || '/tmp';
@@ -90,11 +90,36 @@ const xb = await pg.locator('.bln-x').boundingBox(); ok(xb && Math.abs(xb.width 
 await pg.click('[data-z=fit]'); await pg.waitForTimeout(300);
 await pg.screenshot({ path: `${SHOTS}/setas-3-final.png` });
 
-// 9. recarregar: as setas vêm da base de dados
+// 9. curvar: arrastar a pega do meio; o nível segue o rato; duplo clique endireita; Ctrl+Z volta
+const aT = () => arrows().find((a) => a.data.to === id(3));
+hb = await hitBox(3); await pg.mouse.click(hb.x + hb.width / 2, hb.y + hb.height / 2); await pg.waitForTimeout(200);
+ok(await pg.locator('.bln-h').isVisible(), 'seta selecionada mostra a pega para curvar');
+let h = await pg.locator('.bln-h').boundingBox();
+await pg.mouse.move(h.x + h.width / 2, h.y + h.height / 2); await pg.mouse.down(); await pg.mouse.move(h.x + 60, h.y + h.height / 2, { steps: 8 }); await pg.mouse.up(); await pg.waitForTimeout(400);
+const b1 = aT().data.bend; ok(Math.abs(b1) > 30, `curva pouco (${b1})`);
+ok((await pg.locator(`g.bln[data-blink="${aT().id}"] .bln-l`).getAttribute('d')).includes('Q'), 'a seta desenha-se curva');
+h = await pg.locator('.bln-h').boundingBox();
+await pg.mouse.move(h.x + h.width / 2, h.y + h.height / 2); await pg.mouse.down(); await pg.mouse.move(h.x + 120, h.y + h.height / 2, { steps: 8 }); await pg.mouse.up(); await pg.waitForTimeout(400);
+const b2 = aT().data.bend; ok(Math.sign(b2) === Math.sign(b1) && Math.abs(b2) > Math.abs(b1) + 50, `curva mais (${b1} → ${b2})`);
+await pg.screenshot({ path: `${SHOTS}/setas-6-curva.png` });
+await pg.keyboard.press('Control+z'); await pg.waitForTimeout(400);
+ok(aT().data.bend === b1, 'Ctrl+Z volta ao nível anterior');
+h = await pg.locator('.bln-h').boundingBox(); await pg.mouse.dblclick(h.x + h.width / 2, h.y + h.height / 2); await pg.waitForTimeout(400);
+ok(!aT().data.bend, 'duplo clique endireita');
+ok(arrows().length === 3, 'duplo clique não apaga nem cria nada');
+// voltar a curvar e deixar assim para ver depois de recarregar
+h = await pg.locator('.bln-h').boundingBox();
+await pg.mouse.move(h.x + h.width / 2, h.y + h.height / 2); await pg.mouse.down(); await pg.mouse.move(h.x - 90, h.y + 10, { steps: 8 }); await pg.mouse.up(); await pg.waitForTimeout(400);
+// perto da reta encaixa a direito
+const curved = aT().data.bend; ok(!!curved, `curva para o outro lado (${curved})`);
+await pg.click('[data-z=fit]'); await pg.waitForTimeout(300);
+
+// 10. recarregar: as setas vêm da base de dados
 await pg.reload(); await pg.waitForTimeout(3500);
 ok(await pg.locator('g.bln[data-blink]').count() === 3, 'depois de recarregar as setas continuam lá');
+ok((await pg.locator(`g.bln[data-blink="${aT().id}"] .bln-l`).getAttribute('d')).includes('Q'), 'e a curva também');
 
-// 10. telemóvel: tocar origem e destino
+// 11. telemóvel: tocar origem e destino
 const ph = await page(B + `#/p/${P}/b/${BID}`); await ph.setViewportSize({ width: 390, height: 844 }); await ph.waitForTimeout(3500);
 await ph.click('[data-z=fit]').catch(() => {}); await ph.waitForTimeout(300);
 await ph.locator('[data-blnk]').scrollIntoViewIfNeeded(); await ph.click('[data-blnk]'); await ph.waitForTimeout(150);

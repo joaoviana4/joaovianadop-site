@@ -161,7 +161,8 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   function applyView() {
     const { x, y, k } = st.view;
     world.style.transform = `translate(${x}px, ${y}px) scale(${k})`;
-    world.style.setProperty('--bk', k); // o botão de tirar a seta fica sempre do mesmo tamanho no ecrã
+    world.style.setProperty('--bk', k); // os botões da seta ficam sempre do mesmo tamanho no ecrã
+    if (st.lsel) lnSoon();
     stage.style.backgroundPosition = `${x}px ${y}px`;
     stage.style.backgroundSize = `${96 * k}px ${96 * k}px`;
     onZoom && onZoom(k);
@@ -499,33 +500,60 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     const t = Math.min(dx ? (r.w / 2 + LN_GAP) / Math.abs(dx) : Infinity, dy ? (r.h / 2 + LN_GAP) / Math.abs(dy) : Infinity);
     return { x: cx + dx * t, y: cy + dy * t };
   }
-  function lnGeo(A, B) {
-    const ac = { x: A.x + A.w / 2, y: A.y + A.h / 2 }, bc = { x: B.x + B.w / 2, y: B.y + B.h / 2 };
-    const p1 = lnEdge(A, bc.x, bc.y), p2 = lnEdge(B, ac.x, ac.y);
+  // a curva: data.bend é quanto o meio da seta se afasta da linha reta (px do board, para um lado ou para o outro)
+  const lnAxis = (A, B) => { const ac = { x: A.x + A.w / 2, y: A.y + A.h / 2 }, bc = { x: B.x + B.w / 2, y: B.y + B.h / 2 }; const L = Math.hypot(bc.x - ac.x, bc.y - ac.y) || 1; return { ac, bc, m: { x: (ac.x + bc.x) / 2, y: (ac.y + bc.y) / 2 }, n: { x: -(bc.y - ac.y) / L, y: (bc.x - ac.x) / L } }; };
+  function lnGeo(A, B, bend = 0) {
+    const { ac, bc, m, n } = lnAxis(A, B);
+    const top = { x: m.x + n.x * bend, y: m.y + n.y * bend }; // o ponto do meio da curva
+    const aim = bend ? { x: 2 * top.x - m.x, y: 2 * top.y - m.y } : null; // para onde a seta sai e entra
+    const p1 = lnEdge(A, aim ? aim.x : bc.x, aim ? aim.y : bc.y), p2 = lnEdge(B, aim ? aim.x : ac.x, aim ? aim.y : ac.y);
     const dx = p2.x - p1.x, dy = p2.y - p1.y, L = Math.hypot(dx, dy);
     // cartões encostados ou por cima um do outro: não há espaço para a seta
     if (L < 16 || dx * (bc.x - ac.x) + dy * (bc.y - ac.y) <= 0) return null;
-    const ux = dx / L, uy = dy / L, hx = p2.x - ux * LN_HEAD, hy = p2.y - uy * LN_HEAD, s = LN_HEAD * 0.5;
-    const f = (n) => Math.round(n * 10) / 10;
-    return { line: `M${f(p1.x)} ${f(p1.y)}L${f(p2.x)} ${f(p2.y)}`, head: `M${f(hx - uy * s)} ${f(hy + ux * s)}L${f(p2.x)} ${f(p2.y)}L${f(hx + uy * s)} ${f(hy - ux * s)}`, mx: f((p1.x + p2.x) / 2), my: f((p1.y + p2.y) / 2) };
+    const f = (v) => Math.round(v * 10) / 10;
+    // curva quadrática que passa pelo ponto do meio
+    const c = bend ? { x: 2 * top.x - (p1.x + p2.x) / 2, y: 2 * top.y - (p1.y + p2.y) / 2 } : null;
+    const tx = c ? p2.x - c.x : dx, ty = c ? p2.y - c.y : dy, tl = Math.hypot(tx, ty) || 1;
+    const ux = tx / tl, uy = ty / tl, hx = p2.x - ux * LN_HEAD, hy = p2.y - uy * LN_HEAD, s = LN_HEAD * 0.5;
+    const mx = c ? 0.25 * p1.x + 0.5 * c.x + 0.25 * p2.x : (p1.x + p2.x) / 2, my = c ? 0.25 * p1.y + 0.5 * c.y + 0.25 * p2.y : (p1.y + p2.y) / 2;
+    return { line: c ? `M${f(p1.x)} ${f(p1.y)}Q${f(c.x)} ${f(c.y)} ${f(p2.x)} ${f(p2.y)}` : `M${f(p1.x)} ${f(p1.y)}L${f(p2.x)} ${f(p2.y)}`, head: `M${f(hx - uy * s)} ${f(hy + ux * s)}L${f(p2.x)} ${f(p2.y)}L${f(hx + uy * s)} ${f(hy - ux * s)}`, mx: f(mx), my: f(my), n, side: bend < 0 ? -1 : 1 };
   }
   function drawLinks() {
     lnQ = 0; if (st.dead) return;
     const svg = lnLayer(); let html = ''; let mid = null;
     links.forEach((l) => {
       const A = lnRect(l.data?.from), B = lnRect(l.data?.to); if (!A || !B) return;
-      const g = lnGeo(A, B); if (!g) return;
+      const g = lnGeo(A, B, +l.data?.bend || 0); if (!g) return;
       const on = st.lsel === l.id; if (on) mid = g;
-      html += `<g class="bln${on ? ' on' : ''}" data-blink="${esc(l.id)}"><path class="bln-hit" d="${g.line}"/><path class="bln-l" d="${g.line}${g.head}"/></g>`;
+      html += `<g class="bln${on ? ' on' : ''}${st.drag?.mode === 'bend' && st.drag.id === l.id ? ' bending' : ''}" data-blink="${esc(l.id)}"><path class="bln-hit" d="${g.line}"/><path class="bln-l" d="${g.line}${g.head}"/></g>`;
     });
     const lk = st.linking;
     if (lk?.from && lk.pt) { const A = lnRect(lk.from); const g = A && lnGeo(A, { x: lk.pt.x, y: lk.pt.y, w: 0, h: 0 }); if (g) html += `<g class="bln bln-pre"><path class="bln-l" d="${g.line}${g.head}"/></g>`; }
     svg.innerHTML = html;
     if (st.lsel && !mid) st.lsel = null;
     if (mid && canEdit) {
-      if (!lnX || !world.contains(lnX)) { lnX = document.createElement('button'); lnX.type = 'button'; lnX.className = 'bln-x'; lnX.dataset.blinkx = ''; lnX.title = 'Tirar a seta (Delete)'; lnX.setAttribute('aria-label', 'Tirar a seta'); lnX.innerHTML = ICON.close; world.appendChild(lnX); }
-      lnX.style.left = `${mid.mx}px`; lnX.style.top = `${mid.my}px`; lnX.style.zIndex = maxZ() + 2;
+      // pega no meio da seta (arrastar para curvar, duplo clique para endireitar) e o × ao lado, do lado de fora da curva
+      if (!lnX || !world.contains(lnX)) {
+        lnX = document.createElement('div'); lnX.className = 'bln-ui';
+        lnX.innerHTML = `<span class="bln-h" data-blinkh title="Arrasta para curvar · duplo clique para endireitar" aria-hidden="true"></span><button type="button" class="bln-x" data-blinkx title="Tirar a seta (Delete)" aria-label="Tirar a seta">${ICON.close}</button>`;
+        world.appendChild(lnX);
+      }
+      const off = 26 / st.view.k * mid.side;
+      lnX.style.zIndex = maxZ() + 2;
+      Object.assign(lnX.querySelector('.bln-h').style, { left: `${mid.mx}px`, top: `${mid.my}px` });
+      Object.assign(lnX.querySelector('.bln-x').style, { left: `${f1(mid.mx + mid.n.x * off)}px`, top: `${f1(mid.my + mid.n.y * off)}px` });
     } else if (lnX) { lnX.remove(); lnX = null; }
+  }
+  const f1 = (v) => Math.round(v * 10) / 10;
+  // curvar: arrastar a seta (ou a pega do meio); perto da reta encaixa a direito
+  function bendAt(l, pt) {
+    const A = lnRect(l.data?.from), B = lnRect(l.data?.to); if (!A || !B) return 0;
+    const { m, n } = lnAxis(A, B); const b = (pt.x - m.x) * n.x + (pt.y - m.y) * n.y;
+    return Math.abs(b) < 12 / st.view.k ? 0 : Math.round(b);
+  }
+  function setBend(l, bend, persist) {
+    const d = { ...(l.data || {}) }; if (bend) d.bend = bend; else delete d.bend; l.data = d; lnSoon();
+    if (persist) trackWrite(sb.from('board_items').update({ data: d }).eq('id', l.id).then(({ error }) => { if (error) toast('Não foi possível guardar: ' + error.message); }));
   }
   function lnSoon() { if (!lnQ) lnQ = requestAnimationFrame(drawLinks); }
   function selectLink(id) { if (st.sel) select(null); st.lsel = id; lnSoon(); }
@@ -620,6 +648,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   async function applyOp(op, dir) {
     if (op.t === 'decomp') return applyDecomp(op, dir);
     if (op.row?.kind === 'arrow') return applyLinkOp(op, dir);
+    if (op.t === 'lupd') { const l = links.get(op.id); if (!l) return null; const now = JSON.parse(JSON.stringify(l.data || {})); setBend(l, +op.before.bend || 0, true); return { ...op, before: now }; }
     if (op.t === 'upd') {
       const it = items.get(op.id); if (!it) return null;
       const now = snap(it); Object.assign(it, JSON.parse(JSON.stringify(op.before)));
@@ -981,8 +1010,13 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
       if (c.id === st.linking.from) return;
       const from = st.linking.from; stopLink(); select(null); addLink(from, c.id); return;
     }
-    const lnk = !card && e.target.closest('[data-blink]');
-    if (lnk && !st.linking) { e.preventDefault(); selectLink(lnk.dataset.blink); return; }
+    const lnk = !card && (e.target.closest('[data-blink]') || (e.target.closest('[data-blinkh]') && { dataset: { blink: st.lsel } }));
+    if (lnk && !st.linking) {
+      e.preventDefault(); const l = links.get(lnk.dataset.blink); if (!l) return;
+      if (st.lsel !== l.id) selectLink(l.id);
+      if (canEdit) st.drag = { mode: 'bend', id: l.id, before: JSON.parse(JSON.stringify(l.data || {})), sx: e.clientX, sy: e.clientY, moved: false };
+      return;
+    }
     if (ui) return;
     if (!card) {
       if (!st.linking) select(null);
@@ -1013,6 +1047,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     if (st.linking?.from && e.pointerType === 'mouse') { st.linking.pt = toWorld(e.clientX, e.clientY); lnSoon(); }
     const g = st.drag; if (!g) return;
     const dx = e.clientX - g.sx, dy = e.clientY - g.sy;
+    if (g.mode === 'bend') { const l = links.get(g.id); if (!l) return; if (!g.moved && Math.abs(dx) + Math.abs(dy) < 4) return; g.moved = true; setBend(l, bendAt(l, toWorld(e.clientX, e.clientY)), false); return; }
     if (g.mode === 'pan') { st.view.x = g.vx + dx; st.view.y = g.vy + dy; applyView(); return; }
     const it = items.get(g.id); if (!it) return;
     if (Math.abs(dx) + Math.abs(dy) > 3) g.moved = true;
@@ -1038,6 +1073,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     if (st.pointers.size < 2) st.pinch = null;
     const g = st.drag; st.drag = null; stage.classList.remove('panning');
     if (!g || g.mode === 'pan') return;
+    if (g.mode === 'bend') { const l = links.get(g.id); if (l && g.moved && (+l.data?.bend || 0) !== (+g.before.bend || 0)) { record({ t: 'lupd', id: l.id, before: g.before }); setBend(l, +l.data.bend || 0, true); } lnSoon(); return; }
     const it = items.get(g.id); if (!it) return;
     world.querySelectorAll('.k-column.col-drop').forEach((x) => x.classList.remove('col-drop'));
     if (g.moved) {
@@ -1051,7 +1087,9 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   window.addEventListener('pointercancel', end);
 
   stage.addEventListener('dblclick', (e) => {
-    if (st.linking || e.target.closest('[data-blink], [data-blinkx]')) return;
+    if (st.linking || e.target.closest('[data-blinkx]')) return;
+    const lnk = e.target.closest('[data-blink], [data-blinkh]');
+    if (lnk) { const l = links.get(lnk.dataset.blink || st.lsel); if (l && canEdit && l.data?.bend) { record({ t: 'lupd', id: l.id, before: JSON.parse(JSON.stringify(l.data)) }); setBend(l, 0, true); } return; }
     const card = e.target.closest('.card'); if (!card) { add('note').then(() => {}); return; }
     const it = items.get(card.dataset.id); if (!it) return;
     if (blocked(it.id)) return;
@@ -1427,7 +1465,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
       items.set(row.id, row); cardEl(row); if (row.kind === 'image') notifyFlt();
     })
     .on('postgres_changes', { event: 'UPDATE', schema: DB_SCHEMA, table: 'board_items', filter: `board_id=eq.${boardId}` }, ({ new: row }) => {
-      if (row.kind === 'arrow') { if (links.has(row.id)) { links.set(row.id, row); lnSoon(); } return; }
+      if (row.kind === 'arrow') { if (links.has(row.id) && st.drag?.id !== row.id) { links.set(row.id, row); lnSoon(); } return; }
       if (st.drag?.id === row.id || st.editing?.id === row.id || saveT.has(row.id)) return;
       const cur = items.get(row.id); if (!cur) return;
       if (cur.updated_at && row.updated_at && row.updated_at < cur.updated_at) return;

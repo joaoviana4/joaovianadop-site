@@ -1958,6 +1958,10 @@ body:has(.lm-full) .toast { bottom: 92px; }
 .bln:hover .bln-l { stroke: rgba(var(--fg-rgb, 236, 236, 240), .6); }
 .bln.on .bln-l, .bln-pre .bln-l { stroke: var(--blue, #6F7BFF); }
 .bln-pre .bln-l { stroke-dasharray: 3 5; }
+.bln-ui { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+.bln-h { position: absolute; width: 14px; height: 14px; border-radius: 50%; background: var(--blue, #6F7BFF); border: 2px solid var(--panel, #fff); box-shadow: 0 1px 6px rgba(0, 0, 0, .2); transform: translate(-50%, -50%) scale(calc(1 / var(--bk, 1))); cursor: grab; touch-action: none; }
+.bln-h:active { cursor: grabbing; }
+.bln.bending .bln-l { stroke: var(--blue, #6F7BFF); }
 .bln-x { position: absolute; width: 24px; height: 24px; padding: 0; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--line, rgba(0,0,0,.1)); background: var(--panel, #fff); color: var(--text, inherit); box-shadow: 0 2px 8px rgba(0, 0, 0, .14); transform: translate(-50%, -50%) scale(calc(1 / var(--bk, 1))); cursor: pointer; }
 .bln-x svg { width: 12px; height: 12px; }
 .bln-x:hover { color: #E5484D; }
