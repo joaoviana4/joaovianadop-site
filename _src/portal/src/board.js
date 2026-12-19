@@ -1335,7 +1335,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
         const box = document.createElement('div'); box.className = 'sel-box'; stage.appendChild(box);
         st.drag = { mode: 'box', sx: e.clientX, sy: e.clientY, r, box, keep: keep || new Set(), moved: false };
       } else {
-        st.drag = { mode: 'pan', sx: e.clientX, sy: e.clientY, vx: st.view.x, vy: st.view.y };
+        st.drag = { mode: 'pan', sx: e.clientX, sy: e.clientY, vx: st.view.x, vy: st.view.y, cancelLink: !!st.linking };
         stage.classList.add('panning');
       }
     } else {
@@ -1358,6 +1358,8 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     e.preventDefault();
   });
   const onMove = (e) => {
+    // o rato foi largado fora da janela (ou num sítio que não avisou): acaba o arrasto em vez de ficar agarrado ao rato
+    if (st.drag && e.pointerType === 'mouse' && !(e.buttons & 5)) { end(e); return; }
     if (st.pointers.has(e.pointerId)) st.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (st.pinch && st.pointers.size === 2) {
       const [a, b] = [...st.pointers.values()];
@@ -1367,7 +1369,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
       const wx = (p.cx - r.left - p.vx) / p.k, wy = (p.cy - r.top - p.vy) / p.k;
       st.view = { k: k2, x: cx - wx * k2, y: cy - wy * k2 }; applyView(); return;
     }
-    if (st.linking?.from && e.pointerType === 'mouse') { st.linking.pt = toWorld(e.clientX, e.clientY); lnSoon(); }
+    if (st.linking?.from && e.pointerType === 'mouse') { st.linking.pt = stage.contains(e.target) ? toWorld(e.clientX, e.clientY) : null; lnSoon(); }
     const g = st.drag; if (!g) return;
     const dx = e.clientX - g.sx, dy = e.clientY - g.sy;
     if (g.mode === 'bend') { const l = links.get(g.id); if (!l) return; if (!g.moved && Math.abs(dx) + Math.abs(dy) < 4) return; g.moved = true; setBend(l, bendAt(l, toWorld(e.clientX, e.clientY)), false); return; }
@@ -1396,6 +1398,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     st.pointers.delete(e.pointerId);
     if (st.pointers.size < 2) st.pinch = null;
     const g = st.drag; st.drag = null; stage.classList.remove('panning');
+    if (g?.cancelLink && st.linking && e?.clientX != null && Math.abs(e.clientX - g.sx) + Math.abs(e.clientY - g.sy) < 5) { stopLink(); return; }
     if (!g || g.mode === 'pan') return;
     if (g.mode === 'box' || g.mode === 'mmove' || g.mode === 'mscale') { multiEnd(g); return; }
     if (g.mode === 'bend') { const l = links.get(g.id); if (l && g.moved && (+l.data?.bend || 0) !== (+g.before.bend || 0)) { record({ t: 'lupd', id: l.id, before: g.before }); setBend(l, +l.data.bend || 0, true); } lnSoon(); return; }
@@ -1410,6 +1413,10 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   };
   window.addEventListener('pointerup', end);
   window.addEventListener('pointercancel', end);
+  const onLeaveStage = () => { if (st.linking?.pt) { st.linking.pt = null; lnSoon(); } };
+  stage.addEventListener('pointerleave', onLeaveStage);
+  const onBlurDrag = () => { if (st.drag) end({}); };
+  window.addEventListener('blur', onBlurDrag);
 
   stage.addEventListener('dblclick', (e) => {
     if (st.linking || e.target.closest('[data-blinkx]')) return;
@@ -1930,7 +1937,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
       st.dead = true; dc?.cancel(); commitEdit(); flushItems(); cancelAnimationFrame(lnQ); lnHint?.remove();
       pending.forEach((it) => cleanupFiles(it)); pending.clear(); offLocks && offLocks(); presence?.setCard(null);
       document.removeEventListener('keydown', onKey); document.removeEventListener('keyup', onKeyUp); window.removeEventListener('blur', onBlurWin); document.removeEventListener('paste', onPaste); document.removeEventListener('pointerdown', onDocDown, true); document.removeEventListener('selectionchange', onSelChange);
-      window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end);
+      window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end); window.removeEventListener('blur', onBlurDrag);
       sb.removeChannel(ch);
     },
   };
