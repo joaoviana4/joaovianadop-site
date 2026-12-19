@@ -30,7 +30,7 @@ const RO = { readOnlyHint: true };
 const TOOLS = [
   { name: 'como_escrevo', description: 'Devolve a ficha de estilo do João: como ele escreve e fala (tom, expressões, português de Portugal, formatação das mensagens, o que costuma corrigir). Usa SEMPRE antes de escrever, corrigir, reescrever ou responder a uma mensagem, email ou texto em nome dele.', inputSchema: { type: 'object', properties: { para: { type: 'string', description: 'Opcional: para quem/que tipo de mensagem (ex.: "cliente", "equipa", "WhatsApp", "email formal"), para destacar o que se aplica.' } } }, annotations: RO },
   { name: 'procurar', description: 'Pesquisa em todas as conversas antigas do João com o Claude e nas fichas. Aceita palavras ("nazaré cartaz"), frases exatas entre aspas ("quem foi ao mar perdeu") e -palavra para excluir. Devolve as conversas mais relevantes com um trecho e o id para ler_conversa. Usa quando o João falar de algo que já foi trabalhado antes, em vez de lhe pedir para explicar outra vez.', inputSchema: { type: 'object', properties: { texto: { type: 'string' }, limite: { type: 'integer', description: 'Por omissão 12, máximo 50.' } }, required: ['texto'] }, annotations: RO },
-  { name: 'ler_conversa', description: 'Lê uma conversa antiga (mensagens do João e do Claude), por partes. Usa o id que procurar ou conversas_recentes devolvem.', inputSchema: { type: 'object', properties: { conversa_id: { type: 'string' }, desde_mensagem: { type: 'integer', description: 'Para continuar a ler: o número da mensagem onde começar (por omissão 0).' }, max_carateres: { type: 'integer', description: 'Por omissão 40000.' } }, required: ['conversa_id'] }, annotations: RO },
+  { name: 'ler_conversa', description: 'Lê uma conversa antiga (mensagens do João e do Claude), por partes. Usa o id que procurar ou conversas_recentes devolvem. Muitas vezes o trecho e o resumo que procurar devolve já chegam: lê a conversa só quando precisares dos pormenores.', inputSchema: { type: 'object', properties: { conversa_id: { type: 'string' }, desde_mensagem: { type: 'integer', description: 'Para continuar a ler: o número da mensagem onde começar (por omissão 0).' }, max_carateres: { type: 'integer', description: 'Por omissão 24000 (máximo 120000).' } }, required: ['conversa_id'] }, annotations: RO },
   { name: 'conversas_recentes', description: 'Lista as conversas mais recentes (ou de um projeto), com id, data, título e resumo.', inputSchema: { type: 'object', properties: { projeto: { type: 'string', description: 'Opcional: só deste projeto (basta parte do nome).' }, limite: { type: 'integer', description: 'Por omissão 20, máximo 100.' } } }, annotations: RO },
   { name: 'listar_fichas', description: 'Lista as fichas do cérebro (estilo, projeto, pessoa, nota, documento) com título e data. As fichas de projeto têm o estado atual, decisões e o que falta.', inputSchema: { type: 'object', properties: { tipo: { type: 'string', enum: TIPOS } } }, annotations: RO },
   { name: 'ler_ficha', description: 'Lê uma ficha pelo título (basta parte, se não for ambíguo). Ex.: a ficha do projeto "Nazaré" antes de trabalhar nele.', inputSchema: { type: 'object', properties: { titulo: { type: 'string' }, tipo: { type: 'string', enum: TIPOS } }, required: ['titulo'] }, annotations: RO },
@@ -47,14 +47,17 @@ const INSTRUCTIONS = `Cérebro do João Viana: a memória de todas as conversas 
 
 // ---------- ajudas ----------
 async function q<T>(p: PromiseLike<{ data: T; error: { message: string } | null }>): Promise<T> { const { data, error } = await p; if (error) throw new Fail(error.message); return data; }
-async function findFicha(db: SupabaseClient, titulo: string, tipo?: string) {
-  let qq = db.from('cerebro_fichas').select('id, tipo, titulo, conteudo, etiquetas, atualizada_em');
+async function findFicha(db: SupabaseClient, titulo: string, tipo?: string): Promise<any> {
+  // primeiro só os títulos (leve); o conteúdo só da ficha escolhida
+  let qq = db.from('cerebro_fichas').select('id, tipo, titulo');
   if (tipo) qq = qq.eq('tipo', tipo);
   const all = (await q(qq)) as any[]; const n = norm(titulo);
-  const exact = all.filter((f) => norm(f.titulo) === n); if (exact.length === 1) return exact[0];
-  const part = all.filter((f) => norm(f.titulo).includes(n)); if (part.length === 1) return part[0];
-  if (part.length > 1) throw new Fail(`Há várias fichas com "${titulo}": ${part.slice(0, 10).map((f) => `${f.titulo} (${f.tipo})`).join('; ')}. Diz qual.`);
-  return null;
+  const exact = all.filter((f) => norm(f.titulo) === n);
+  const part = all.filter((f) => norm(f.titulo).includes(n));
+  const one = exact.length === 1 ? exact[0] : part.length === 1 ? part[0] : null;
+  if (!one && part.length > 1) throw new Fail(`Há várias fichas com "${titulo}": ${part.slice(0, 10).map((f) => `${f.titulo} (${f.tipo})`).join('; ')}. Diz qual.`);
+  if (!one) return null;
+  return await q(db.from('cerebro_fichas').select('id, tipo, titulo, conteudo, etiquetas, atualizada_em').eq('id', one.id).single());
 }
 const fmtConv = (c: any) => `- ${day(c.criada_em)} · ${c.titulo || '(sem título)'}${c.projeto ? ` · ${c.projeto}` : ''} · ${c.n_mensagens} mensagens (id ${c.conversa_id || c.id})${c.trecho ? `\n  ${String(c.trecho).replace(/\s+/g, ' ').slice(0, 400)}` : c.resumo ? `\n  ${String(c.resumo).replace(/\s+/g, ' ').slice(0, 300)}` : ''}`;
 
@@ -69,18 +72,20 @@ async function call(db: SupabaseClient, name: string, a: any): Promise<string> {
     case 'procurar': {
       const texto = String(a.texto || '').trim(); if (!texto) throw new Fail('Falta o texto a procurar.');
       const lim = Math.max(1, Math.min(50, Number(a.limite) || 12));
-      const cs = (await q(db.rpc('cerebro_pesquisar', { q: texto, limite: lim }))) as any[];
-      const fs = (await q(db.rpc('cerebro_pesquisar_fichas', { q: texto }))) as any[];
+      const [cs, fs] = (await Promise.all([q(db.rpc('cerebro_pesquisar', { q: texto, limite: lim })), q(db.rpc('cerebro_pesquisar_fichas', { q: texto }))])) as any[][];
       if (!cs.length && !fs.length) return `Nada encontrado para "${texto}". Tenta outras palavras (sem aspas, ou só uma palavra).`;
       return [fs.length ? `Fichas:\n${fs.map((f) => `- ${f.titulo} (${f.tipo}, ${day(f.atualizada_em)}) → ler_ficha`).join('\n')}` : '', cs.length ? `Conversas (${cs.length}, as mais relevantes primeiro; «» marca o que bateu):\n${cs.map(fmtConv).join('\n')}` : ''].filter(Boolean).join('\n\n');
     }
     case 'ler_conversa': {
       if (!isUuid(a.conversa_id)) throw new Fail('conversa_id inválido: usa o id que procurar devolve.');
-      const c = (await q(db.from('cerebro_conversas').select('id, titulo, resumo, projeto, etiquetas, criada_em, n_mensagens, origem').eq('id', a.conversa_id.trim()).maybeSingle())) as any;
+      const cid = a.conversa_id.trim();
+      const from = Math.max(0, Number(a.desde_mensagem) || 0); const max = Math.max(2000, Math.min(120000, Number(a.max_carateres) || 24000));
+      const [c, ms] = (await Promise.all([
+        q(db.from('cerebro_conversas').select('id, titulo, resumo, projeto, etiquetas, criada_em, n_mensagens, origem').eq('id', cid).maybeSingle()),
+        q(db.from('cerebro_mensagens').select('ordem, autor, texto, anexos, criada_em').eq('conversa_id', cid).gte('ordem', from).order('ordem').limit(400)),
+      ])) as [any, any[]];
       if (!c) throw new Fail('Não encontrei essa conversa.');
-      const from = Math.max(0, Number(a.desde_mensagem) || 0); const max = Math.max(2000, Math.min(120000, Number(a.max_carateres) || 40000));
-      const ms = (await q(db.from('cerebro_mensagens').select('ordem, autor, texto, anexos, criada_em').eq('conversa_id', c.id).gte('ordem', from).order('ordem').limit(400))) as any[];
-      let out = `# ${c.titulo || '(sem título)'}\n${day(c.criada_em)} · ${c.origem}${c.projeto ? ` · projeto ${c.projeto}` : ''}${c.etiquetas?.length ? ` · ${c.etiquetas.join(', ')}` : ''} · ${c.n_mensagens} mensagens\n${c.resumo ? `\nResumo: ${c.resumo}\n` : ''}\n`;
+      let out = `# ${c.titulo || '(sem título)'}\n${day(c.criada_em)} · ${c.origem}${c.projeto ? ` · projeto ${c.projeto}` : ''}${c.etiquetas?.length ? ` · ${c.etiquetas.join(', ')}` : ''} · ${c.n_mensagens} mensagens\n${c.resumo && from === 0 ? `\nResumo: ${c.resumo}\n` : ''}\n`;
       let next: number | null = null;
       for (const m of ms) {
         const piece = `[${m.ordem}] ${m.autor === 'eu' ? 'João' : 'Claude'}${m.anexos?.length ? ` (anexos: ${m.anexos.join(', ')})` : ''}:\n${m.texto}\n\n`;
@@ -158,7 +163,8 @@ async function call(db: SupabaseClient, name: string, a: any): Promise<string> {
 }
 
 // ---------- protocolo ----------
-async function rpc(msg: any, db: SupabaseClient, dono: boolean) {
+type Check = PromiseLike<{ data: unknown; error: { message: string } | null; status: number }>;
+async function rpc(msg: any, db: SupabaseClient, dono: Check) {
   const { id, method, params } = msg || {};
   const ok = (result: unknown) => ({ jsonrpc: '2.0', id, result });
   const err = (code: number, message: string) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
@@ -168,9 +174,13 @@ async function rpc(msg: any, db: SupabaseClient, dono: boolean) {
   if (method === 'tools/list') return ok({ tools: TOOLS });
   if (method === 'tools/call') {
     const name = params?.name; if (!TOOLS.some((t) => t.name === name)) return err(-32602, `Ferramenta desconhecida: ${name}`);
-    if (!dono) return ok({ content: [{ type: 'text', text: 'Esta conta não tem cérebro: só o dono o pode usar.' }], isError: true });
-    try { return ok({ content: [{ type: 'text', text: await call(db, name, params?.arguments || {}) }] }); }
-    catch (e) { const m = e instanceof Fail ? e.message : `Erro inesperado: ${(e as Error)?.message || e}`; if (!(e instanceof Fail)) console.error(name, e); return ok({ content: [{ type: 'text', text: m }], isError: true }); }
+    // A ferramenta corre ao mesmo tempo que se confirma o dono; as regras RLS já não deixam mais ninguém ler nem mudar nada.
+    const [r, chk] = await Promise.all([call(db, name, params?.arguments || {}).then((text) => ({ text }), (e) => ({ e })), dono]);
+    if (chk.error) return ok({ content: [{ type: 'text', text: 'Sem ligação ao cérebro agora. Tenta outra vez daqui a pouco.' }], isError: true });
+    if (chk.data !== true) return ok({ content: [{ type: 'text', text: 'Esta conta não tem cérebro: só o dono o pode usar.' }], isError: true });
+    if ('text' in r) return ok({ content: [{ type: 'text', text: r.text }] });
+    const e = (r as { e: unknown }).e; const m = e instanceof Fail ? e.message : `Erro inesperado: ${(e as Error)?.message || e}`; if (!(e instanceof Fail)) console.error(name, e);
+    return ok({ content: [{ type: 'text', text: m }], isError: true });
   }
   if (method.startsWith('notifications/')) return null;
   if (['resources/list', 'prompts/list'].includes(method)) return ok(method === 'resources/list' ? { resources: [] } : { prompts: [] });
@@ -185,12 +195,16 @@ Deno.serve(async (req) => {
   if (req.method !== 'POST') return new Response(null, { status: 405, headers: cors });
   const token = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
   if (!token) return unauthorized();
-  const db = createClient(URL_BASE, ANON, { auth: { persistSession: false, autoRefreshToken: false }, global: { headers: { Authorization: `Bearer ${token}` } }, db: { schema: 'studio' } });
-  const { data: who, error } = await db.auth.getUser(token);
-  if (error || !who?.user) return unauthorized();
   let body: any; try { body = await req.json(); } catch { return json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'JSON inválido' } }, 400); }
-  const { data: dono } = await db.rpc('cerebro_e_dono');
-  if (Array.isArray(body)) { const out = (await Promise.all(body.map((m) => rpc(m, db, !!dono)))).filter(Boolean); return out.length ? json(out) : new Response(null, { status: 202, headers: cors }); }
-  const out = await rpc(body, db, !!dono);
-  return out ? json(out) : new Response(null, { status: 202, headers: cors });
+  const db = createClient(URL_BASE, ANON, { auth: { persistSession: false, autoRefreshToken: false }, global: { headers: { Authorization: `Bearer ${token}` } }, db: { schema: 'studio' } });
+  // Uma só pergunta confirma o token e o dono (a base de dados recusa tokens inválidos ou caducados com 401).
+  // Promise.resolve: o pedido do supabase-js repete-se a cada await; assim corre uma vez só.
+  const dono: Check = Promise.resolve(db.rpc('cerebro_e_dono'));
+  const msgs = Array.isArray(body) ? body : [body];
+  const work = Promise.all(msgs.map((m) => rpc(m, db, dono)));
+  const chk = await dono;
+  if (chk.status === 401 || chk.status === 403 || /jwt|jws|token/i.test(chk.error?.message || '')) { await work.catch(() => null); return unauthorized(); }
+  const out = (await work).filter(Boolean);
+  if (!out.length) return new Response(null, { status: 202, headers: cors });
+  return json(Array.isArray(body) ? out : out[0]);
 });
