@@ -99,5 +99,25 @@ ok(/^1 foto$/.test((await card(N3).locator('.bref b').innerText()).trim()), 'apa
 // 8. voltar a abrir o board: as etiquetas continuam lá
 const pg2 = await page(B + `#/p/${P}/b/${BID}`); await pg2.waitForTimeout(3500);
 ok(await pg2.locator(`.card[data-id="${N3}"] .bref`).count() === 1 && await pg2.locator(`.card[data-id="${N2}"] .bref`).count() === 1, 'ao voltar ao board, as etiquetas estão lá');
+// 9. apagar etiquetas: "Tirar do texto" no pop-up (e Ctrl+Z traz de volta), Backspace a seguir à etiqueta, e o × a escrever
+const c2 = (id) => pg2.locator(`.card[data-id="${id}"]`);
+await c2(N2).locator('.bref').click(); await pg2.waitForSelector('.bref-pop');
+await pg2.click('[data-unref]'); await pg2.waitForTimeout(900);
+ok(!(await c2(N2).locator('.bref').count()) && !/data-ref/.test(db.board_items.find((x) => x.id === N2)?.data?.html || ''), '"Tirar do texto" no pop-up tira a etiqueta (e grava)');
+await pg2.mouse.click(30, 520); await pg2.waitForTimeout(200); await pg2.keyboard.press('Control+z'); await pg2.waitForTimeout(900);
+ok(await c2(N2).locator('.bref').count() === 1, 'Ctrl+Z traz a etiqueta de volta');
+await c2(N3).locator('.txt').dblclick(); await pg2.waitForTimeout(200); await pg2.keyboard.press('Control+End');
+await pg2.keyboard.press('ArrowLeft'); await pg2.keyboard.press('ArrowLeft'); await pg2.keyboard.press('ArrowLeft'); await pg2.keyboard.press('ArrowLeft');
+await pg2.keyboard.press('Backspace'); await pg2.waitForTimeout(200);
+ok(!(await c2(N3).locator('.bref').count()) && /ver\s*fim/.test((await c2(N3).locator('.txt').innerText()).replace(/\u00a0/g, ' ')), `Backspace logo a seguir apaga a etiqueta: "${(await c2(N3).locator('.txt').innerText()).replace(/\n/g, ' ')}"`);
+await pg2.keyboard.type(' /foto'); await pg2.waitForSelector('[data-refpick]'); await pg2.locator('[data-refpick] input[value]').first().check(); await pg2.click('.modal [data-ok]'); await pg2.waitForTimeout(300);
+await pg2.keyboard.press('Escape'); await pg2.waitForTimeout(600); await pg2.getByText('Ver tudo').click(); await pg2.waitForTimeout(600);
+await c2(N3).locator('.txt').dblclick(); await pg2.waitForTimeout(300);
+const xb = await c2(N3).locator('.bref').boundingBox();
+await pg2.mouse.click(xb.x + xb.width - 8, xb.y + xb.height / 2); await pg2.waitForTimeout(250);
+const dbg = await pg2.evaluate((id) => { const t = document.querySelector(`.card[data-id="${id}"] .txt`); return { ce: t.getAttribute('contenteditable'), chips: t.querySelectorAll('.bref').length, pop: !!document.querySelector('.bref-pop'), html: t.innerHTML.slice(0, 160) }; }, N3);
+ok(!dbg.chips && !dbg.pop, `a escrever, o × da etiqueta tira-a (sem abrir o pop-up) ${JSON.stringify(dbg)} ${JSON.stringify(xb)}`);
+await pg2.keyboard.press('Escape'); await pg2.waitForTimeout(900);
+ok(!/data-ref/.test(db.board_items.find((x) => x.id === N3)?.data?.html || ''), 'gravado sem a etiqueta');
 ok(!errs.length, `sem erros: ${errs.slice(0, 3).join(' | ')}`);
 await b.close();

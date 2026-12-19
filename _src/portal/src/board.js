@@ -664,12 +664,8 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
       pending.delete(row.id); items.set(row.id, { ...row }); cardEl(items.get(row.id)); select(row.id);
     } else {
       const it = items.get(op.row.id); if (!it) return op;
-<<<<<<< Updated upstream
       items.delete(it.id); world.querySelector(`[data-id="${it.id}"]`)?.remove(); if (st.sel === it.id) { st.sel = null; placeBar(); }
-      lnSoon();
-=======
-      items.delete(it.id); world.querySelector(`[data-id="${it.id}"]`)?.remove(); if (st.sel === it.id) { st.sel = null; placeBar(); } refreshRefs();
->>>>>>> Stashed changes
+      lnSoon(); refreshRefs();
       await sb.from('board_items').delete().eq('id', it.id);
     }
     return op;
@@ -926,7 +922,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     if (!el) return;
     const refsOk = el.dataset.field === 'text' && ['note', 'title'].includes(items.get(id)?.kind) && canEdit;
     el.oninput = () => { fitNote(items.get(id)); if (refsOk) slashCheck(id, el); };
-    el.onkeydown = (e) => { if (refsOk) slashKey(e, id, el); };
+    el.onkeydown = (e) => { if (refsOk) { slashKey(e, id, el); if (!e.defaultPrevented) refKey(e, id, el); } };
     st.editing = { id, el, before: items.get(id) ? snap(items.get(id)) : null }; bar.hidden = true;
     const rich = el.dataset.field === 'text' && ['note', 'title'].includes(items.get(id)?.kind);
     if (rich) el.contentEditable = 'true';
@@ -1041,6 +1037,33 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     fitNote(items.get(s.id));
   }
 
+  // apagar uma etiqueta: Backspace logo a seguir (ou Delete logo antes), o × dela a escrever, ou "Tirar do texto" no pop-up
+  function refKey(e, id, el) {
+    if (e.key !== 'Backspace' && e.key !== 'Delete') return;
+    const sel = getSelection(); if (!sel.isCollapsed || !sel.anchorNode || !el.contains(sel.anchorNode)) return;
+    const n = sel.anchorNode, o = sel.anchorOffset, back = e.key === 'Backspace';
+    let near = null;
+    if (n.nodeType === 3) near = back ? (o === 0 ? n.previousSibling : null) : (o === n.length ? n.nextSibling : null);
+    else near = n.childNodes[back ? o - 1 : o] || null;
+    if (!near || near.nodeType !== 1 || !near.matches?.('span[data-ref]')) return;
+    e.preventDefault(); e.stopPropagation(); removeRef(items.get(id), near);
+  }
+  function removeRef(it, chip) {
+    const el = chip?.closest('.txt'); if (!el || !it || !canEdit) return;
+    const editing = st.editing && st.editing.el === el;
+    if (!editing) { if (blocked(it.id)) return; record({ t: 'upd', id: it.id, before: snap(it) }); }
+    const nb = chip.nextSibling; if (nb?.nodeType === 3 && nb.data.startsWith('\u00a0')) nb.data = nb.data.slice(1);
+    const place = editing ? document.createRange() : null;
+    if (place) { place.setStartBefore(chip); place.collapse(true); }
+    chip.remove();
+    if (editing) { const sel = getSelection(); sel.removeAllRanges(); sel.addRange(place); fitNote(it); return; }   // grava-se ao acabar de escrever
+    const d = { ...(it.data || {}) }; d.text = el.innerText.replace(/\n$/, '');
+    const html = cleanHtml(el.innerHTML);
+    if (/<(b|strong|i|em|u|s|strike|span)\b/i.test(html)) d.html = html; else delete d.html;
+    it.data = d; save(it, ['data']); cardEl(it);
+    toast('Etiqueta tirada do texto.');
+  }
+
   // escolher fotos ou textos do board (por colunas, como no board)
   function pickRefs(kind, self) {
     return new Promise((resolve) => {
@@ -1068,7 +1091,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   }
 
   // clicar na etiqueta: as fotos ou os textos em grande, cada um com "Ir até…"
-  function openRef(ref) {
+  function openRef(ref, chip, owner) {
     const r = refParse(ref); if (!r) return;
     const img = r.kind === 'img';
     const live = r.ids.map((id) => items.get(id)).filter(Boolean), gone = r.ids.length - live.length;
@@ -1078,7 +1101,8 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
       <div class="bref-pop ${img ? 'is-img' : 'is-txt'}${n === 1 ? ' one' : ''}">${live.map((x) => (img
         ? `<figure><img src="${esc(imgSrc(x) || '')}" alt="${esc(x.data?.caption || '')}" data-full="${esc(x.data?.path || '')}">${x.data?.caption ? `<figcaption>${esc(x.data.caption)}</figcaption>` : ''}<button type="button" class="btn ghost sm" data-goto="${x.id}">Ir até à foto</button></figure>`
         : `<article><div class="bref-txt" style="${fmtStyle(x.kind, x.data?.fmt)}">${x.data?.html ? cleanHtml(x.data.html) : esc(x.data?.text || '')}</div><button type="button" class="btn ghost sm" data-goto="${x.id}">Ir até ao texto</button></article>`)).join('')}</div>
-      <div class="row end"><button type="button" class="btn ghost" data-close>Fechar</button></div>`, { wide: true });
+      <div class="row between wrap-gap">${canEdit && chip && owner ? '<button type="button" class="btn ghost danger-text" data-unref>Tirar do texto</button>' : '<span></span>'}<button type="button" class="btn ghost" data-close>Fechar</button></div>`, { wide: true });
+    m.el.querySelector('[data-unref]')?.addEventListener('click', () => { m.close(); removeRef(owner, chip); });
     decorateRefs(m.el);
     // as fotos em tamanho grande (a miniatura aparece logo; a grande substitui-a quando chega)
     m.el.querySelectorAll('img[data-full]').forEach(async (im) => { const pth = im.dataset.full; if (!pth) return; const u = urls[pth] || await signedUrl(pth).catch(() => null); if (u && im.isConnected) im.src = u; });
@@ -1108,7 +1132,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   // ---------- botões dentro dos cartões ----------
   async function onUi(btn, it) {
     if (btn.dataset.ui === 'colfold') return toggleFold(it);
-    if (btn.dataset.ui === 'ref') return openRef(btn.dataset.ref);
+    if (btn.dataset.ui === 'ref') return openRef(btn.dataset.ref, btn, it);
     if (!['link', 'media', 'play', 'openboard', 'decomp', 'cover'].includes(btn.dataset.ui)) mark(it, 'ui-' + btn.dataset.ui);
     const d = { ...(it.data || {}) }; const i = +btn.dataset.i;
     switch (btn.dataset.ui) {
@@ -1259,6 +1283,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     if (st.linking) { e.preventDefault(); return; }
     const card = ui.closest('.card'); const it = card && items.get(card.dataset.id); if (!it) return;
     if (!['link', 'media', 'play', 'openboard', 'ref'].includes(ui.dataset.ui) && blocked(it.id)) { e.preventDefault(); return; }
+    if (ui.dataset.ui === 'ref' && st.editing?.el?.contains(ui) && e.clientX >= ui.getBoundingClientRect().right - 22) { e.preventDefault(); removeRef(it, ui); return; }
     if (ui.dataset.ui !== 'link') e.preventDefault();
     onUi(ui, it);
   });
@@ -1585,11 +1610,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   async function remove(it) {
     if (it.kind !== 'board') record({ t: 'del', row: rowOf(it) });
     const mem = it.kind === 'column' ? members(it.id) : [];
-<<<<<<< Updated upstream
-    items.delete(it.id); world.querySelector(`[data-id="${it.id}"]`)?.remove(); st.sel = null; placeBar(); lnSoon();
-=======
-    items.delete(it.id); world.querySelector(`[data-id="${it.id}"]`)?.remove(); st.sel = null; placeBar(); refreshRefs();
->>>>>>> Stashed changes
+    items.delete(it.id); world.querySelector(`[data-id="${it.id}"]`)?.remove(); st.sel = null; placeBar(); lnSoon(); refreshRefs();
     if (it.kind === 'image') { pals.delete(it.id); notifyFlt(); }
     mem.forEach((m) => { const d = { ...(m.data || {}) }; delete d.col; delete d.ci; m.data = d; save(m, ['data']); });
     if (it.data?.col) layoutCol(items.get(it.data.col));
@@ -1632,12 +1653,8 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
       items.set(row.id, row); cardEl(row); if (row.kind === 'image') { viewerHook?.(row); notifyFlt(); }
     })
     .on('postgres_changes', { event: 'DELETE', schema: DB_SCHEMA, table: 'board_items' }, ({ old }) => {
-<<<<<<< Updated upstream
       if (old?.id && links.has(old.id)) { dropRow(old.id); return; }
-      if (old?.id && items.has(old.id)) { items.delete(old.id); pals.delete(old.id); world.querySelector(`[data-id="${old.id}"]`)?.remove(); notifyFlt(); lnSoon(); }
-=======
-      if (old?.id && items.has(old.id)) { items.delete(old.id); pals.delete(old.id); world.querySelector(`[data-id="${old.id}"]`)?.remove(); notifyFlt(); refreshRefs(); }
->>>>>>> Stashed changes
+      if (old?.id && items.has(old.id)) { items.delete(old.id); pals.delete(old.id); world.querySelector(`[data-id="${old.id}"]`)?.remove(); notifyFlt(); lnSoon(); refreshRefs(); }
     })
     .subscribe();
 

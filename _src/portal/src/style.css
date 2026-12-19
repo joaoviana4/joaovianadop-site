@@ -3364,3 +3364,7 @@ main > .cv-headblk + .ov { margin-top: 18px; }
 .bref-pt { display: block; white-space: normal; line-height: 1.4; }
 .card.ref-flash { animation: refFlash 1.6s ease-out; }
 @keyframes refFlash { 0%, 40% { box-shadow: 0 0 0 4px var(--blue, #1E2AD4), 0 0 0 12px color-mix(in srgb, var(--blue, #1E2AD4) 30%, transparent); } 100% { box-shadow: 0 0 0 0 transparent; } }
+/* a escrever, cada etiqueta tem um × para a tirar (board.js removeRef) */
+.txt[contenteditable="true"] .bref, .txt[contenteditable="plaintext-only"] .bref { padding-right: 2px; }
+.txt[contenteditable="true"] .bref::after, .txt[contenteditable="plaintext-only"] .bref::after { content: '×'; display: inline-grid; place-items: center; width: 18px; height: 18px; margin-left: 4px; border-radius: 50%; font-size: 14px; line-height: 1; opacity: .65; }
+.txt[contenteditable="true"] .bref:hover::after { opacity: 1; background: color-mix(in srgb, var(--blue, #1E2AD4) 25%, transparent); }
