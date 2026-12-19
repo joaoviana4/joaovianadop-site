@@ -1,10 +1,11 @@
 // Cérebro (joaovianadop.com/cerebro/): as conversas com o Claude como pontos num cérebro, com pesquisa.
-// Cada ponto é uma conversa; as do mesmo projeto ficam juntas e com a mesma cor. Ao escrever na barra,
+// Cada pixel de cor é uma mensagem; as de uma conversa ficam juntas, e cada projeto ocupa uma região (3D, a rodar). Ao escrever na barra,
 // acendem-se as conversas que batem certo (título, resumo e, no servidor, o texto todo das mensagens).
 // Só o dono vê (RLS: studio.cerebro_e_dono). Dados: cerebro_conversas, cerebro_mensagens, cerebro_fichas.
 // Página à parte do Studio (build-cerebro.sh): só partilha a base de dados. Entra-se com email e palavra-passe.
 import './cerebro.css';
 import { sb, esc, $, toast } from './cerebro-sb.js';
+import { createBrain } from './cerebro3d.js';
 
 const app = $('#app');
 const PALETTE = ['#ff7a45', '#4f8cff', '#ff4fa3', '#3fd0ff', '#38e0a0', '#b18cff', '#ffd23f', '#ff5d6c', '#22c7b8', '#9fb3ff', '#ff9f1c', '#7ae582'];
@@ -13,7 +14,7 @@ const norm = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g,
 const fmtDay = (iso) => (iso ? new Date(iso).toLocaleDateString('pt-PT', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 const projOf = (c) => c.projeto || c.projeto_claude || NONE;
 
-const S = { convs: [], fichas: 0, proj: new Map(), pts: [], deco: [], hits: null, serverHits: null, focus: null, hover: null, projFilter: null, q: '', results: [] };
+const S = { convs: [], fichas: 0, proj: new Map(), hits: null, serverHits: null, focus: null, hover: null, projFilter: null, q: '', results: [] };
 
 // ---------- arranque ----------
 async function boot() {
@@ -113,89 +114,35 @@ function legend() {
   el.querySelectorAll('[data-p]').forEach((b) => (b.onclick = () => { S.projFilter = S.projFilter === b.dataset.p ? null : b.dataset.p; legend(); localFilter(); }));
 }
 
-// ---------- o cérebro: forma, pixels e lugar de cada conversa ----------
-// visto de lado (frente à esquerda); coordenadas de -1 a 1, y para baixo
-function inBrain(x, y) {
-  const th = Math.atan2(y, x);
-  const r = 1 + 0.035 * Math.sin(11 * th) + 0.02 * Math.sin(23 * th + 1.3);
-  const cx = x / 1.0, cy = (y + 0.06) / 0.66;
-  const cerebrum = cx * cx + cy * cy < r * r && !(x > 0.28 && y > 0.3) && y < 0.5;
-  const cb = ((x - 0.56) / 0.34) ** 2 + ((y - 0.5) / 0.2) ** 2 < 1;
-  const stem = y > 0.36 && y < 0.98 && x > 0.12 + (y - 0.36) * 0.1 && x < 0.34 + (y - 0.36) * 0.05;
-  return cerebrum ? 1 : cb ? 2 : stem ? 3 : 0;
+// ---------- o cérebro (3D: cerebro3d.js) ----------
+let brain = null;
+function initCanvas() {
+  brain = createBrain($('.cb-canvas'), { onHover: (c, e) => tip(e, c), onClick: (c) => openConv(c.id) });
+  addEventListener('resize', () => draw());
 }
+// as conversas por projeto (os maiores primeiro) e por data: cada projeto fica numa região
 function layout() {
-  const N = S.convs.length;
-  let step = 0.034;
-  const cells = () => { const out = []; for (let y = -0.8; y <= 1.0; y += step) for (let x = -1.05; x <= 1.05; x += step) { const k = inBrain(x, y); if (k) out.push({ x, y, k }); } return out; };
-  let all = cells();
-  while (all.filter((c) => c.k === 1).length < N * 2.2 && step > 0.008) { step *= 0.85; all = cells(); }
-  S.step = step;
-  const brain = all.filter((c) => c.k === 1);
-  // sulcos: linhas mais escuras que lembram as dobras
-  for (const c of all) {
-    const v = Math.sin(7.5 * c.x + 3.2 * Math.sin(5.1 * c.y + 1.7 * c.x)) * Math.cos(6.3 * c.y + 2.4 * Math.sin(4.2 * c.x));
-    c.a = c.k === 2 ? (Math.sin(c.y * 70) > 0.2 ? 0.30 : 0.10) : c.k === 3 ? 0.16 : Math.abs(v) < 0.18 ? 0.06 : 0.14 + 0.16 * Math.abs(v);
-    c.tw = Math.random() * Math.PI * 2;
-  }
-  // as conversas ocupam o cérebro por setores (ângulo à volta do centro), um projeto a seguir ao outro
-  const SECT = 40;
-  brain.forEach((c) => { const th = (Math.atan2(c.y + 0.05, c.x) + Math.PI) / (2 * Math.PI); const s = Math.floor(th * SECT); const r = Math.hypot(c.x, c.y + 0.05); c.key = s * 10 + (s % 2 ? 1 - r : r); });
-  brain.sort((a, b) => a.key - b.key);
-  const sorted = [...S.convs].sort((a, b) => { const pa = projOf(a), pb = projOf(b); const oa = [...S.proj.keys()].indexOf(pa), ob = [...S.proj.keys()].indexOf(pb); return oa - ob || String(a.criada_em).localeCompare(String(b.criada_em)); });
-  const used = new Set();
-  S.pts = sorted.map((c, i) => { const idx = Math.min(brain.length - 1, Math.floor(((i + 0.5) * brain.length) / Math.max(1, N))); used.add(brain[idx]); return { c, x: brain[idx].x, y: brain[idx].y, color: S.proj.get(projOf(c))?.color || '#fff', size: Math.min(2.6, 1.2 + Math.log10(1 + c.n_mensagens) * 0.75) }; });
-  S.deco = all.filter((c) => !used.has(c));
+  const order = [...S.proj.keys()];
+  const sorted = [...S.convs].sort((a, b) => order.indexOf(projOf(a)) - order.indexOf(projOf(b)) || String(a.criada_em).localeCompare(String(b.criada_em)));
+  brain.setData(sorted, (c) => ({ color: S.proj.get(projOf(c))?.color || '#fff', group: projOf(c) }));
   draw();
 }
-
-// ---------- desenho ----------
-let cv, cx2d, W = 0, H = 0, DPR = 1, view = { s: 1, ox: 0, oy: 0 };
-function initCanvas() {
-  cv = $('.cb-canvas'); cx2d = cv.getContext('2d');
-  const fit = () => { DPR = Math.min(2, window.devicePixelRatio || 1); W = cv.clientWidth; H = cv.clientHeight; cv.width = W * DPR; cv.height = H * DPR; const s = Math.min(W / 2.5, (H - 150) / 2.0); view = { s, ox: W / 2, oy: H / 2 - 20 }; draw(); };
-  new ResizeObserver(fit).observe(cv); fit();
-  cv.addEventListener('pointermove', (e) => { const p = pick(e); if (p !== S.hover) { S.hover = p; tip(e, p); draw(); } else if (p) tip(e, p); });
-  cv.addEventListener('pointerleave', () => { S.hover = null; tip(null, null); draw(); });
-  cv.addEventListener('click', (e) => { const p = pick(e); if (p) openConv(p.c.id); });
-  const loop = () => { requestAnimationFrame(loop); if (!document.hidden) draw(performance.now()); };
-  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) loop();
+const matches = (c) => (!S.projFilter || projOf(c) === S.projFilter) && (!S.hits || S.hits.has(c.id) || S.serverHits?.has(c.id));
+function draw() {
+  if (!brain) return;
+  brain.update({ match: S.hits || S.projFilter ? matches : null, focus: S.focus });
+  // no ecrã largo, a lista e o painel ficam à direita: o cérebro chega-se para a esquerda
+  const wide = innerWidth >= 1000;
+  const panelOn = !$('[data-panel]')?.hidden, resOn = !$('[data-results]')?.hidden;
+  brain.setInset(wide ? (panelOn ? 480 : resOn ? 400 : 0) : 0);
 }
-const toScreen = (x, y) => [view.ox + x * view.s, view.oy + y * view.s];
-function pick(e) {
-  const r = cv.getBoundingClientRect(); const mx = e.clientX - r.left, my = e.clientY - r.top;
-  let best = null, bd = Math.max(8, S.step * view.s * 0.9);
-  for (const p of S.pts) { if (!visible(p)) continue; const [x, y] = toScreen(p.x, p.y); const d = Math.hypot(x - mx, y - my); if (d < bd) { bd = d; best = p; } }
-  return best;
-}
-const matches = (p) => (!S.projFilter || projOf(p.c) === S.projFilter) && (!S.hits || S.hits.has(p.c.id) || S.serverHits?.has(p.c.id));
-const visible = (p) => matches(p) || (!S.hits && !S.projFilter);
-function draw(t = 0) {
-  if (!cx2d) return;
-  const g = cx2d; g.setTransform(DPR, 0, 0, DPR, 0, 0); g.clearRect(0, 0, W, H);
-  const px = Math.max(1.5, S.step * view.s * 0.62);
-  const filtering = !!(S.hits || S.projFilter);
-  for (const c of S.deco) {
-    const [x, y] = toScreen(c.x, c.y);
-    const a = c.a * (filtering ? 0.55 : 1) * (0.85 + 0.15 * Math.sin(t / 1400 + c.tw));
-    g.fillStyle = `rgba(220,224,255,${a.toFixed(3)})`; g.fillRect(x - px / 2, y - px / 2, px, px);
-  }
-  for (const p of S.pts) {
-    const [x, y] = toScreen(p.x, p.y); const on = matches(p); const hot = p === S.hover || S.focus === p.c.id;
-    const s = px * (hot ? 2.2 : on && filtering ? 1.7 : 1.15);
-    g.globalAlpha = filtering && !on ? 0.13 : 1;
-    if ((on && filtering) || hot) { g.shadowColor = p.color; g.shadowBlur = hot ? 18 : 10; } else g.shadowBlur = 0;
-    g.fillStyle = p.color; g.fillRect(x - s / 2, y - s / 2, s, s);
-  }
-  g.globalAlpha = 1; g.shadowBlur = 0;
-}
-function tip(e, p) {
+function tip(e, c) {
   const el = $('[data-tip]'); if (!el) return;
-  if (!p || !e) { el.hidden = true; return; }
+  if (!c || !e) { el.hidden = true; return; }
   el.hidden = false;
-  el.innerHTML = `<b>${esc(p.c.titulo)}</b><span>${esc(fmtDay(p.c.criada_em))} · ${esc(projOf(p.c))} · ${p.c.n_mensagens} mensagens</span>`;
-  const r = cv.getBoundingClientRect();
-  el.style.left = `${Math.min(r.width - 280, e.clientX - r.left + 14)}px`; el.style.top = `${e.clientY - r.top + 14}px`;
+  el.innerHTML = `<b>${esc(c.titulo || '(sem título)')}</b><span>${esc(fmtDay(c.criada_em))} · ${esc(projOf(c))} · ${c.n_mensagens} mensagens</span>`;
+  const r = $('.cb-canvas').getBoundingClientRect();
+  el.style.left = `${Math.min(r.width - 290, e.clientX - r.left + 14)}px`; el.style.top = `${Math.min(r.height - 70, e.clientY - r.top + 14)}px`;
 }
 
 // ---------- pesquisa ----------
@@ -208,7 +155,7 @@ function localFilter() {
 let searchSeq = 0;
 async function serverSearch() {
   const q = S.q; const seq = ++searchSeq;
-  if (!q) { S.serverHits = null; S.results = []; renderResults(); return; }
+  if (!q) { S.serverHits = null; S.results = []; renderResults(); draw(); return; }
   const { data, error } = await sb.rpc('cerebro_pesquisar', { q, limite: 300 });
   if (seq !== searchSeq) return;
   if (error) { toast(error.message); return; }
@@ -240,6 +187,7 @@ function panel(html) {
   el.innerHTML = `<button type="button" class="cb-x" aria-label="Fechar" data-close>×</button>${html}`;
   el.querySelector('[data-close]').onclick = closePanel;
   el.scrollTop = 0;
+  draw();
   return el;
 }
 function closePanel() { const el = $('[data-panel]'); el.hidden = true; el.innerHTML = ''; S.focus = null; draw(); }
