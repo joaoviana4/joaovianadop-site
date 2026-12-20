@@ -18,6 +18,8 @@ for (let i = 0; i < 140; i++) {
   mensagens.push({ id: crypto.randomUUID(), conversa_id: uuid(i), ordem: 0, autor: 'eu', texto: `Preciso de ajuda com ${w}. Quem foi ao mar perdeu o lugar, mas a maré volta.`, anexos: [], criada_em: d });
   mensagens.push({ id: crypto.randomUUID(), conversa_id: uuid(i), ordem: 1, autor: 'claude', texto: `Claro. Sobre ${w}: ${'texto comprido de exemplo. '.repeat(i % 3 ? 4 : 160)}`, anexos: [], criada_em: d });
 }
+// duas conversas antigas continuadas hoje: só estas 6 mensagens contam como de hoje nas estatísticas
+for (const i of [138, 139]) for (let k = 0; k < 3; k++) mensagens.push({ id: crypto.randomUUID(), conversa_id: uuid(i), ordem: 2 + k, autor: k % 2 ? 'claude' : 'eu', texto: `Continuação ${k}.`, anexos: [], criada_em: new Date().toISOString() });
 const db = {
   profiles: [{ id: '11111111-1111-4111-8111-111111111111', display_name: 'Pessoa de Teste', role: 'admin', color: '#1E2AD4', prefs: {} }],
   cerebro_conversas: conversas, cerebro_mensagens: mensagens,
@@ -26,6 +28,11 @@ const db = {
 const nrm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const rpc = {
   cerebro_e_dono: () => true, can_create_projects: () => false,
+  cerebro_mensagens_por_dia: (_, d) => {
+    const day = (iso) => { const x = new Date(iso); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
+    const m = new Map(); d.cerebro_mensagens.forEach((x) => { const k = `${x.conversa_id}|${day(x.criada_em)}`; m.set(k, (m.get(k) || 0) + 1); });
+    return [...m.entries()].map(([k, n]) => { const [conversa_id, dia] = k.split('|'); return { conversa_id, dia, n }; });
+  },
   cerebro_pesquisar: ({ q }, d) => {
     const ws = nrm(q).replace(/"/g, ' ').split(/\s+/).filter(Boolean);
     return d.cerebro_conversas.flatMap((c) => { const m = d.cerebro_mensagens.find((x) => x.conversa_id === c.id && ws.every((w) => nrm(x.texto).includes(w))); return m ? [{ conversa_id: c.id, titulo: c.titulo, projeto: c.projeto, criada_em: c.criada_em, resumo: c.resumo, relevancia: 1, trecho: m.texto.replace(new RegExp(ws[0], 'i'), (x) => `«${x}»`), n_mensagens: c.n_mensagens }] : []; });
@@ -62,9 +69,10 @@ await pg.fill('[data-conteudo]', 'Frases curtas. Trato por tu. Sem travessões.'
 console.log('ficha guardada:', db.cerebro_fichas[0].conteudo);
 
 await pg.click('[data-stats]'); await pg.waitForTimeout(400);
-console.log('estatísticas: hoje', (await pg.textContent('.cb-big'))?.replace(/\s+/g, ' '), '· conversas de hoje', await pg.locator('[data-hoje] .cb-res').count(), '· meses', await pg.locator('[data-m]').count(), '· temas', await pg.locator('.cb-panel .cb-tema').count());
+console.log('estatísticas: hoje', (await pg.textContent('.cb-big'))?.replace(/\s+/g, ' '), '(têm de ser 6) · conversas de hoje', await pg.locator('[data-hoje] .cb-res').count(), '· temas de hoje', (await pg.locator('[data-hoje]').evaluate((e) => [...e.previousElementSibling.querySelectorAll('.cb-tema')].map((t) => t.textContent.trim()).join(' | '))), '· meses', await pg.locator('[data-m]').count());
+await pg.screenshot({ path: `${OUT}/cerebro-estatisticas.png` });
 await pg.click('[data-m] >> nth=0'); await pg.waitForTimeout(300);
-console.log('mês aberto:', await pg.textContent('[data-m] >> nth=0 >> .cb-mo-l'), '→ conversas', await pg.locator('.cb-mo-list .cb-res').count());
+console.log('mês aberto:', await pg.textContent('[data-m] >> nth=0 >> .cb-mo-l'), (await pg.textContent('[data-m] >> nth=0 >> .cb-mo-n')).trim(), '→ conversas', await pg.locator('.cb-mo-list .cb-res').count(), '· 1.ª:', (await pg.textContent('.cb-mo-list .cb-res >> nth=0 >> .cb-res-m')).trim());
 await pg.click('[data-close]'); await pg.waitForTimeout(200);
 
 // importar: um export inventado (conversas, projeto com documento, memórias)

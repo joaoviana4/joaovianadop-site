@@ -243,62 +243,83 @@ function hl(text, words) {
   return h;
 }
 
-// ---------- estatísticas (contadas aqui, com o que já está carregado: não custa nada) ----------
-// "hoje" é a data da conversa (começada ou continuada hoje), não a data em que entrou no cérebro
-const dayKey = (iso) => { const d = new Date(iso); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; };
-const monthKey = (iso) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+// ---------- estatísticas ----------
+// Conta mensagens, não conversas: uma conversa de 3 mensagens não pesa o mesmo que uma de 150.
+// Cada mensagem conta no dia em que foi trocada (hora de Lisboa, no servidor): continuar hoje uma
+// conversa antiga só soma as mensagens novas. Os projetos e temas são os da conversa a que pertencem.
+const isoDay = (iso) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const monthName = (k) => { const [y, m] = k.split('-').map(Number); const t = new Date(y, m - 1, 1).toLocaleDateString('pt-PT', { month: 'long', year: 'numeric' }); return t.charAt(0).toUpperCase() + t.slice(1); };
 const lastOf = (c) => c.atualizada_em || c.criada_em;
-const todayConvs = () => { const k = dayKey(new Date()); return S.convs.filter((c) => dayKey(lastOf(c)) === k); };
+const todayConvs = () => { const k = isoDay(new Date()); return S.convs.filter((c) => isoDay(lastOf(c)) === k); };
 const nTxt = (n, um, muitos) => `${n.toLocaleString('pt-PT')} ${n === 1 ? um : muitos}`;
-function topOf(list, key, k) {
-  const m = new Map(); list.forEach((c) => [].concat(key(c) || []).forEach((v) => v && m.set(v, (m.get(v) || 0) + 1)));
-  return [...m.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'pt')).slice(0, k);
+const nMsg = (n) => nTxt(n, 'mensagem', 'mensagens');
+async function loadDias() {
+  const out = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await sb.rpc('cerebro_mensagens_por_dia').range(from, from + 999);
+    // sem a função no servidor: cada conversa conta toda no dia em que começou
+    if (error) return S.convs.map((c) => ({ conversa_id: c.id, dia: isoDay(c.criada_em), n: c.n_mensagens || 0 }));
+    out.push(...data); if (data.length < 1000) break;
+  }
+  return out;
 }
-// projetos (com a cor do mapa) e temas (as etiquetas das conversas), os mais frequentes primeiro
-const temas = (list, np, nt) => {
-  const ps = topOf(list, projOf, np).map(([p, n]) => `<span class="cb-tema" style="--c:${S.proj.get(p)?.color}"><i></i>${esc(p)} <b>${n}</b></span>`);
-  const ts = topOf(list, (c) => c.etiquetas, nt).map(([t, n]) => `<span class="cb-tema t">${esc(t)} <b>${n}</b></span>`);
+// mensagens de cada conversa num conjunto de dias: Map id → n
+function perConv(rows) {
+  const m = new Map(); rows.forEach((r) => m.set(r.conversa_id, (m.get(r.conversa_id) || 0) + r.n)); return m;
+}
+const sumOf = (m) => [...m.values()].reduce((s, n) => s + n, 0);
+function topOf(m, byId, key, k) {
+  const t = new Map(); m.forEach((n, id) => { const c = byId.get(id); if (c) [].concat(key(c) || []).forEach((v) => v && t.set(v, (t.get(v) || 0) + n)); });
+  return [...t.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'pt')).slice(0, k);
+}
+// projetos (com a cor do mapa) e temas (as etiquetas), com as mensagens de cada um; os que têm mais primeiro
+const temas = (m, byId, np, nt) => {
+  const ps = topOf(m, byId, projOf, np).map(([p, n]) => `<span class="cb-tema" style="--c:${S.proj.get(p)?.color}"><i></i>${esc(p)} <b>${n.toLocaleString('pt-PT')}</b></span>`);
+  const ts = topOf(m, byId, (c) => c.etiquetas, nt).map(([t, n]) => `<span class="cb-tema t">${esc(t)} <b>${n.toLocaleString('pt-PT')}</b></span>`);
   return ps.length || ts.length ? `<div class="cb-temas">${ps.join('')}${ts.join('')}</div>` : '';
 };
-const convRow = (c) => `<button type="button" class="cb-res" data-id="${c.id}" style="--c:${S.proj.get(projOf(c))?.color}"><i></i><span class="cb-res-t">${esc(c.titulo || '(sem título)')}</span><span class="cb-res-m">${esc(fmtDay(c.criada_em))} · ${esc(projOf(c))} · ${nTxt(c.n_mensagens, 'mensagem', 'mensagens')}</span></button>`;
+// as conversas de um período, com as mensagens desse período; as que têm mais primeiro
+const convRows = (m, byId, suf = '') => [...m.entries()].filter(([id]) => byId.has(id)).sort((a, b) => b[1] - a[1])
+  .map(([id, n]) => { const c = byId.get(id); return `<button type="button" class="cb-res" data-id="${c.id}" style="--c:${S.proj.get(projOf(c))?.color}"><i></i><span class="cb-res-t">${esc(c.titulo || '(sem título)')}</span><span class="cb-res-m">${esc(fmtDay(c.criada_em))} · ${esc(projOf(c))} · ${nMsg(n)}${suf}</span></button>`; }).join('');
 function wireRows(box) {
   box.querySelectorAll('[data-id]').forEach((b) => { b.onclick = () => openConv(b.dataset.id); b.onmouseenter = () => { S.focus = b.dataset.id; draw(); }; b.onmouseleave = () => { S.focus = null; draw(); }; });
 }
-function openStats() {
-  const all = S.convs; const hoje = todayConvs();
-  const byNew = (a, b) => String(lastOf(b)).localeCompare(String(lastOf(a)));
-  const tk = dayKey(new Date()); const novas = hoje.filter((c) => dayKey(c.criada_em) === tk).length;
-  const last = [...all].sort(byNew)[0];
-  const months = new Map(); all.forEach((c) => { const k = monthKey(c.criada_em); if (!months.has(k)) months.set(k, []); months.get(k).push(c); });
+async function openStats() {
+  const tok = String((S.statsTok = (S.statsTok || 0) + 1));
+  const el = panel(`<h2 class="cb-title">Estatísticas</h2><div data-stbox="${tok}"><p class="cb-dim">A contar as mensagens…</p></div>`);
+  const all = await loadDias();
+  const box = el.querySelector(`[data-stbox="${tok}"]`); if (!box) return; // entretanto abriu-se outra coisa
+  const byId = new Map(S.convs.map((c) => [c.id, c]));
+  const rows = all.filter((r) => r.n > 0 && byId.has(r.conversa_id));
+  const tk = isoDay(new Date());
+  const hoje = perConv(rows.filter((r) => r.dia === tk)); const nHoje = sumOf(hoje);
+  const months = new Map(); rows.forEach((r) => { const k = r.dia.slice(0, 7); if (!months.has(k)) months.set(k, []); months.get(k).push(r); });
   const keys = [...months.keys()].sort().reverse();
-  const max = Math.max(1, ...keys.map((k) => months.get(k).length));
-  const msgs = (l) => l.reduce((s, c) => s + (c.n_mensagens || 0), 0);
-  const el = panel(`<h2 class="cb-title">Estatísticas</h2>
-    ${all.length ? `<p class="cb-dim">${nTxt(all.length, 'conversa', 'conversas')} e ${nTxt(msgs(all), 'mensagem', 'mensagens')} desde ${esc(monthName(keys[keys.length - 1]).toLowerCase())}.</p>` : ''}
+  const perMonth = new Map(keys.map((k) => [k, perConv(months.get(k))]));
+  const max = Math.max(1, ...keys.map((k) => sumOf(perMonth.get(k))));
+  const lastDay = rows.reduce((d, r) => (r.dia > d ? r.dia : d), '');
+  box.innerHTML = `${rows.length ? `<p class="cb-dim">${nMsg(rows.reduce((s, r) => s + r.n, 0))} desde ${esc(monthName(keys[keys.length - 1]).toLowerCase())}.</p>` : ''}
     <h3 class="cb-sub">Hoje</h3>
-    ${hoje.length ? `<p class="cb-big"><b>${hoje.length}</b>${hoje.length === 1 ? 'conversa guardada' : 'conversas guardadas'}</p>
-      <p class="cb-dim">${nTxt(novas, 'nova', 'novas')} · ${nTxt(hoje.length - novas, 'continuada', 'continuadas')} · ${nTxt(msgs(hoje), 'mensagem', 'mensagens')}</p>
-      ${temas(hoje, 4, 8)}<div data-hoje>${[...hoje].sort(byNew).map(convRow).join('')}</div>`
-    : `<p>Hoje ainda não foi guardada nenhuma conversa.</p>${last ? `<p class="cb-dim">A última foi guardada a ${esc(fmtDay(lastOf(last)))}: ${esc(last.titulo || '(sem título)')}.</p>` : ''}`}
+    ${nHoje ? `<p class="cb-big"><b>${nHoje.toLocaleString('pt-PT')}</b>${nHoje === 1 ? 'mensagem trocada' : 'mensagens trocadas'}</p>
+      ${temas(hoje, byId, 4, 8)}<div data-hoje>${convRows(hoje, byId, ' hoje')}</div>`
+    : `<p>Hoje ainda não há mensagens guardadas.</p>${lastDay ? `<p class="cb-dim">As últimas são de ${esc(fmtDay(`${lastDay}T12:00:00`))}.</p>` : ''}`}
     <h3 class="cb-sub">Por mês</h3>
-    ${keys.map((k) => { const l = months.get(k); return `<div class="cb-mo">
+    ${keys.map((k) => { const n = sumOf(perMonth.get(k)); return `<div class="cb-mo">
       <button type="button" class="cb-mo-h" data-m="${k}" aria-expanded="false">
-        <span class="cb-mo-l">${esc(monthName(k))}</span><span class="cb-mo-n"><b>${l.length}</b> ${l.length === 1 ? 'conversa' : 'conversas'} · ${nTxt(msgs(l), 'mensagem', 'mensagens')}</span>
-        <span class="cb-mo-bar"><i style="width:${Math.max(2, Math.round((l.length / max) * 100))}%"></i></span>
-      </button>${temas(l, 3, 5)}<div class="cb-mo-list" hidden></div></div>`; }).join('') || '<p class="cb-dim">Ainda não há conversas.</p>'}`);
-  // no mapa: os pontos das conversas de hoje; ao abrir um mês, os desse mês
-  const showToday = () => { S.only = hoje.length ? new Set(hoje.map((c) => c.id)) : null; draw(); };
+        <span class="cb-mo-l">${esc(monthName(k))}</span><span class="cb-mo-n"><b>${n.toLocaleString('pt-PT')}</b> ${n === 1 ? 'mensagem' : 'mensagens'}</span>
+        <span class="cb-mo-bar"><i style="width:${Math.max(2, Math.round((n / max) * 100))}%"></i></span>
+      </button>${temas(perMonth.get(k), byId, 3, 5)}<div class="cb-mo-list" hidden></div></div>`; }).join('') || '<p class="cb-dim">Ainda não há mensagens.</p>'}`;
+  // no mapa: os pontos das conversas com mensagens de hoje; ao abrir um mês, os desse mês
+  const showToday = () => { S.only = hoje.size ? new Set(hoje.keys()) : null; draw(); };
   showToday();
-  const today = el.querySelector('[data-hoje]'); if (today) wireRows(today);
-  el.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => {
+  const today = box.querySelector('[data-hoje]'); if (today) wireRows(today);
+  box.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => {
     const open = b.getAttribute('aria-expanded') === 'true';
-    el.querySelectorAll('[data-m]').forEach((o) => { o.setAttribute('aria-expanded', 'false'); const box = o.parentElement.querySelector('.cb-mo-list'); box.hidden = true; box.innerHTML = ''; });
+    box.querySelectorAll('[data-m]').forEach((o) => { o.setAttribute('aria-expanded', 'false'); const l = o.parentElement.querySelector('.cb-mo-list'); l.hidden = true; l.innerHTML = ''; });
     if (open) return showToday();
-    const l = [...months.get(b.dataset.m)].sort(byNew);
-    const box = b.parentElement.querySelector('.cb-mo-list');
-    b.setAttribute('aria-expanded', 'true'); box.hidden = false; box.innerHTML = l.map(convRow).join(''); wireRows(box);
-    S.only = new Set(l.map((c) => c.id)); draw();
+    const m = perMonth.get(b.dataset.m); const l = b.parentElement.querySelector('.cb-mo-list');
+    b.setAttribute('aria-expanded', 'true'); l.hidden = false; l.innerHTML = convRows(m, byId); wireRows(l);
+    S.only = new Set(m.keys()); draw();
   }));
 }
 
