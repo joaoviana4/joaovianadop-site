@@ -59,17 +59,17 @@ const BODY = [
   ...both((s) => [ell([s * 0.215, -0.678, 0.03], [0.056, 0.042, 0.17]), 0.06]), // patas de trás, no chão
   ...both((s) => [cone([s * 0.084, -0.08, 0.15], [s * 0.075, -0.66, 0.27], 0.066, 0.05), 0.05]), // pernas da frente
   ...both((s) => [ell([s * 0.075, -0.687, 0.31], [0.06, 0.04, 0.075]), 0.035]), // patas da frente
-  [ell([0, 0.27, 0.04], [0.17, 0.14, 0.16]), 0.12], // pescoço
+  [ell([0, 0.3, 0.05], [0.15, 0.15, 0.13], 0.5), 0.12], // pescoço (inclinado para a frente)
   // a cabeça: mais larga do que alta, testa achatada, bochechas largas em baixo, focinho e queixo
-  [ell([0, 0.545, 0.04], [0.19, 0.14, 0.18]), 0.1], // crânio
-  ...both((s) => [ell([s * 0.115, 0.45, 0.09], [0.135, 0.1, 0.14]), 0.08]), // bochechas
-  ...both((s) => [ell([s * 0.15, 0.63, 0.045], [0.09, 0.05, 0.055]), 0.07]), // onde nascem as orelhas
-  [ell([0, 0.49, 0.2], [0.05, 0.07, 0.055]), 0.05], // cana do nariz
-  ...both((s) => [ell([s * 0.042, 0.425, 0.235], [0.058, 0.046, 0.055]), 0.04]), // almofadas dos bigodes
-  [ell([0, 0.375, 0.2], [0.055, 0.035, 0.05]), 0.03], // queixo
+  [ell([0, 0.545, 0.1], [0.172, 0.142, 0.175]), 0.1], // crânio
+  ...both((s) => [ell([s * 0.095, 0.45, 0.15], [0.12, 0.1, 0.13]), 0.08]), // bochechas
+  ...both((s) => [ell([s * 0.135, 0.63, 0.09], [0.082, 0.05, 0.055]), 0.07]), // onde nascem as orelhas
+  [ell([0, 0.49, 0.285], [0.05, 0.07, 0.06]), 0.05], // cana do nariz (à frente dos olhos)
+  ...both((s) => [ell([s * 0.042, 0.425, 0.3], [0.058, 0.046, 0.055]), 0.04]), // almofadas dos bigodes
+  [ell([0, 0.375, 0.26], [0.055, 0.035, 0.05]), 0.03], // queixo
 ];
 const TAIL = [[-0.06, -0.62, -0.36], [-0.56, -0.76, -0.52], [-0.86, -0.7, -0.18], [-0.9, -0.54, 0.12]]; // curva de Bézier, da base à ponta
-const EARS = [-1, 1].map((sd) => ({ b: [sd * 0.145, 0.62, 0.07], t: [sd * 0.24, 0.93, 0.03], w: 0.118, d: 0.042 }));
+const EARS = [-1, 1].map((sd) => ({ b: [sd * 0.132, 0.62, 0.115], t: [sd * 0.222, 0.93, 0.075], w: 0.11, d: 0.042 }));
 const EYE_Y = 0.53;
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -160,7 +160,7 @@ function catSurface(n, rand) {
   }
   for (const [x, y, z] of body) {
     // o rosto (preto, como o gato): fica sem mensagens, para se verem os olhos
-    const face = z > 0.17 && Math.abs(x) < 0.21 && y > 0.34 && y < 0.66;
+    const face = z > 0.23 && Math.abs(x) < 0.19 && y > 0.34 && y < 0.66;
     push(x, y, z, { face });
   }
   const hidden = (x, y, z) => sdf(x, y, z) < -0.004;
@@ -197,11 +197,11 @@ function catDetails(rand, few) {
     // assentes na cara (cada ponto do olho fica em cima da pele, não num disco espetado)
     for (let i = 0; i < 110 * k; i++) {
       const rr = Math.sqrt(0.27 + rand() * 0.73), th = rand() * TAU; // um anel: o meio fica escuro (pupila)
-      const [x, y, z] = front(sd * 0.095 + Math.cos(th) * rr * 0.05, EYE_Y + Math.sin(th) * rr * 0.044);
+      const [x, y, z] = front(sd * 0.088 + Math.cos(th) * rr * 0.048, EYE_Y + Math.sin(th) * rr * 0.043);
       out.push({ x, y, z: z + 0.007, a: 1.9, c: [0.8, 0.95, 0.4], eye: 1 });
     }
     for (let w = -1; w <= 1; w++) {
-      const S = front(sd * 0.075, 0.415 + w * 0.018), E = [sd * 0.43, 0.41 + w * 0.06, 0.22]; S[2] += 0.004;
+      const S = front(sd * 0.075, 0.415 + w * 0.018), E = [sd * 0.43, 0.41 + w * 0.06, 0.12]; // para os lados e um pouco para trás S[2] += 0.004;
       for (let i = 0; i < 20 * k; i++) {
         const t = (i + rand() * 0.6) / (20 * k);
         out.push({ x: S[0] + (E[0] - S[0]) * t, y: S[1] + (E[1] - S[1]) * t + 0.035 * Math.sin(Math.PI * t), z: S[2] + (E[2] - S[2]) * t, a: 0.6, c: [0.9, 0.92, 1] });
@@ -273,6 +273,8 @@ export function createBrain(canvas, { onHover = () => {}, onClick = () => {}, on
         // pixels decorativos (a forma do gato, os olhos, os bigodes)
         a = mix(0.08, 0.52, d * d) * k.y * (1.0 - 0.4 * filt) * (1.0 - tw * 0.3 * (0.5 + 0.5 * sin(t * 0.8 + k.y * 40.0)));
         size = floor(px * (0.75 + 0.45 * d) * w + 0.5);
+        // os olhos olham para a frente: o que fica virado para o outro lado apaga-se (senão via-se através da cabeça)
+        if (an.y > 0.5 && an.y < 1.5) a *= smoothstep(-0.05, 0.35, (R * normalize(vec3(sign(p.x) * 0.4, 0.05, 0.92))).z);
       } else if (k.x < 1.5) {
         // pixels de mensagens: nunca se acendem por zonas. Ao pesquisar ou abrir, apagam-se todos por igual
         // e só ficam os pontos (um por conversa)
