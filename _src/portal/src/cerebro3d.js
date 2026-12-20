@@ -41,109 +41,152 @@ function hilbert3(x, y, z, bits) {
   return h;
 }
 
-// ---------- forma: um gato preto sentado, de frente (inspirado na foto do gato do João) ----------
+// ---------- forma: um gato preto sentado, de frente (inspirado na foto do Peño) ----------
 // x: esquerda-direita, y: para cima, z: frente (+) e trás (−). O chão fica em y = FLOOR.
-const FLOOR = -0.82;
-// partes redondas (elipsoides): [cx, cy, cz, rx, ry, rz]
-const BLOBS = [
-  [0, -0.52, -0.1, 0.32, 0.3, 0.33], // ancas e coxas (elegante, não gordinho)
-  [0, -0.12, 0.04, 0.25, 0.42, 0.25], // peito
-  [0, 0.27, 0.06, 0.19, 0.18, 0.19], // pescoço
-  [0, 0.5, 0.09, 0.26, 0.21, 0.23], // cabeça
-  [0, 0.42, 0.28, 0.1, 0.068, 0.07], // focinho
-  [-0.085, -0.79, 0.33, 0.064, 0.042, 0.085], [0.085, -0.79, 0.33, 0.064, 0.042, 0.085], // patas da frente
-  [-0.24, -0.79, 0.1, 0.062, 0.04, 0.1], [0.24, -0.79, 0.1, 0.062, 0.04, 0.1], // patas de trás
+// O corpo é uma forma só (as partes fundem-se umas nas outras, sem costuras), não bolas empilhadas:
+// costas que descem para trás, coxas dos lados, pernas da frente direitas e patas no chão.
+const FLOOR = -0.72;
+// elipsoide [centro, raios, inclinação à volta do eixo x: + põe o topo para a frente] e cone arredondado
+// (as duas com os mesmos campos: o JavaScript corre mais depressa assim)
+const ell = (c, r, a = 0) => ({ e: 1, c, ca: Math.cos(a), sa: Math.sin(a), i1: r.map((v) => 1 / v), i2: r.map((v) => 1 / (v * v)), rmin: Math.min(...r), A: c, ab: c, l2: 0, ra: 0, rb: 0 });
+const cone = (A, B, ra, rb) => { const ab = [B[0] - A[0], B[1] - A[1], B[2] - A[2]]; return { e: 0, c: A, ca: 1, sa: 0, i1: ab, i2: ab, rmin: 0, A, ab, l2: ab[0] ** 2 + ab[1] ** 2 + ab[2] ** 2, ra, rb }; };
+const both = (f) => [f(-1), f(1)];
+// [parte, quanto se funde com o que vem antes (0 = nada; maior = mais suave)]
+const BODY = [
+  [ell([0, -0.33, -0.15], [0.215, 0.35, 0.235], 0.42), 0], // tronco: inclinado, as costas descem até à cauda
+  [ell([0, 0.0, 0.04], [0.215, 0.26, 0.19]), 0.14], // peito
+  ...both((s) => [ell([s * 0.16, -0.5, -0.11], [0.13, 0.18, 0.27], -0.3), 0.12]), // coxas (dos lados, compridas)
+  ...both((s) => [ell([s * 0.215, -0.678, 0.03], [0.056, 0.042, 0.17]), 0.06]), // patas de trás, no chão
+  ...both((s) => [cone([s * 0.084, -0.08, 0.15], [s * 0.075, -0.66, 0.27], 0.066, 0.05), 0.05]), // pernas da frente
+  ...both((s) => [ell([s * 0.075, -0.687, 0.31], [0.06, 0.04, 0.075]), 0.035]), // patas da frente
+  [ell([0, 0.27, 0.04], [0.17, 0.14, 0.16]), 0.12], // pescoço
+  // a cabeça: mais larga do que alta, testa achatada, bochechas largas em baixo, focinho e queixo
+  [ell([0, 0.545, 0.04], [0.19, 0.14, 0.18]), 0.1], // crânio
+  ...both((s) => [ell([s * 0.115, 0.45, 0.09], [0.135, 0.1, 0.14]), 0.08]), // bochechas
+  ...both((s) => [ell([s * 0.15, 0.63, 0.045], [0.09, 0.05, 0.055]), 0.07]), // onde nascem as orelhas
+  [ell([0, 0.49, 0.2], [0.05, 0.07, 0.055]), 0.05], // cana do nariz
+  ...both((s) => [ell([s * 0.042, 0.425, 0.235], [0.058, 0.046, 0.055]), 0.04]), // almofadas dos bigodes
+  [ell([0, 0.375, 0.2], [0.055, 0.035, 0.05]), 0.03], // queixo
 ];
-const HEAD = BLOBS[3], CHEST = BLOBS[1];
-const LEGS = [[[-0.09, -0.12, 0.2], [-0.085, -0.78, 0.3], 0.05], [[0.09, -0.12, 0.2], [0.085, -0.78, 0.3], 0.05]];
-const TAIL = [[-0.08, -0.7, -0.38], [-0.56, -0.86, -0.52], [-0.86, -0.8, -0.18], [-0.9, -0.64, 0.12]]; // curva de Bézier, da base à ponta
+const TAIL = [[-0.06, -0.62, -0.36], [-0.56, -0.76, -0.52], [-0.86, -0.7, -0.18], [-0.9, -0.54, 0.12]]; // curva de Bézier, da base à ponta
 const EARS = [-1, 1].map((sd) => ({ b: [sd * 0.145, 0.62, 0.07], t: [sd * 0.24, 0.93, 0.03], w: 0.118, d: 0.042 }));
-const EYE_Y = 0.535;
+const EYE_Y = 0.53;
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const unit = (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
-const ellArea = (a, b, c) => 4 * Math.PI * (((a * b) ** 1.6 + (a * c) ** 1.6 + (b * c) ** 1.6) / 3) ** (1 / 1.6);
 const bez = (t) => { const u = 1 - t; return [0, 1, 2].map((k) => u * u * u * TAIL[0][k] + 3 * u * u * t * TAIL[1][k] + 3 * u * t * t * TAIL[2][k] + t * t * t * TAIL[3][k]); };
 const tailR = (t) => 0.05 - 0.024 * t;
-// um ponto está dentro de outra parte? (então não se vê: fica só a pele de fora)
-function inside(x, y, z, skip) {
-  for (let i = 0; i < BLOBS.length; i++) {
-    if (i === skip) continue;
-    const [cx, cy, cz, rx, ry, rz] = BLOBS[i];
-    if (((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 + ((z - cz) / rz) ** 2 < 0.93) return true;
+// distância (com sinal) de um ponto a cada parte e ao gato todo: < 0 dentro, 0 na pele, > 0 fora
+function dPart(p, x, y, z) {
+  if (p.e) {
+    let X = x - p.c[0], Y = y - p.c[1], Z = z - p.c[2];
+    if (p.sa) { const ly = Y * p.ca + Z * p.sa; Z = -Y * p.sa + Z * p.ca; Y = ly; }
+    const a = X * p.i1[0], b = Y * p.i1[1], c = Z * p.i1[2], d = X * p.i2[0], e = Y * p.i2[1], f = Z * p.i2[2];
+    const k0 = Math.sqrt(a * a + b * b + c * c), k1 = Math.sqrt(d * d + e * e + f * f);
+    return k1 ? (k0 * (k0 - 1)) / k1 : -p.rmin;
   }
-  for (let i = 0; i < LEGS.length; i++) {
-    if (-1 - i === skip) continue;
-    const [A, B, r] = LEGS[i]; const ab = sub(B, A), ap = [x - A[0], y - A[1], z - A[2]];
-    const t = Math.max(0, Math.min(1, (ap[0] * ab[0] + ap[1] * ab[1] + ap[2] * ab[2]) / (ab[0] ** 2 + ab[1] ** 2 + ab[2] ** 2)));
-    if (Math.hypot(ap[0] - ab[0] * t, ap[1] - ab[1] * t, ap[2] - ab[2] * t) < r * 0.93) return true;
-  }
-  return false;
+  const ax = x - p.A[0], ay = y - p.A[1], az = z - p.A[2], ab = p.ab;
+  const t = Math.max(0, Math.min(1, (ax * ab[0] + ay * ab[1] + az * ab[2]) / p.l2));
+  const qx = ax - ab[0] * t, qy = ay - ab[1] * t, qz = az - ab[2] * t;
+  return Math.sqrt(qx * qx + qy * qy + qz * qz) - (p.ra + (p.rb - p.ra) * t);
 }
-// pontos na pele do gato, com a mesma densidade em todo o lado (cada parte recebe pontos pela sua área)
+const smin = (a, b, k) => { if (!k) return a < b ? a : b; const h = Math.max(k - Math.abs(a - b), 0) / k; return (a < b ? a : b) - h * h * k * 0.25; };
+const ALL = BODY.map((_, i) => i), PART = BODY.map((b) => b[0]), KS = BODY.map((b) => b[1]);
+// parts: só as partes que contam ali perto (as outras estão longe demais para mudar o resultado)
+function sdf(x, y, z, parts = ALL) {
+  let d = Infinity;
+  for (let j = 0; j < parts.length; j++) { const q = parts[j]; d = smin(d, dPart(PART[q], x, y, z), KS[q]); }
+  return d;
+}
+// a direção para fora da pele (4 amostras em tetraedro)
+const grad = (x, y, z, parts = ALL) => {
+  const h = 0.002, a = sdf(x + h, y - h, z - h, parts), b = sdf(x - h, y - h, z + h, parts), c = sdf(x - h, y + h, z - h, parts), d = sdf(x + h, y + h, z + h, parts);
+  return unit([a - b - c + d, -a - b + c + d, -a + b - c + d]);
+};
+// o ponto da pele mais à frente em (x, y): para pôr os olhos, os bigodes e a mancha branca
+function front(x, y) {
+  let z = 0.6; while (z > -0.3 && sdf(x, y, z) > 0.002) z -= Math.max(0.002, sdf(x, y, z) * 0.8);
+  return [x, y, z];
+}
+// Uma grelha de caixinhas à volta do gato: só se procura nas que tocam na pele (muito mais rápido),
+// e cada uma guarda as partes que contam lá dentro. Faz-se uma vez só.
+const GEPS = 0.015;
+let GRID = null;
+function grid() {
+  if (GRID) return GRID;
+  const lo = [-0.4, FLOOR - 0.01, -0.62], C = 0.04, G = [20, 37, 27], cells = [], parts = [], dd = new Float64Array(BODY.length);
+  const fine = (i, j, k) => {
+    const x = lo[0] + (i + 0.5) * C, y = lo[1] + (j + 0.5) * C, z = lo[2] + (k + 0.5) * C;
+    if (Math.abs(sdf(x, y, z)) > 0.06) return;
+    let mn = Infinity; for (let q = 0; q < BODY.length; q++) { dd[q] = dPart(PART[q], x, y, z); if (dd[q] < mn) mn = dd[q]; }
+    cells.push(i, j, k); parts.push(ALL.filter((q) => dd[q] < mn + 0.1 + KS[q]));
+  };
+  for (let I = 0; I < G[0]; I += 3) for (let J = 0; J < G[1]; J += 3) for (let K = 0; K < G[2]; K += 3) { // caixas de 3×3×3, primeiro
+    if (Math.abs(sdf(lo[0] + (I + 1.5) * C, lo[1] + (J + 1.5) * C, lo[2] + (K + 1.5) * C)) > 0.16) continue;
+    for (let i = I; i < Math.min(G[0], I + 3); i++) for (let j = J; j < Math.min(G[1], J + 3); j++) for (let k = K; k < Math.min(G[2], K + 3); k++) fine(i, j, k);
+  }
+  return (GRID = { lo, C, cells: Int16Array.from(cells), parts, vol: (cells.length / 3) * C ** 3 });
+}
+// pontos na pele do gato, com a mesma densidade em todo o lado
 function catSurface(n, rand) {
   const tailSteps = []; let tailArea = 0;
   for (let i = 0; i < 120; i++) { const t0 = i / 120, t1 = (i + 1) / 120; const a = 2 * Math.PI * tailR((t0 + t1) / 2) * Math.hypot(...sub(bez(t1), bez(t0))); tailArea += a; tailSteps.push(tailArea); }
-  const parts = [
-    ...BLOBS.map((b, i) => ({ kind: 'blob', i, area: ellArea(b[3], b[4], b[5]) })),
-    ...LEGS.map(([A, B, r], i) => ({ kind: 'leg', i, area: 2 * Math.PI * r * Math.hypot(...sub(B, A)) })),
-    ...EARS.map((e, i) => ({ kind: 'ear', i, area: Math.PI * ((e.w + e.d) / 2) * Math.hypot(...sub(e.t, e.b)) })),
-    { kind: 'tail', area: tailArea },
-  ];
-  const total = parts.reduce((s, p) => s + p.area, 0);
+  const earArea = EARS.map((e) => Math.PI * ((e.w + e.d) / 2) * Math.hypot(...sub(e.t, e.b)));
   const out = [];
   const push = (x, y, z, extra) => {
-    // pelo: cada ponto um pouco fora do sítio (fofo), e o fundo achatado no chão
+    // pelo: cada ponto um pouco fora do sítio (fofo)
     x += (rand() - 0.5) * 0.012; y += (rand() - 0.5) * 0.012; z += (rand() - 0.5) * 0.012;
     if (y < FLOOR) y = FLOOR + (y - FLOOR) * 0.25;
     out.push({ x, y, z, g: rand(), tail: 0, ear: 0, ...extra });
   };
-  for (const part of parts) {
-    const m = Math.round((n * part.area * 1.12) / total);
-    if (part.kind === 'blob') {
-      const [cx, cy, cz, rx, ry, rz] = BLOBS[part.i]; const fmax = Math.max(ry * rz, rx * rz, rx * ry);
-      for (let k = 0, guard = 0; k < m && guard < m * 30; guard++) {
-        const u = rand() * 2 - 1, th = rand() * TAU, sn = Math.sqrt(1 - u * u);
-        const nx = sn * Math.cos(th), ny = u, nz = sn * Math.sin(th);
-        if (rand() * fmax > Math.hypot(nx * ry * rz, ny * rx * rz, nz * rx * ry)) continue;
-        k++;
-        const x = cx + nx * rx, y = cy + ny * ry, z = cz + nz * rz;
-        if (inside(x, y, z, part.i)) continue;
-        // o rosto (preto, como o gato): fica sem mensagens, para se verem os olhos
-        const face = (part.i === 3 || part.i === 4) && z > 0.17 && Math.abs(x) < 0.21 && y > 0.34 && y < 0.66;
-        push(x, y, z, { face });
-      }
-    } else if (part.kind === 'leg') {
-      const [A, B, r] = LEGS[part.i]; const ax = unit(sub(B, A)); const e1 = unit(cross(ax, [0, 0, 1])); const e2 = cross(ax, e1);
-      for (let k = 0; k < m; k++) {
-        const t = rand(), th = rand() * TAU, c = Math.cos(th) * r, d = Math.sin(th) * r;
-        const x = A[0] + (B[0] - A[0]) * t + e1[0] * c + e2[0] * d, y = A[1] + (B[1] - A[1]) * t + e1[1] * c + e2[1] * d, z = A[2] + (B[2] - A[2]) * t + e1[2] * c + e2[2] * d;
-        if (!inside(x, y, z, -1 - part.i)) push(x, y, z);
-      }
-    } else if (part.kind === 'ear') {
-      const e = EARS[part.i];
-      for (let k = 0; k < m; k++) {
-        const t = 1 - Math.sqrt(rand()), th = rand() * TAU; // mais pontos em baixo, onde a orelha é larga
-        const x = e.b[0] + (e.t[0] - e.b[0]) * t + (1 - t) * Math.cos(th) * e.w, y = e.b[1] + (e.t[1] - e.b[1]) * t, z = e.b[2] + (e.t[2] - e.b[2]) * t + (1 - t) * Math.sin(th) * e.d;
-        if (!inside(x, y, z, -99)) push(x, y, z, { ear: e.b[0] < 0 ? 2 : 3 });
-      }
-    } else {
-      for (let k = 0; k < m; k++) {
-        const target = rand() * tailArea; let i = 0; while (i < tailSteps.length - 1 && tailSteps[i] < target) i++;
-        const t = (i + rand()) / 120; const P = bez(t); const T = unit(sub(bez(Math.min(1, t + 0.01)), bez(Math.max(0, t - 0.01))));
-        const N1 = unit(cross(T, [0, 1, 0])); const N2 = cross(T, N1); const th = rand() * TAU, r = tailR(t);
-        const x = P[0] + (N1[0] * Math.cos(th) + N2[0] * Math.sin(th)) * r, y = P[1] + (N1[1] * Math.cos(th) + N2[1] * Math.sin(th)) * r, z = P[2] + (N1[2] * Math.cos(th) + N2[2] * Math.sin(th)) * r;
-        if (!inside(x, y, z, -99)) push(x, y, z, { tail: Math.max(0.001, t) });
-      }
-      // a ponta da cauda: redonda
-      const P = bez(1), T = unit(sub(bez(1), bez(0.98))), r = tailR(1);
-      for (let k = 0; k < Math.max(12, m * 0.06); k++) {
-        const u = rand() * 2 - 1, th = rand() * TAU, sn = Math.sqrt(1 - u * u); let d = [sn * Math.cos(th), u, sn * Math.sin(th)];
-        if (d[0] * T[0] + d[1] * T[1] + d[2] * T[2] < 0) d = d.map((v) => -v);
-        push(P[0] + d[0] * r, P[1] + d[1] * r, P[2] + d[2] * r, { tail: 1 });
-      }
+  // o corpo: pontos ao acaso numa casca fina à volta da pele, puxados para cima dela
+  // (assim a densidade é igual em todo o lado). A área sai da própria amostra.
+  const { lo, C, cells, parts: cp, vol } = grid();
+  const nc = cells.length / 3, eps = GEPS;
+  const body = []; let tries = 0, want = n;
+  while (body.length < want && tries < 4e6) {
+    tries++;
+    const c = Math.floor(rand() * nc), parts = cp[c];
+    const x = lo[0] + (cells[c * 3] + rand()) * C, y = lo[1] + (cells[c * 3 + 1] + rand()) * C, z = lo[2] + (cells[c * 3 + 2] + rand()) * C;
+    const d = sdf(x, y, z, parts); if (d > eps || d < -eps) continue;
+    const g = grad(x, y, z, parts); const py = y - g[1] * d;
+    if (py < FLOOR + 0.006) continue; // a base, assente no chão, não se vê
+    body.push([x - g[0] * d, py, z - g[2] * d]);
+    if (tries === 60000 || body.length === 600) { // já se sabe a área: quantos pontos cabem ao corpo
+      const area = ((body.length / tries) * vol) / (2 * eps);
+      want = Math.round((n * area) / (area + tailArea + earArea[0] + earArea[1]));
     }
+  }
+  for (const [x, y, z] of body) {
+    // o rosto (preto, como o gato): fica sem mensagens, para se verem os olhos
+    const face = z > 0.17 && Math.abs(x) < 0.21 && y > 0.34 && y < 0.66;
+    push(x, y, z, { face });
+  }
+  const hidden = (x, y, z) => sdf(x, y, z) < -0.004;
+  const dens = (tries * 2 * eps) / vol; // pontos por unidade de área, iguais aos do corpo
+  EARS.forEach((e, i) => {
+    const m = Math.round(earArea[i] * dens);
+    for (let k = 0; k < m; k++) {
+      const t = 1 - Math.sqrt(rand()), th = rand() * TAU; // mais pontos em baixo, onde a orelha é larga
+      const x = e.b[0] + (e.t[0] - e.b[0]) * t + (1 - t) * Math.cos(th) * e.w, y = e.b[1] + (e.t[1] - e.b[1]) * t, z = e.b[2] + (e.t[2] - e.b[2]) * t + (1 - t) * Math.sin(th) * e.d;
+      if (!hidden(x, y, z)) push(x, y, z, { ear: e.b[0] < 0 ? 2 : 3 });
+    }
+  });
+  const m = Math.round(tailArea * dens);
+  for (let k = 0; k < m; k++) {
+    const target = rand() * tailArea; let i = 0; while (i < tailSteps.length - 1 && tailSteps[i] < target) i++;
+    const t = (i + rand()) / 120; const P = bez(t); const T = unit(sub(bez(Math.min(1, t + 0.01)), bez(Math.max(0, t - 0.01))));
+    const N1 = unit(cross(T, [0, 1, 0])); const N2 = cross(T, N1); const th = rand() * TAU, r = tailR(t);
+    const x = P[0] + (N1[0] * Math.cos(th) + N2[0] * Math.sin(th)) * r, y = P[1] + (N1[1] * Math.cos(th) + N2[1] * Math.sin(th)) * r, z = P[2] + (N1[2] * Math.cos(th) + N2[2] * Math.sin(th)) * r;
+    if (!hidden(x, y, z)) push(x, y, z, { tail: Math.max(0.001, t) });
+  }
+  // a ponta da cauda: redonda
+  const P = bez(1), T = unit(sub(bez(1), bez(0.98))), r = tailR(1);
+  for (let k = 0; k < Math.max(12, m * 0.06); k++) {
+    const u = rand() * 2 - 1, th = rand() * TAU, sn = Math.sqrt(1 - u * u); let d = [sn * Math.cos(th), u, sn * Math.sin(th)];
+    if (d[0] * T[0] + d[1] * T[1] + d[2] * T[2] < 0) d = d.map((v) => -v);
+    push(P[0] + d[0] * r, P[1] + d[1] * r, P[2] + d[2] * r, { tail: 1 });
   }
   return out;
 }
@@ -151,27 +194,23 @@ function catSurface(n, rand) {
 function catDetails(rand, few) {
   const out = []; const k = few ? 0.6 : 1;
   for (const sd of [-1, 1]) {
-    const x = sd * 0.1, y = EYE_Y; const [cx, cy, cz, rx, ry, rz] = HEAD;
-    const z = cz + rz * Math.sqrt(Math.max(0, 1 - ((x - cx) / rx) ** 2 - ((y - cy) / ry) ** 2));
-    const nrm = unit([(x - cx) / rx ** 2, (y - cy) / ry ** 2, (z - cz) / rz ** 2]); const u = unit(cross([0, 1, 0], nrm)); const v = cross(nrm, u);
+    // assentes na cara (cada ponto do olho fica em cima da pele, não num disco espetado)
     for (let i = 0; i < 110 * k; i++) {
       const rr = Math.sqrt(0.27 + rand() * 0.73), th = rand() * TAU; // um anel: o meio fica escuro (pupila)
-      const a = Math.cos(th) * rr * 0.05, b = Math.sin(th) * rr * 0.046;
-      out.push({ x: x + u[0] * a + v[0] * b + nrm[0] * 0.008, y: y + u[1] * a + v[1] * b + nrm[1] * 0.008, z: z + u[2] * a + v[2] * b + nrm[2] * 0.008, a: 1.9, c: [0.8, 0.95, 0.4], eye: 1 });
+      const [x, y, z] = front(sd * 0.095 + Math.cos(th) * rr * 0.05, EYE_Y + Math.sin(th) * rr * 0.044);
+      out.push({ x, y, z: z + 0.007, a: 1.9, c: [0.8, 0.95, 0.4], eye: 1 });
     }
     for (let w = -1; w <= 1; w++) {
-      const S = [sd * 0.075, 0.415 + w * 0.018, 0.335], E = [sd * 0.43, 0.41 + w * 0.06, 0.22];
+      const S = front(sd * 0.075, 0.415 + w * 0.018), E = [sd * 0.43, 0.41 + w * 0.06, 0.22]; S[2] += 0.004;
       for (let i = 0; i < 20 * k; i++) {
         const t = (i + rand() * 0.6) / (20 * k);
         out.push({ x: S[0] + (E[0] - S[0]) * t, y: S[1] + (E[1] - S[1]) * t + 0.035 * Math.sin(Math.PI * t), z: S[2] + (E[2] - S[2]) * t, a: 0.6, c: [0.9, 0.92, 1] });
       }
     }
   }
-  const [cx, cy, cz, rx, ry, rz] = CHEST;
   for (let i = 0; i < 34 * k; i++) {
-    const x = 0.02 + (rand() - 0.5) * 0.05, y = 0.0 + (rand() - 0.5) * 0.08;
-    const z = cz + rz * Math.sqrt(Math.max(0, 1 - ((x - cx) / rx) ** 2 - ((y - cy) / ry) ** 2)) + 0.006;
-    out.push({ x, y, z, a: 0.9, c: [0.96, 0.96, 1] });
+    const [x, y, z] = front(0.02 + (rand() - 0.5) * 0.05, 0.02 + (rand() - 0.5) * 0.08);
+    out.push({ x, y, z: z + 0.006, a: 0.9, c: [0.96, 0.96, 1] });
   }
   return out;
 }
