@@ -32,7 +32,7 @@ async function copyToSystem(it) {
   } catch { try { await navigator.clipboard.writeText(mark); } catch { /* sem acesso: o Ctrl+V dentro do Studio continua a funcionar pelo CLIP */ } }
 }
 
-import { FONTS, SIZES, TEXT_COLORS, loadFonts, cleanHtml, fmtStyle } from './textfmt.js';
+import { FONTS, SIZES, TEXT_COLORS, HL_COLORS, loadFonts, cleanHtml, fmtStyle } from './textfmt.js';
 export { FONTS, cleanHtml };
 
 export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom, onSelect, onLinking, presence, embedded = false, canEdit = true }) {
@@ -93,6 +93,8 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     <button type="button" data-cmd="underline" title="Sublinhado (Ctrl+U)" aria-label="Sublinhado"><u>U</u></button>
     <span class="fmt-col"><button type="button" data-pop="color" data-colbtn title="Cor do texto" aria-label="Cor do texto" aria-expanded="false"><span class="fmt-a">A</span><i data-colbar></i></button>
       <span class="fmt-pop fmt-colors" data-popbox="color" data-colpop hidden>${TEXT_COLORS.map((c) => `<button type="button" data-tc="${c}" class="${c ? '' : 'none'}" style="${c ? `background:${c}` : ''}" aria-label="${c || 'Predefinida'}"></button>`).join('')}<label class="cb-custom" title="Outra cor"><input type="color" data-tcc value="#C8382D" aria-label="Outra cor"><span>+</span></label></span></span>
+    <span class="fmt-col"><button type="button" data-pop="hl" data-hlbtn title="Realçar (seleciona o texto primeiro)" aria-label="Realçar texto" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19h6M14.5 4.5l5 5-8 8H6.5v-5z"/></svg></button>
+      <span class="fmt-pop fmt-colors fmt-hl" data-popbox="hl" hidden>${HL_COLORS.map(([c, l]) => `<button type="button" data-hl="${c}" class="${c ? '' : 'none'}" style="${c ? `background:${c}` : ''}" title="${l}" aria-label="${l}"></button>`).join('')}</span></span>
     <hr>
     ${[['left', 'Alinhar à esquerda', '<path d="M4 6h16M4 10h10M4 14h16M4 18h10"/>'], ['center', 'Centrar', '<path d="M4 6h16M7 10h10M4 14h16M7 18h10"/>'], ['right', 'Alinhar à direita', '<path d="M4 6h16M10 10h10M4 14h16M10 18h10"/>']].map(([al, l, d]) => `<button type="button" data-align="${al}" title="${l}" aria-label="${l}"><svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg></button>`).join('')}
     <hr>
@@ -149,6 +151,16 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     closePops(); updateFmt();
   };
   colPop.querySelectorAll('[data-tc]').forEach((b) => b.addEventListener('click', () => applyColor(b.dataset.tc)));
+  // realce (marcador): só no texto selecionado de uma nota ou título que se está a escrever
+  let hlRange = null;
+  fbar.querySelector('[data-hlbtn]').addEventListener('pointerdown', () => { const s2 = getSelection(); hlRange = selInEdit() ? s2.getRangeAt(0).cloneRange() : null; });
+  fbar.querySelectorAll('[data-hl]').forEach((b) => b.addEventListener('click', () => {
+    const it = fmtTarget(); closePops();
+    if (!it || !['note', 'title'].includes(it.kind) || !st.editing || !hlRange) { toast('Para realçar, entra na nota e seleciona o texto.'); return; }
+    const s2 = getSelection(); s2.removeAllRanges(); s2.addRange(hlRange);
+    document.execCommand('styleWithCSS', false, true); document.execCommand('hiliteColor', false, b.dataset.hl || 'transparent'); document.execCommand('styleWithCSS', false, false);
+    updateFmt();
+  }));
   colPop.querySelector('[data-tcc]').addEventListener('change', (e) => applyColor(e.target.value));
   fbar.querySelectorAll('[data-align]').forEach((b) => b.addEventListener('click', () => setFmt({ align: b.dataset.align === 'left' ? '' : b.dataset.align })));
   fbar.querySelectorAll('[data-font]').forEach((b) => b.addEventListener('click', () => { setFmt({ font: b.dataset.font }); closePops(); }));

@@ -1972,3 +1972,6 @@ body:has(.lm-full) .toast { bottom: 92px; }
 
 /* cartões com escala própria (data.k, board.js): a pega de redimensionar mantém o tamanho no ecrã */
 .card .rs { zoom: calc(1 / var(--ck, 1)); }
+
+/* realce (marcador) no texto das notas e títulos */
+.note-txt span[style*="background-color"], .title-txt span[style*="background-color"] { border-radius: 3px; padding: 0 2px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
