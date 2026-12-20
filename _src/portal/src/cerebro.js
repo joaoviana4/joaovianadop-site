@@ -1,4 +1,4 @@
-// Cérebro (joaovianadop.com/cerebro/): as conversas com o Claude como pontos num cérebro, com pesquisa.
+// Cérebro (joaovianadop.com/cerebro/): as conversas com o Claude como pontos num gato 3D (cerebro3d.js), com pesquisa.
 // Cada pixel de cor é uma mensagem; as de uma conversa ficam juntas, e cada projeto ocupa uma região (3D, a rodar). Ao escrever na barra,
 // acendem-se as conversas que batem certo (título, resumo e, no servidor, o texto todo das mensagens).
 // Só o dono vê (RLS: studio.cerebro_e_dono). Dados: cerebro_conversas, cerebro_mensagens, cerebro_fichas.

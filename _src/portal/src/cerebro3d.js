@@ -1,5 +1,6 @@
-// O cérebro em 3D: uma nuvem de pixels que roda devagar. Cada pixel de cor é uma mensagem; as mensagens
-// de uma conversa ficam juntas, e as conversas do mesmo projeto ocupam a mesma região do cérebro.
+// O "cérebro" em 3D: um gato preto sentado, feito de pixels, que roda devagar (abana a cauda e pisca os olhos).
+// Cada pixel de cor é uma mensagem; as mensagens de uma conversa ficam juntas, e as conversas do mesmo
+// projeto ocupam a mesma região do gato.
 // Feito para ser leve: WebGL sem bibliotecas (a placa gráfica desenha tudo de uma vez), as posições
 // calculam-se uma só vez, e cada imagem só muda a rotação. ~30 imagens por segundo a rodar sozinho,
 // parado com o separador escondido, sem rotação automática se o sistema pedir menos movimento.
@@ -38,59 +39,137 @@ function hilbert3(x, y, z, bits) {
   return h;
 }
 
-// ---------- forma ----------
-// x: esquerda-direita (dois hemisférios), y: para cima, z: frente (+) e trás (−)
-const HEMI = { cx: 0.3, rx: 0.48, ry: 0.56, rz: 0.86 }; // cada hemisfério passa o meio e é achatado lá (parede plana)
-function sulcus(ux, uy, uz) {
-  // dobras do córtex: perto de 0 = sulco (mais fundo e mais escuro)
-  return Math.sin(8.3 * uz + 2.3 * Math.sin(5.7 * uy + 1.1) + 1.7 * ux) * Math.cos(7.1 * uy + 2.1 * Math.sin(5.3 * uz + 2.0 * ux)) + 0.35 * Math.sin(13 * ux + 9 * uz + 4 * uy);
+// ---------- forma: um gato preto sentado, de frente (inspirado na foto do gato do João) ----------
+// x: esquerda-direita, y: para cima, z: frente (+) e trás (−). O chão fica em y = FLOOR.
+const FLOOR = -0.82;
+// partes redondas (elipsoides): [cx, cy, cz, rx, ry, rz]
+const BLOBS = [
+  [0, -0.52, -0.1, 0.32, 0.3, 0.33], // ancas e coxas (elegante, não gordinho)
+  [0, -0.12, 0.04, 0.25, 0.42, 0.25], // peito
+  [0, 0.27, 0.06, 0.19, 0.18, 0.19], // pescoço
+  [0, 0.5, 0.09, 0.26, 0.21, 0.23], // cabeça
+  [0, 0.42, 0.28, 0.1, 0.068, 0.07], // focinho
+  [-0.085, -0.79, 0.33, 0.064, 0.042, 0.085], [0.085, -0.79, 0.33, 0.064, 0.042, 0.085], // patas da frente
+  [-0.24, -0.79, 0.1, 0.062, 0.04, 0.1], [0.24, -0.79, 0.1, 0.062, 0.04, 0.1], // patas de trás
+];
+const HEAD = BLOBS[3], CHEST = BLOBS[1];
+const LEGS = [[[-0.09, -0.12, 0.2], [-0.085, -0.78, 0.3], 0.05], [[0.09, -0.12, 0.2], [0.085, -0.78, 0.3], 0.05]];
+const TAIL = [[-0.08, -0.7, -0.38], [-0.56, -0.86, -0.52], [-0.86, -0.8, -0.18], [-0.9, -0.64, 0.12]]; // curva de Bézier, da base à ponta
+const EARS = [-1, 1].map((sd) => ({ b: [sd * 0.145, 0.62, 0.07], t: [sd * 0.24, 0.93, 0.03], w: 0.118, d: 0.042 }));
+const EYE_Y = 0.535;
+
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const unit = (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+const ellArea = (a, b, c) => 4 * Math.PI * (((a * b) ** 1.6 + (a * c) ** 1.6 + (b * c) ** 1.6) / 3) ** (1 / 1.6);
+const bez = (t) => { const u = 1 - t; return [0, 1, 2].map((k) => u * u * u * TAIL[0][k] + 3 * u * u * t * TAIL[1][k] + 3 * u * t * t * TAIL[2][k] + t * t * t * TAIL[3][k]); };
+const tailR = (t) => 0.05 - 0.024 * t;
+// um ponto está dentro de outra parte? (então não se vê: fica só a pele de fora)
+function inside(x, y, z, skip) {
+  for (let i = 0; i < BLOBS.length; i++) {
+    if (i === skip) continue;
+    const [cx, cy, cz, rx, ry, rz] = BLOBS[i];
+    if (((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 + ((z - cz) / rz) ** 2 < 0.93) return true;
+  }
+  for (let i = 0; i < LEGS.length; i++) {
+    if (-1 - i === skip) continue;
+    const [A, B, r] = LEGS[i]; const ab = sub(B, A), ap = [x - A[0], y - A[1], z - A[2]];
+    const t = Math.max(0, Math.min(1, (ap[0] * ab[0] + ap[1] * ab[1] + ap[2] * ab[2]) / (ab[0] ** 2 + ab[1] ** 2 + ab[2] ** 2)));
+    if (Math.hypot(ap[0] - ab[0] * t, ap[1] - ab[1] * t, ap[2] - ab[2] * t) < r * 0.93) return true;
+  }
+  return false;
 }
-// pontos na superfície de um hemisfério (densidade uniforme: rejeição pelo fator de área do elipsoide)
-function cortex(n, side, rand) {
+// pontos na pele do gato, com a mesma densidade em todo o lado (cada parte recebe pontos pela sua área)
+function catSurface(n, rand) {
+  const tailSteps = []; let tailArea = 0;
+  for (let i = 0; i < 120; i++) { const t0 = i / 120, t1 = (i + 1) / 120; const a = 2 * Math.PI * tailR((t0 + t1) / 2) * Math.hypot(...sub(bez(t1), bez(t0))); tailArea += a; tailSteps.push(tailArea); }
+  const parts = [
+    ...BLOBS.map((b, i) => ({ kind: 'blob', i, area: ellArea(b[3], b[4], b[5]) })),
+    ...LEGS.map(([A, B, r], i) => ({ kind: 'leg', i, area: 2 * Math.PI * r * Math.hypot(...sub(B, A)) })),
+    ...EARS.map((e, i) => ({ kind: 'ear', i, area: Math.PI * ((e.w + e.d) / 2) * Math.hypot(...sub(e.t, e.b)) })),
+    { kind: 'tail', area: tailArea },
+  ];
+  const total = parts.reduce((s, p) => s + p.area, 0);
   const out = [];
-  const { cx, rx, ry, rz } = HEMI;
-  const fmax = Math.max(ry * rz, rx * rz, rx * ry);
-  let guard = 0;
-  while (out.length < n && guard++ < n * 40) {
-    // direção ao acaso na esfera
-    const u = rand() * 2 - 1, th = rand() * TAU, s = Math.sqrt(1 - u * u);
-    const nx = s * Math.cos(th), ny = u, nz = s * Math.sin(th);
-    const f = Math.hypot(nx * ry * rz, ny * rx * rz, nz * rx * ry);
-    if (rand() * fmax > f) continue;
-    let g = sulcus(nx, ny, nz);
-    const fold = 1 + 0.08 * (Math.min(1, Math.abs(g) * 1.6) - 0.6); // sulcos para dentro, giros para fora
-    let x = nx * rx * fold, y = ny * ry * fold, z = nz * rz * fold;
-    // mais estreito e mais baixo à frente, base achatada
-    x *= 1 - 0.1 * (z / rz); y *= 1 - 0.07 * (z / rz);
-    const floor = -0.26 + 0.1 * Math.max(0, -z / rz - 0.2); // atrás a base sobe: o cerebelo fica por baixo
-    if (y < floor) y = floor + (y - floor) * 0.4;
-    // lobo temporal: desce de lado, a meio e à frente
-    if (ny < -0.05 && Math.abs(nx) > 0.25) y -= 0.13 * Math.exp(-(((z - 0.12) / 0.34) ** 2)) * Math.min(1, (-ny - 0.05) * 2.5);
-    x = side * cx + x;
-    // parede do meio (entre os hemisférios): plana e com poucos pontos (quase não se vê)
-    if (side * x < 0.03) { if (rand() < 0.8) continue; x = side * (0.03 + rand() * 0.01); g = 0.5; }
-    out.push({ x, y, z, g });
+  const push = (x, y, z, extra) => {
+    // pelo: cada ponto um pouco fora do sítio (fofo), e o fundo achatado no chão
+    x += (rand() - 0.5) * 0.012; y += (rand() - 0.5) * 0.012; z += (rand() - 0.5) * 0.012;
+    if (y < FLOOR) y = FLOOR + (y - FLOOR) * 0.25;
+    out.push({ x, y, z, g: rand(), tail: 0, ...extra });
+  };
+  for (const part of parts) {
+    const m = Math.round((n * part.area * 1.12) / total);
+    if (part.kind === 'blob') {
+      const [cx, cy, cz, rx, ry, rz] = BLOBS[part.i]; const fmax = Math.max(ry * rz, rx * rz, rx * ry);
+      for (let k = 0, guard = 0; k < m && guard < m * 30; guard++) {
+        const u = rand() * 2 - 1, th = rand() * TAU, sn = Math.sqrt(1 - u * u);
+        const nx = sn * Math.cos(th), ny = u, nz = sn * Math.sin(th);
+        if (rand() * fmax > Math.hypot(nx * ry * rz, ny * rx * rz, nz * rx * ry)) continue;
+        k++;
+        const x = cx + nx * rx, y = cy + ny * ry, z = cz + nz * rz;
+        if (inside(x, y, z, part.i)) continue;
+        // o rosto (preto, como o gato): fica sem mensagens, para se verem os olhos
+        const face = (part.i === 3 || part.i === 4) && z > 0.17 && Math.abs(x) < 0.21 && y > 0.34 && y < 0.66;
+        push(x, y, z, { face });
+      }
+    } else if (part.kind === 'leg') {
+      const [A, B, r] = LEGS[part.i]; const ax = unit(sub(B, A)); const e1 = unit(cross(ax, [0, 0, 1])); const e2 = cross(ax, e1);
+      for (let k = 0; k < m; k++) {
+        const t = rand(), th = rand() * TAU, c = Math.cos(th) * r, d = Math.sin(th) * r;
+        const x = A[0] + (B[0] - A[0]) * t + e1[0] * c + e2[0] * d, y = A[1] + (B[1] - A[1]) * t + e1[1] * c + e2[1] * d, z = A[2] + (B[2] - A[2]) * t + e1[2] * c + e2[2] * d;
+        if (!inside(x, y, z, -1 - part.i)) push(x, y, z);
+      }
+    } else if (part.kind === 'ear') {
+      const e = EARS[part.i];
+      for (let k = 0; k < m; k++) {
+        const t = 1 - Math.sqrt(rand()), th = rand() * TAU; // mais pontos em baixo, onde a orelha é larga
+        const x = e.b[0] + (e.t[0] - e.b[0]) * t + (1 - t) * Math.cos(th) * e.w, y = e.b[1] + (e.t[1] - e.b[1]) * t, z = e.b[2] + (e.t[2] - e.b[2]) * t + (1 - t) * Math.sin(th) * e.d;
+        if (!inside(x, y, z, -99)) push(x, y, z);
+      }
+    } else {
+      for (let k = 0; k < m; k++) {
+        const target = rand() * tailArea; let i = 0; while (i < tailSteps.length - 1 && tailSteps[i] < target) i++;
+        const t = (i + rand()) / 120; const P = bez(t); const T = unit(sub(bez(Math.min(1, t + 0.01)), bez(Math.max(0, t - 0.01))));
+        const N1 = unit(cross(T, [0, 1, 0])); const N2 = cross(T, N1); const th = rand() * TAU, r = tailR(t);
+        const x = P[0] + (N1[0] * Math.cos(th) + N2[0] * Math.sin(th)) * r, y = P[1] + (N1[1] * Math.cos(th) + N2[1] * Math.sin(th)) * r, z = P[2] + (N1[2] * Math.cos(th) + N2[2] * Math.sin(th)) * r;
+        if (!inside(x, y, z, -99)) push(x, y, z, { tail: Math.max(0.001, t) });
+      }
+      // a ponta da cauda: redonda
+      const P = bez(1), T = unit(sub(bez(1), bez(0.98))), r = tailR(1);
+      for (let k = 0; k < Math.max(12, m * 0.06); k++) {
+        const u = rand() * 2 - 1, th = rand() * TAU, sn = Math.sqrt(1 - u * u); let d = [sn * Math.cos(th), u, sn * Math.sin(th)];
+        if (d[0] * T[0] + d[1] * T[1] + d[2] * T[2] < 0) d = d.map((v) => -v);
+        push(P[0] + d[0] * r, P[1] + d[1] * r, P[2] + d[2] * r, { tail: 1 });
+      }
+    }
   }
   return out;
 }
-function cerebellum(n, rand) {
-  const out = [];
-  for (let i = 0; i < n; i++) {
-    const u = rand() * 2 - 1, th = rand() * TAU, s = Math.sqrt(1 - u * u);
-    const nx = s * Math.cos(th), ny = u, nz = s * Math.sin(th);
-    if (ny > 0.55 || nz > 0.6) { i--; continue; } // a parte de cima e da frente ficam escondidas pelo córtex
-    const y = -0.42 + ny * 0.17;
-    const fol = 1 + 0.05 * Math.sin(y * 110); // folhas finas, na horizontal
-    out.push({ x: nx * 0.46 * fol, y, z: -0.5 + nz * 0.27 * fol, a: Math.sin(y * 110) > 0 ? 1 : 0.35 });
+// pormenores: olhos amarelo-esverdeados (com a pupila escura), bigodes e a manchinha branca no peito
+function catDetails(rand, few) {
+  const out = []; const k = few ? 0.6 : 1;
+  for (const sd of [-1, 1]) {
+    const x = sd * 0.1, y = EYE_Y; const [cx, cy, cz, rx, ry, rz] = HEAD;
+    const z = cz + rz * Math.sqrt(Math.max(0, 1 - ((x - cx) / rx) ** 2 - ((y - cy) / ry) ** 2));
+    const nrm = unit([(x - cx) / rx ** 2, (y - cy) / ry ** 2, (z - cz) / rz ** 2]); const u = unit(cross([0, 1, 0], nrm)); const v = cross(nrm, u);
+    for (let i = 0; i < 110 * k; i++) {
+      const rr = Math.sqrt(0.27 + rand() * 0.73), th = rand() * TAU; // um anel: o meio fica escuro (pupila)
+      const a = Math.cos(th) * rr * 0.05, b = Math.sin(th) * rr * 0.046;
+      out.push({ x: x + u[0] * a + v[0] * b + nrm[0] * 0.008, y: y + u[1] * a + v[1] * b + nrm[1] * 0.008, z: z + u[2] * a + v[2] * b + nrm[2] * 0.008, a: 1.9, c: [0.8, 0.95, 0.4], eye: 1 });
+    }
+    for (let w = -1; w <= 1; w++) {
+      const S = [sd * 0.075, 0.415 + w * 0.018, 0.335], E = [sd * 0.43, 0.41 + w * 0.06, 0.22];
+      for (let i = 0; i < 20 * k; i++) {
+        const t = (i + rand() * 0.6) / (20 * k);
+        out.push({ x: S[0] + (E[0] - S[0]) * t, y: S[1] + (E[1] - S[1]) * t + 0.035 * Math.sin(Math.PI * t), z: S[2] + (E[2] - S[2]) * t, a: 0.6, c: [0.9, 0.92, 1] });
+      }
+    }
   }
-  return out;
-}
-function stem(n, rand) {
-  const out = [];
-  for (let i = 0; i < n; i++) {
-    const h = rand(), th = rand() * TAU, r = 0.1 - h * 0.025;
-    const y = -0.3 - h * 0.6;
-    out.push({ x: Math.cos(th) * r, y, z: -0.2 - h * 0.1 + Math.sin(th) * r * 0.85, a: 0.7 });
+  const [cx, cy, cz, rx, ry, rz] = CHEST;
+  for (let i = 0; i < 34 * k; i++) {
+    const x = 0.02 + (rand() - 0.5) * 0.05, y = 0.0 + (rand() - 0.5) * 0.08;
+    const z = cz + rz * Math.sqrt(Math.max(0, 1 - ((x - cx) / rx) ** 2 - ((y - cy) / ry) ** 2)) + 0.006;
+    out.push({ x, y, z, a: 0.9, c: [0.96, 0.96, 1] });
   }
   return out;
 }
@@ -104,12 +183,14 @@ export function createBrain(canvas, { onHover = () => {}, onClick = () => {} } =
   const mobile = Math.min(screen.width, screen.height) < 700;
   const BUDGET = mobile ? 7000 : 13000; // pixels de mensagens no máximo (se houver mais, cada um vale várias)
   let W = 0, H = 0, DPR = 1;
-  let yaw = -Math.PI / 2 + 0.5, tilt = TILT, zoom = 1, vYaw = 0, vTilt = 0;
+  let yaw = 0.45, tilt = TILT, zoom = 1, vYaw = 0, vTilt = 0;
   let inset = 0, insetNow = 0;
   let lastInput = -1e9, last = 0, raf = 0, dirty = true, t0 = performance.now();
   // dados
   let N = 0, ND = 0; // pontos todos; os primeiros ND são mensagens
-  let pos = new Float32Array(0), col = new Float32Array(0), kind = new Float32Array(0), state = new Float32Array(0);
+  let pos = new Float32Array(0), col = new Float32Array(0), kind = new Float32Array(0), state = new Float32Array(0), an = new Float32Array(0);
+  // animação (cauda e olhos): o mesmo no ecrã (shader) e ao escolher com o rato
+  const A = { wag: 0, lift: 0, blink: 1, tb: [0, 0, 0], eyeY: 0 };
   let ranges = []; // por conversa: { c, start, n }
   let owner = new Int32Array(0); // ponto → conversa
   let filtering = false, hoverIdx = -1, MK = 0; // MK: primeiro ponto-marcador (um por conversa)
@@ -120,17 +201,27 @@ export function createBrain(canvas, { onHover = () => {}, onClick = () => {} } =
   const g2 = { ctx: null };
   try { gl = canvas.getContext('webgl', { antialias: false, alpha: true, premultipliedAlpha: true, powerPreference: 'low-power' }); } catch { gl = null; }
   const VS = `
-    attribute vec3 p; attribute vec3 c; attribute vec2 k; attribute float s;
+    attribute vec3 p; attribute vec3 c; attribute vec2 k; attribute float s; attribute vec2 an;
     uniform mat3 R; uniform vec2 sc; uniform vec2 off; uniform float cam, px, t, filt, tw;
+    uniform float wag, lift, blink, eyeY; uniform vec3 tb;
     varying vec4 vc; varying float vg, vcore, vring;
     void main() {
-      vec3 q = R * p;
+      vec3 pp = p;
+      if (an.x > 0.0) {
+        // a cauda abana: roda à volta da base, mais na ponta, e a ponta levanta um pouco
+        float g = an.x * an.x, ang = wag * g;
+        vec2 o = pp.xz - tb.xz; float cs = cos(ang), sn = sin(ang);
+        pp.xz = tb.xz + vec2(o.x * cs - o.y * sn, o.x * sn + o.y * cs);
+        pp.y += lift * g * an.x;
+      }
+      if (an.y > 0.5) pp.y = eyeY + (pp.y - eyeY) * blink; // os olhos piscam
+      vec3 q = R * pp;
       float w = cam / (cam - q.z);
       gl_Position = vec4(q.x * w * sc.x + off.x, q.y * w * sc.y + off.y, 0.0, 1.0);
       float d = clamp(q.z * 0.62 + 0.5, 0.0, 1.0);
       float size, a; vec3 cc = c; vg = 0.0; vcore = 0.5; vring = 0.0;
       if (k.x < 0.5) {
-        // pixels decorativos (a forma do cérebro)
+        // pixels decorativos (a forma do gato, os olhos, os bigodes)
         a = mix(0.08, 0.52, d * d) * k.y * (1.0 - 0.4 * filt) * (1.0 - tw * 0.3 * (0.5 + 0.5 * sin(t * 0.8 + k.y * 40.0)));
         size = floor(px * (0.75 + 0.45 * d) * w + 0.5);
       } else if (k.x < 1.5) {
@@ -176,9 +267,9 @@ export function createBrain(canvas, { onHover = () => {}, onClick = () => {} } =
     gl.linkProgram(prog);
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
     gl.useProgram(prog);
-    for (const a of ['p', 'c', 'k', 's']) loc[a] = gl.getAttribLocation(prog, a);
-    for (const u of ['R', 'sc', 'off', 'cam', 'px', 't', 'filt', 'tw']) loc[u] = gl.getUniformLocation(prog, u);
-    for (const a of ['p', 'c', 'k', 's']) buf[a] = gl.createBuffer();
+    for (const a of ['p', 'c', 'k', 's', 'an']) loc[a] = gl.getAttribLocation(prog, a);
+    for (const u of ['R', 'sc', 'off', 'cam', 'px', 't', 'filt', 'tw', 'wag', 'lift', 'blink', 'eyeY', 'tb']) loc[u] = gl.getUniformLocation(prog, u);
+    for (const a of ['p', 'c', 'k', 's', 'an']) buf[a] = gl.createBuffer();
     gl.disable(gl.DEPTH_TEST);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); // somar a luz: sem ordenar por profundidade
     gl.clearColor(0, 0, 0, 0);
@@ -187,7 +278,7 @@ export function createBrain(canvas, { onHover = () => {}, onClick = () => {} } =
   function upload() {
     if (!gl || !prog) return;
     const put = (a, data, size, usage) => { gl.bindBuffer(gl.ARRAY_BUFFER, buf[a]); gl.bufferData(gl.ARRAY_BUFFER, data, usage); gl.enableVertexAttribArray(loc[a]); gl.vertexAttribPointer(loc[a], size, gl.FLOAT, false, 0, 0); };
-    put('p', pos, 3, gl.STATIC_DRAW); put('c', col, 3, gl.STATIC_DRAW); put('k', kind, 2, gl.STATIC_DRAW); put('s', state, 1, gl.DYNAMIC_DRAW);
+    put('p', pos, 3, gl.STATIC_DRAW); put('c', col, 3, gl.STATIC_DRAW); put('k', kind, 2, gl.STATIC_DRAW); put('s', state, 1, gl.DYNAMIC_DRAW); put('an', an, 2, gl.STATIC_DRAW);
   }
   function uploadState() {
     if (!gl || !prog) return;
@@ -209,46 +300,48 @@ export function createBrain(canvas, { onHover = () => {}, onClick = () => {} } =
     const f = total > BUDGET ? BUDGET / total : 1;
     const ks = want.map((n) => Math.max(2, Math.round(n * f)));
     ND = ks.reduce((s, n) => s + n, 0);
-    // córtex: espaço para todos, mais folga entre conversas e entre projetos
+    // a pele do gato: espaço para todos, mais folga entre conversas e entre projetos
     const M = Math.max(Math.ceil(ND * 1.5), mobile ? 7000 : 11000);
-    const pts = [...cortex(Math.ceil(M / 2), -1, rand), ...cortex(Math.ceil(M / 2), 1, rand)];
+    const skin = catSurface(M, rand);
+    const pts = skin.filter((p) => !p.face), face = skin.filter((p) => p.face);
     // ordenar pela curva de Hilbert: troços seguidos = regiões compactas
     const B = 6, Q = (1 << B) - 1, cell = (v, a, b) => Math.max(0, Math.min(Q, Math.round(((v - a) / (b - a)) * Q)));
-    // a curva começa em cima (y invertido): os primeiros projetos, os maiores, ficam na parte que mais se vê
-    for (const p of pts) p.h = hilbert3(cell(p.x, -0.85, 0.85), Q - cell(p.y, -0.6, 0.62), cell(p.z, -0.95, 0.95), B);
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (const p of pts) [p.x, p.y, p.z].forEach((v, k) => { if (v < lo[k]) lo[k] = v; if (v > hi[k]) hi[k] = v; });
+    // a curva começa em cima (y invertido): os primeiros projetos, os maiores, ficam na cabeça e nas orelhas
+    for (const p of pts) p.h = hilbert3(cell(p.x, lo[0], hi[0]), Q - cell(p.y, lo[1], hi[1]), cell(p.z, lo[2], hi[2]), B);
     pts.sort((a, b) => a.h - b.h);
-    const deco = [...cerebellum(mobile ? 900 : 1500, rand), ...stem(mobile ? 220 : 360, rand)];
+    const extra = catDetails(rand, mobile);
     // folgas: pequenas entre conversas, maiores entre projetos
     const free = Math.max(0, pts.length - ND);
     let wsum = 0; const gaps = convs.map((c, i) => { const w = i === 0 ? 0 : colorOf(c).group !== colorOf(convs[i - 1]).group ? 8 : 1; wsum += w; return w; });
-    const unit = wsum ? free / wsum : 0;
-    N = pts.length + deco.length + convs.length;
-    pos = new Float32Array(N * 3); col = new Float32Array(N * 3); kind = new Float32Array(N * 2); state = new Float32Array(N);
+    const step = wsum ? free / wsum : 0;
+    N = pts.length + face.length + extra.length + convs.length;
+    pos = new Float32Array(N * 3); col = new Float32Array(N * 3); kind = new Float32Array(N * 2); state = new Float32Array(N); an = new Float32Array(N * 2);
     owner = new Int32Array(ND).fill(-1); ranges = [];
     const used = new Uint8Array(pts.length);
     let cursor = 0, acc = 0, w = 0;
     convs.forEach((c, i) => {
-      acc += gaps[i] * unit; const skip = Math.floor(acc); acc -= skip; cursor += skip;
+      acc += gaps[i] * step; const skip = Math.floor(acc); acc -= skip; cursor += skip;
       const base = hexRgb(colorOf(c).color); const shade = 0.82 + 0.36 * rand(); // cada conversa um tom um pouco diferente
       const start = w;
       for (let j = 0; j < ks[i] && cursor < pts.length; j++, cursor++, w++) {
         const p = pts[cursor]; used[cursor] = 1;
         pos.set([p.x, p.y, p.z], w * 3);
         col.set([Math.min(1, base[0] * shade), Math.min(1, base[1] * shade), Math.min(1, base[2] * shade)], w * 3);
-        kind.set([1, rand()], w * 2); owner[w] = i;
+        kind.set([1, rand()], w * 2); an.set([p.tail, 0], w * 2); owner[w] = i;
       }
       ranges.push({ c, start, n: w - start });
     });
     ND = w;
-    // o resto do córtex, o cerebelo e o tronco: pixels decorativos
+    // o resto da pele (o rosto mais escuro, como o gato) e os pormenores: pixels decorativos
     for (let i = 0; i < pts.length; i++) {
       if (used[i]) continue;
-      const p = pts[i]; const sul = Math.abs(p.g) < 0.24;
-      if (sul && (i * 2654435761) % 100 < 60) continue; // sulcos: menos pontos e mais escuros, para se verem as dobras
-      const dim = sul ? 0.14 : 0.5 + 0.5 * Math.min(1, Math.abs(p.g));
-      pos.set([p.x, p.y, p.z], w * 3); col.set(DECO, w * 3); kind.set([0, dim], w * 2); w++;
+      const p = pts[i];
+      pos.set([p.x, p.y, p.z], w * 3); col.set(DECO, w * 3); kind.set([0, 0.4 + 0.45 * p.g], w * 2); an.set([p.tail, 0], w * 2); w++;
     }
-    for (const p of deco) { pos.set([p.x, p.y, p.z], w * 3); col.set(DECO, w * 3); kind.set([0, 0.75 * p.a], w * 2); w++; }
+    for (const p of face) { if (p.g < 0.35) continue; pos.set([p.x, p.y, p.z], w * 3); col.set(DECO, w * 3); kind.set([0, 0.3], w * 2); w++; }
+    for (const p of extra) { pos.set([p.x, p.y, p.z], w * 3); col.set(p.c || DECO, w * 3); kind.set([0, p.a], w * 2); an.set([0, p.eye || 0], w * 2); w++; }
     // um ponto por conversa: o pixel dela mais perto do meio do aglomerado
     MK = w;
     for (const r of ranges) {
@@ -258,7 +351,7 @@ export function createBrain(canvas, { onHover = () => {}, onClick = () => {} } =
       mx /= r.n; my /= r.n; mz /= r.n;
       let bj = r.start, bd = Infinity;
       for (let j = r.start; j < r.start + r.n; j++) { const dd = (pos[j * 3] - mx) ** 2 + (pos[j * 3 + 1] - my) ** 2 + (pos[j * 3 + 2] - mz) ** 2; if (dd < bd) { bd = dd; bj = j; } }
-      pos.set(pos.subarray(bj * 3, bj * 3 + 3), w * 3); col.set(col.subarray(r.start * 3, r.start * 3 + 3), w * 3); kind.set([2, 0], w * 2);
+      pos.set(pos.subarray(bj * 3, bj * 3 + 3), w * 3); col.set(col.subarray(r.start * 3, r.start * 3 + 3), w * 3); kind.set([2, 0], w * 2); an.set(an.subarray(bj * 2, bj * 2 + 2), w * 2);
       r.mk = w; w++;
     }
     N = w;
@@ -266,7 +359,8 @@ export function createBrain(canvas, { onHover = () => {}, onClick = () => {} } =
     let y0 = Infinity, y1 = -Infinity;
     for (let i = 0; i < N; i++) { const y = pos[i * 3 + 1]; if (y < y0) y0 = y; if (y > y1) y1 = y; }
     const cy = (y0 + y1) / 2; for (let i = 0; i < N; i++) pos[i * 3 + 1] -= cy;
-    pos = pos.subarray(0, N * 3); col = col.subarray(0, N * 3); kind = kind.subarray(0, N * 2); state = state.subarray(0, N);
+    A.tb = [TAIL[0][0], TAIL[0][1] - cy, TAIL[0][2]]; A.eyeY = EYE_Y - cy;
+    pos = pos.subarray(0, N * 3); col = col.subarray(0, N * 3); kind = kind.subarray(0, N * 2); state = state.subarray(0, N); an = an.subarray(0, N * 2);
     hoverIdx = -1;
     upload(); refresh();
   }
@@ -297,6 +391,16 @@ export function createBrain(canvas, { onHover = () => {}, onClick = () => {} } =
     if (REDUCED) { yaw = aim.yaw; tilt = aim.tilt; aim = null; }
   }
 
+  function at(i, out) {
+    let x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
+    const tp = an[i * 2];
+    if (tp > 0) {
+      const g = tp * tp, ang = A.wag * g, cs = Math.cos(ang), sn = Math.sin(ang), ox = x - A.tb[0], oz = z - A.tb[2];
+      x = A.tb[0] + ox * cs - oz * sn; z = A.tb[2] + ox * sn + oz * cs; y += A.lift * g * tp;
+    }
+    if (an[i * 2 + 1] > 0.5) y = A.eyeY + (y - A.eyeY) * A.blink;
+    out[0] = x; out[1] = y; out[2] = z; return out;
+  }
   // ---------- câmara ----------
   function rot() {
     const cy = Math.cos(yaw), sy = Math.sin(yaw), cx = Math.cos(tilt), sx = Math.sin(tilt);
@@ -304,8 +408,8 @@ export function createBrain(canvas, { onHover = () => {}, onClick = () => {} } =
     return [cy, sx * sy, -cx * sy, 0, cx, sx, sy, -sx * cy, cx * cy];
   }
   function view() {
-    const s = Math.min((W - insetNow) / (W < 640 ? 2.05 : 2.25), (H - 170) / 1.75) * zoom;
-    return { s: Math.max(40, s), ox: (W - insetNow) / 2, oy: H / 2 - 22 };
+    const s = Math.min((W - insetNow) / (W < 640 ? 2.05 : 2.25), (H - 190) / 2.05) * zoom;
+    return { s: Math.max(40, s), ox: (W - insetNow) / 2, oy: H / 2 - 38 };
   }
   function fit() {
     DPR = Math.min(2, window.devicePixelRatio || 1);
@@ -315,7 +419,18 @@ export function createBrain(canvas, { onHover = () => {}, onClick = () => {} } =
   }
   new ResizeObserver(fit).observe(canvas);
 
+  // a cauda abana devagar e os olhos piscam de vez em quando (nada disto com "menos movimento")
+  function animate(t) {
+    const sec = t / 1000;
+    if (REDUCED) { A.wag = 0; A.lift = 0; A.blink = 1; return; }
+    A.wag = 0.2 * Math.sin(sec * 1.1) + 0.06 * Math.sin(sec * 2.7 + 1);
+    A.lift = 0.05 * (0.5 + 0.5 * Math.sin(sec * 1.7));
+    const P = 4.6, ph = sec % P, dbl = Math.floor(sec / P) % 3 === 2; // a cada três, pisca duas vezes
+    const one = (x) => (x >= 0 && x < 0.2 ? 1 - 0.95 * Math.sin((Math.PI * x) / 0.2) : 1);
+    A.blink = Math.min(one(ph), dbl ? one(ph - 0.32) : 1);
+  }
   function render(t) {
+    animate(t);
     const v = view(); const R = rot();
     const pxBase = DPR * (mobile ? 1.5 : 1.6) * Math.sqrt(zoom);
     if (gl && prog) {
@@ -326,6 +441,7 @@ export function createBrain(canvas, { onHover = () => {}, onClick = () => {} } =
       gl.uniform2f(loc.off, (2 * v.ox) / W - 1, 1 - (2 * v.oy) / H);
       gl.uniform1f(loc.cam, CAM); gl.uniform1f(loc.px, pxBase); gl.uniform1f(loc.t, t / 1000);
       gl.uniform1f(loc.filt, filtering ? 1 : 0); gl.uniform1f(loc.tw, REDUCED ? 0 : 1);
+      gl.uniform1f(loc.wag, A.wag); gl.uniform1f(loc.lift, A.lift); gl.uniform1f(loc.blink, A.blink); gl.uniform1f(loc.eyeY, A.eyeY); gl.uniform3f(loc.tb, A.tb[0], A.tb[1], A.tb[2]);
       gl.drawArrays(gl.POINTS, 0, N);
       return;
     }
@@ -333,8 +449,9 @@ export function createBrain(canvas, { onHover = () => {}, onClick = () => {} } =
     const g = g2.ctx; if (!g) return;
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, canvas.width, canvas.height);
     g.globalCompositeOperation = 'lighter';
+    const P3 = [0, 0, 0];
     for (let i = 0; i < N; i++) {
-      const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
+      const [x, y, z] = at(i, P3);
       const qx = R[0] * x + R[3] * y + R[6] * z, qy = R[1] * x + R[4] * y + R[7] * z, qz = R[2] * x + R[5] * y + R[8] * z;
       const w = CAM / (CAM - qz); const d = Math.max(0, Math.min(1, qz * 0.62 + 0.5));
       const sx = (v.ox + qx * w * v.s) * DPR, sy = (v.oy - qy * w * v.s) * DPR;
@@ -356,7 +473,7 @@ export function createBrain(canvas, { onHover = () => {}, onClick = () => {} } =
     const dt = Math.min(0.1, (now - (last || now)) / 1000);
     const idle = now - lastInput > 2500 && !drag;
     const spinning = !REDUCED && idle && !lastOpen; // com uma conversa aberta, fica parado nela
-    const anim = spinning || (!REDUCED && !!lastOpen); // o anel da conversa aberta pulsa
+    const anim = !REDUCED; // o gato está sempre vivo: a cauda e os olhos mexem (e o anel da conversa aberta pulsa)
     const moving = Math.abs(vYaw) > 1e-4 || Math.abs(vTilt) > 1e-4 || Math.abs(inset - insetNow) > 0.5 || !!aim;
     // a rodar sozinho chega ~30 imagens por segundo; a arrastar, todas
     if (anim && !moving && !dirty && !drag && now - last < 32) { kick(); return; }
@@ -418,8 +535,9 @@ export function createBrain(canvas, { onHover = () => {}, onClick = () => {} } =
   function pickAt(cx, cy) {
     const r = canvas.getBoundingClientRect(); const mx = cx - r.left, my = cy - r.top;
     const v = view(); const R = rot();
+    const P3 = [0, 0, 0];
     const near = (i, lim) => {
-      const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
+      const [x, y, z] = at(i, P3);
       const qz = R[2] * x + R[5] * y + R[8] * z; const w = CAM / (CAM - qz);
       const sx = v.ox + (R[0] * x + R[3] * y + R[6] * z) * w * v.s; if (Math.abs(sx - mx) > lim) return Infinity;
       const sy = v.oy - (R[1] * x + R[4] * y + R[7] * z) * w * v.s; if (Math.abs(sy - my) > lim) return Infinity;
