@@ -1,4 +1,6 @@
-// O "cérebro" em 3D: um gato preto sentado, feito de pixels, que roda devagar (abana a cauda e pisca os olhos).
+// O "cérebro" em 3D: o Peño, um gato preto sentado, feito de pixels, que roda devagar. Abana a cauda, pisca os
+// olhos e tem mau feitio: se lhe mexem (arrastar, rodar, zoom), põe as orelhas para trás, semicerra os olhos e
+// dá chicotadas com a cauda; acalma-se sozinho.
 // Cada pixel de cor é uma mensagem; as mensagens de uma conversa ficam juntas, e as conversas do mesmo
 // projeto ocupam a mesma região do gato.
 // Feito para ser leve: WebGL sem bibliotecas (a placa gráfica desenha tudo de uma vez), as posições
@@ -95,7 +97,7 @@ function catSurface(n, rand) {
     // pelo: cada ponto um pouco fora do sítio (fofo), e o fundo achatado no chão
     x += (rand() - 0.5) * 0.012; y += (rand() - 0.5) * 0.012; z += (rand() - 0.5) * 0.012;
     if (y < FLOOR) y = FLOOR + (y - FLOOR) * 0.25;
-    out.push({ x, y, z, g: rand(), tail: 0, ...extra });
+    out.push({ x, y, z, g: rand(), tail: 0, ear: 0, ...extra });
   };
   for (const part of parts) {
     const m = Math.round((n * part.area * 1.12) / total);
@@ -124,7 +126,7 @@ function catSurface(n, rand) {
       for (let k = 0; k < m; k++) {
         const t = 1 - Math.sqrt(rand()), th = rand() * TAU; // mais pontos em baixo, onde a orelha é larga
         const x = e.b[0] + (e.t[0] - e.b[0]) * t + (1 - t) * Math.cos(th) * e.w, y = e.b[1] + (e.t[1] - e.b[1]) * t, z = e.b[2] + (e.t[2] - e.b[2]) * t + (1 - t) * Math.sin(th) * e.d;
-        if (!inside(x, y, z, -99)) push(x, y, z);
+        if (!inside(x, y, z, -99)) push(x, y, z, { ear: e.b[0] < 0 ? 2 : 3 });
       }
     } else {
       for (let k = 0; k < m; k++) {
@@ -179,7 +181,7 @@ const hexRgb = (h) => { const n = parseInt(String(h).replace('#', ''), 16); retu
 const DECO = [0.62, 0.66, 0.86];
 
 // ---------- o cérebro ----------
-export function createBrain(canvas, { onHover = () => {}, onClick = () => {} } = {}) {
+export function createBrain(canvas, { onHover = () => {}, onClick = () => {}, onGrumpy = () => {} } = {}) {
   const mobile = Math.min(screen.width, screen.height) < 700;
   const BUDGET = mobile ? 7000 : 13000; // pixels de mensagens no máximo (se houver mais, cada um vale várias)
   let W = 0, H = 0, DPR = 1;
@@ -190,7 +192,8 @@ export function createBrain(canvas, { onHover = () => {}, onClick = () => {} } =
   let N = 0, ND = 0; // pontos todos; os primeiros ND são mensagens
   let pos = new Float32Array(0), col = new Float32Array(0), kind = new Float32Array(0), state = new Float32Array(0), an = new Float32Array(0);
   // animação (cauda e olhos): o mesmo no ecrã (shader) e ao escolher com o rato
-  const A = { wag: 0, lift: 0, blink: 1, tb: [0, 0, 0], eyeY: 0 };
+  const A = { wag: 0, lift: 0, blink: 1, tb: [0, 0, 0], eyeY: 0, ear: 0, earL: [0, 0, 0], earR: [0, 0, 0], flick: 0 };
+  let mood = 0, phase = 0, lastT = 0, grumpyTold = false; // mood: 0 calmo, 1 chateado (sobe quando lhe mexem)
   let ranges = []; // por conversa: { c, start, n }
   let owner = new Int32Array(0); // ponto → conversa
   let filtering = false, hoverIdx = -1, MK = 0; // MK: primeiro ponto-marcador (um por conversa)
@@ -203,18 +206,25 @@ export function createBrain(canvas, { onHover = () => {}, onClick = () => {} } =
   const VS = `
     attribute vec3 p; attribute vec3 c; attribute vec2 k; attribute float s; attribute vec2 an;
     uniform mat3 R; uniform vec2 sc; uniform vec2 off; uniform float cam, px, t, filt, tw;
-    uniform float wag, lift, blink, eyeY; uniform vec3 tb;
+    uniform float wag, lift, blink, eyeY, ear, flick; uniform vec3 tb, earL, earR;
     varying vec4 vc; varying float vg, vcore, vring;
     void main() {
       vec3 pp = p;
       if (an.x > 0.0) {
         // a cauda abana: roda à volta da base, mais na ponta, e a ponta levanta um pouco
-        float g = an.x * an.x, ang = wag * g;
+        float g = an.x * an.x, ang = wag * g + flick * g * an.x;
         vec2 o = pp.xz - tb.xz; float cs = cos(ang), sn = sin(ang);
         pp.xz = tb.xz + vec2(o.x * cs - o.y * sn, o.x * sn + o.y * cs);
         pp.y += lift * g * an.x;
       }
-      if (an.y > 0.5) pp.y = eyeY + (pp.y - eyeY) * blink; // os olhos piscam
+      if (an.y > 0.5 && an.y < 1.5) pp.y = eyeY + (pp.y - eyeY) * blink; // os olhos piscam (e semicerram)
+      if (an.y > 1.5 && ear > 0.001) {
+        // chateado: as orelhas tombam para fora e para trás
+        float sd = an.y > 2.5 ? 1.0 : -1.0; vec3 b = sd > 0.0 ? earR : earL; vec3 o = pp - b;
+        float a1 = -sd * ear * 0.85, c1 = cos(a1), s1 = sin(a1); o.xy = vec2(o.x * c1 - o.y * s1, o.x * s1 + o.y * c1);
+        float a2 = -ear * 0.55, c2 = cos(a2), s2 = sin(a2); o.yz = vec2(o.y * c2 - o.z * s2, o.y * s2 + o.z * c2);
+        pp = b + o;
+      }
       vec3 q = R * pp;
       float w = cam / (cam - q.z);
       gl_Position = vec4(q.x * w * sc.x + off.x, q.y * w * sc.y + off.y, 0.0, 1.0);
@@ -268,7 +278,7 @@ export function createBrain(canvas, { onHover = () => {}, onClick = () => {} } =
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
     gl.useProgram(prog);
     for (const a of ['p', 'c', 'k', 's', 'an']) loc[a] = gl.getAttribLocation(prog, a);
-    for (const u of ['R', 'sc', 'off', 'cam', 'px', 't', 'filt', 'tw', 'wag', 'lift', 'blink', 'eyeY', 'tb']) loc[u] = gl.getUniformLocation(prog, u);
+    for (const u of ['R', 'sc', 'off', 'cam', 'px', 't', 'filt', 'tw', 'wag', 'lift', 'blink', 'eyeY', 'tb', 'ear', 'flick', 'earL', 'earR']) loc[u] = gl.getUniformLocation(prog, u);
     for (const a of ['p', 'c', 'k', 's', 'an']) buf[a] = gl.createBuffer();
     gl.disable(gl.DEPTH_TEST);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); // somar a luz: sem ordenar por profundidade
@@ -329,7 +339,7 @@ export function createBrain(canvas, { onHover = () => {}, onClick = () => {} } =
         const p = pts[cursor]; used[cursor] = 1;
         pos.set([p.x, p.y, p.z], w * 3);
         col.set([Math.min(1, base[0] * shade), Math.min(1, base[1] * shade), Math.min(1, base[2] * shade)], w * 3);
-        kind.set([1, rand()], w * 2); an.set([p.tail, 0], w * 2); owner[w] = i;
+        kind.set([1, rand()], w * 2); an.set([p.tail, p.ear], w * 2); owner[w] = i;
       }
       ranges.push({ c, start, n: w - start });
     });
@@ -338,7 +348,7 @@ export function createBrain(canvas, { onHover = () => {}, onClick = () => {} } =
     for (let i = 0; i < pts.length; i++) {
       if (used[i]) continue;
       const p = pts[i];
-      pos.set([p.x, p.y, p.z], w * 3); col.set(DECO, w * 3); kind.set([0, 0.4 + 0.45 * p.g], w * 2); an.set([p.tail, 0], w * 2); w++;
+      pos.set([p.x, p.y, p.z], w * 3); col.set(DECO, w * 3); kind.set([0, 0.4 + 0.45 * p.g], w * 2); an.set([p.tail, p.ear], w * 2); w++;
     }
     for (const p of face) { if (p.g < 0.35) continue; pos.set([p.x, p.y, p.z], w * 3); col.set(DECO, w * 3); kind.set([0, 0.3], w * 2); w++; }
     for (const p of extra) { pos.set([p.x, p.y, p.z], w * 3); col.set(p.c || DECO, w * 3); kind.set([0, p.a], w * 2); an.set([0, p.eye || 0], w * 2); w++; }
@@ -359,7 +369,7 @@ export function createBrain(canvas, { onHover = () => {}, onClick = () => {} } =
     let y0 = Infinity, y1 = -Infinity;
     for (let i = 0; i < N; i++) { const y = pos[i * 3 + 1]; if (y < y0) y0 = y; if (y > y1) y1 = y; }
     const cy = (y0 + y1) / 2; for (let i = 0; i < N; i++) pos[i * 3 + 1] -= cy;
-    A.tb = [TAIL[0][0], TAIL[0][1] - cy, TAIL[0][2]]; A.eyeY = EYE_Y - cy;
+    A.tb = [TAIL[0][0], TAIL[0][1] - cy, TAIL[0][2]]; A.eyeY = EYE_Y - cy; A.earL = [EARS[0].b[0], EARS[0].b[1] - cy, EARS[0].b[2]]; A.earR = [EARS[1].b[0], EARS[1].b[1] - cy, EARS[1].b[2]];
     pos = pos.subarray(0, N * 3); col = col.subarray(0, N * 3); kind = kind.subarray(0, N * 2); state = state.subarray(0, N); an = an.subarray(0, N * 2);
     hoverIdx = -1;
     upload(); refresh();
@@ -395,10 +405,17 @@ export function createBrain(canvas, { onHover = () => {}, onClick = () => {} } =
     let x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
     const tp = an[i * 2];
     if (tp > 0) {
-      const g = tp * tp, ang = A.wag * g, cs = Math.cos(ang), sn = Math.sin(ang), ox = x - A.tb[0], oz = z - A.tb[2];
+      const g = tp * tp, ang = A.wag * g + A.flick * g * tp, cs = Math.cos(ang), sn = Math.sin(ang), ox = x - A.tb[0], oz = z - A.tb[2];
       x = A.tb[0] + ox * cs - oz * sn; z = A.tb[2] + ox * sn + oz * cs; y += A.lift * g * tp;
     }
-    if (an[i * 2 + 1] > 0.5) y = A.eyeY + (y - A.eyeY) * A.blink;
+    const f = an[i * 2 + 1];
+    if (f > 0.5 && f < 1.5) y = A.eyeY + (y - A.eyeY) * A.blink;
+    if (f > 1.5 && A.ear > 0.001) {
+      const sd = f > 2.5 ? 1 : -1, b = sd > 0 ? A.earR : A.earL; let ox = x - b[0], oy = y - b[1], oz = z - b[2];
+      const a1 = -sd * A.ear * 0.85, c1 = Math.cos(a1), s1 = Math.sin(a1); [ox, oy] = [ox * c1 - oy * s1, ox * s1 + oy * c1];
+      const a2 = -A.ear * 0.55, c2 = Math.cos(a2), s2 = Math.sin(a2); [oy, oz] = [oy * c2 - oz * s2, oy * s2 + oz * c2];
+      x = b[0] + ox; y = b[1] + oy; z = b[2] + oz;
+    }
     out[0] = x; out[1] = y; out[2] = z; return out;
   }
   // ---------- câmara ----------
@@ -419,15 +436,31 @@ export function createBrain(canvas, { onHover = () => {}, onClick = () => {} } =
   }
   new ResizeObserver(fit).observe(canvas);
 
-  // a cauda abana devagar e os olhos piscam de vez em quando (nada disto com "menos movimento")
+  // a cauda abana devagar e os olhos piscam de vez em quando (nada disto com "menos movimento").
+  // O mau feitio do Peño: de vez em quando um olhar desconfiado e uma sacudidela seca na ponta da cauda;
+  // se lhe mexem, orelhas para trás, olhos semicerrados e chicotadas com a cauda, até se acalmar
   function animate(t) {
-    const sec = t / 1000;
-    if (REDUCED) { A.wag = 0; A.lift = 0; A.blink = 1; return; }
-    A.wag = 0.2 * Math.sin(sec * 1.1) + 0.06 * Math.sin(sec * 2.7 + 1);
-    A.lift = 0.05 * (0.5 + 0.5 * Math.sin(sec * 1.7));
+    const sec = t / 1000; const dt = Math.min(0.1, Math.max(0, sec - lastT)); lastT = sec;
+    if (REDUCED) { A.wag = 0; A.lift = 0; A.blink = 1; A.ear = 0; A.flick = 0; return; }
+    mood *= Math.exp(-dt / 1.8);
+    const m = mood * mood * (3 - 2 * mood); // suave
+    phase += dt * (1.1 + 3.4 * m); // chateado: a cauda mexe-se mais depressa
+    A.wag = (0.2 + 0.22 * m) * Math.sin(phase) + 0.06 * Math.sin(phase * 2.45 + 1);
+    A.lift = 0.05 * (0.5 + 0.5 * Math.sin(sec * 1.7)) + 0.06 * m;
+    // sacudidela seca da ponta, a cada ~6 s (e mais vezes se estiver chateado)
+    const fp = (sec % (6.3 - 3 * m)) / 0.42; A.flick = fp < 1 ? 0.55 * Math.sin(fp * TAU) * (1 - fp) : 0;
+    A.ear = m;
     const P = 4.6, ph = sec % P, dbl = Math.floor(sec / P) % 3 === 2; // a cada três, pisca duas vezes
     const one = (x) => (x >= 0 && x < 0.2 ? 1 - 0.95 * Math.sin((Math.PI * x) / 0.2) : 1);
-    A.blink = Math.min(one(ph), dbl ? one(ph - 0.32) : 1);
+    // olhar desconfiado: a cada ~17 s fecha os olhos a meio durante um bocado
+    const sp = sec % 17.3; const squint = sp > 9 && sp < 10.6 ? 1 - 0.5 * Math.sin((Math.PI * (sp - 9)) / 1.6) : 1;
+    A.blink = Math.min(one(ph), dbl ? one(ph - 0.32) : 1, squint, 1 - 0.55 * m);
+  }
+  // mexer no Peño chateia-o
+  function annoy(k) {
+    if (REDUCED) return;
+    mood = Math.min(1, mood + k);
+    if (mood > 0.9 && !grumpyTold) { grumpyTold = true; onGrumpy(); }
   }
   function render(t) {
     animate(t);
@@ -442,6 +475,7 @@ export function createBrain(canvas, { onHover = () => {}, onClick = () => {} } =
       gl.uniform1f(loc.cam, CAM); gl.uniform1f(loc.px, pxBase); gl.uniform1f(loc.t, t / 1000);
       gl.uniform1f(loc.filt, filtering ? 1 : 0); gl.uniform1f(loc.tw, REDUCED ? 0 : 1);
       gl.uniform1f(loc.wag, A.wag); gl.uniform1f(loc.lift, A.lift); gl.uniform1f(loc.blink, A.blink); gl.uniform1f(loc.eyeY, A.eyeY); gl.uniform3f(loc.tb, A.tb[0], A.tb[1], A.tb[2]);
+      gl.uniform1f(loc.ear, A.ear); gl.uniform1f(loc.flick, A.flick); gl.uniform3f(loc.earL, ...A.earL); gl.uniform3f(loc.earR, ...A.earR);
       gl.drawArrays(gl.POINTS, 0, N);
       return;
     }
@@ -507,11 +541,11 @@ export function createBrain(canvas, { onHover = () => {}, onClick = () => {} } =
   });
   canvas.addEventListener('pointermove', (e) => {
     if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (pinch && ptrs.size === 2) { const [a, b] = [...ptrs.values()]; zoom = clampZoom(pinch.z * (Math.hypot(a.x - b.x, a.y - b.y) / Math.max(1, pinch.d))); lastInput = performance.now(); dirty = true; kick(); return; }
+    if (pinch && ptrs.size === 2) { const [a, b] = [...ptrs.values()]; zoom = clampZoom(pinch.z * (Math.hypot(a.x - b.x, a.y - b.y) / Math.max(1, pinch.d))); annoy(0.02); lastInput = performance.now(); dirty = true; kick(); return; }
     if (drag) {
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY;
       drag.moved = Math.max(drag.moved, Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy));
-      if (drag.moved > 4) { yaw += dx * 0.0065; tilt = clampTilt(tilt + dy * 0.005); vYaw = dx * 0.0065; vTilt = dy * 0.005; setHover(-1, e); }
+      if (drag.moved > 4) { yaw += dx * 0.0065; tilt = clampTilt(tilt + dy * 0.005); vYaw = dx * 0.0065; vTilt = dy * 0.005; setHover(-1, e); annoy((Math.abs(dx) + Math.abs(dy)) * 0.0022); }
       lastInput = performance.now(); dirty = true; kick(); return;
     }
     if (e.pointerType === 'mouse') { mouse = e; pendingPick = true; kick(); }
@@ -527,7 +561,7 @@ export function createBrain(canvas, { onHover = () => {}, onClick = () => {} } =
   canvas.addEventListener('pointerup', end);
   canvas.addEventListener('pointercancel', end);
   canvas.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' && !drag) { mouse = null; setHover(-1, null); } });
-  canvas.addEventListener('wheel', (e) => { e.preventDefault(); zoom = clampZoom(zoom * Math.exp(-e.deltaY * 0.0012)); lastInput = performance.now() - 1500; dirty = true; kick(); }, { passive: false });
+  canvas.addEventListener('wheel', (e) => { e.preventDefault(); zoom = clampZoom(zoom * Math.exp(-e.deltaY * 0.0012)); annoy(Math.min(0.2, Math.abs(e.deltaY) * 0.001)); lastInput = performance.now() - 1500; dirty = true; kick(); }, { passive: false });
   const clampZoom = (z) => Math.max(0.7, Math.min(2.8, z));
 
   // a conversa debaixo do rato (as da frente ganham). Ao pesquisar: o ponto de cada conversa encontrada;

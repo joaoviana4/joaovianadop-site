@@ -48,7 +48,7 @@ function login() {
 function shell() {
   app.innerHTML = `
   <main class="cb">
-    <canvas class="cb-canvas" aria-label="Mapa das conversas"></canvas>
+    <canvas class="cb-canvas" aria-label="Mapa das conversas: o Peño, um gato feito de pontos"></canvas>
     <header class="cb-top">
       <div class="cb-brand"><b>Cérebro</b><span class="cb-count" data-count></span></div>
       <div class="cb-actions">
@@ -120,7 +120,7 @@ function legend() {
 // ---------- o cérebro (3D: cerebro3d.js) ----------
 let brain = null;
 function initCanvas() {
-  brain = createBrain($('.cb-canvas'), { onHover: (c, e) => tip(e, c), onClick: (c) => openConv(c.id) });
+  brain = createBrain($('.cb-canvas'), { onHover: (c, e) => tip(e, c), onClick: (c) => openConv(c.id), onGrumpy: () => toast('O Peño não gosta que lhe mexam.') });
   addEventListener('resize', () => draw());
 }
 // as conversas por projeto (os maiores primeiro) e por data: cada projeto fica numa região
