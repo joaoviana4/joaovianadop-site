@@ -94,7 +94,8 @@ async function load() {
   // cores por projeto (os maiores primeiro)
   const sizes = new Map(); all.forEach((c) => sizes.set(projOf(c), (sizes.get(projOf(c)) || 0) + 1));
   const order = [...sizes.entries()].sort((a, b) => (a[0] === NONE) - (b[0] === NONE) || b[1] - a[1]);
-  S.proj = new Map(order.map(([p, n], i) => [p, { n, color: p === NONE ? '#c9cbd6' : PALETTE[i % PALETTE.length] }]));
+  S.proj = new Map(order.map(([p, n], i) => [p, { n, m: 0, color: p === NONE ? '#c9cbd6' : PALETTE[i % PALETTE.length] }]));
+  all.forEach((c) => { S.proj.get(projOf(c)).m += c.n_mensagens || 0; }); // mensagens de cada projeto (a lista à esquerda)
   const hoje = todayConvs().length;
   $('[data-count]').textContent = all.length ? `${all.length} conversas · ${S.fichas} fichas${hoje ? ` · ${hoje} hoje` : ''}` : 'vazio';
   legend();
@@ -112,8 +113,9 @@ function emptyHint() {
 
 function legend() {
   const el = $('[data-legend]');
-  const items = [...S.proj.entries()].slice(0, 14);
-  el.innerHTML = items.map(([p, v]) => `<button type="button" class="cb-chip${S.projFilter === p ? ' on' : ''}" data-p="${esc(p)}" style="--c:${v.color}"><i></i>${esc(p)} <span>${v.n}</span></button>`).join('');
+  // os projetos com mais mensagens primeiro (as cores e o sítio no gato seguem a ordem do mapa)
+  const items = [...S.proj.entries()].sort((a, b) => (a[0] === NONE) - (b[0] === NONE) || b[1].m - a[1].m).slice(0, 14);
+  el.innerHTML = items.map(([p, v]) => `<button type="button" class="cb-chip${S.projFilter === p ? ' on' : ''}" data-p="${esc(p)}" style="--c:${v.color}" title="${v.m.toLocaleString('pt-PT')} ${v.m === 1 ? 'mensagem' : 'mensagens'}"><i></i>${esc(p)} <span>${v.m.toLocaleString('pt-PT')}</span></button>`).join('');
   el.querySelectorAll('[data-p]').forEach((b) => (b.onclick = () => { S.projFilter = S.projFilter === b.dataset.p ? null : b.dataset.p; legend(); localFilter(); }));
 }
 
