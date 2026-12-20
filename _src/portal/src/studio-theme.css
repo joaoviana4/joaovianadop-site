@@ -1975,3 +1975,11 @@ body:has(.lm-full) .toast { bottom: 92px; }
 
 /* realce (marcador) no texto das notas e títulos */
 .note-txt span[style*="background-color"], .title-txt span[style*="background-color"] { border-radius: 3px; padding: 0 2px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+
+/* post-it: nota solta com ar de papel (data.pit, board.js) — discreto: tom de papel, cantos quase retos, sombra curta */
+.card.k-note.pit { background: #F1E8CC; color: #2B2721; border-radius: 3px; box-shadow: 0 1px 1px rgba(45, 35, 15, .16), 0 12px 18px -14px rgba(45, 35, 15, .55); }
+.card.k-note.pit::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 11px; background: rgba(70, 55, 20, .06); pointer-events: none; }
+.card.k-note.pit.dark-bg { color: #fff; }
+.cp-pit { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 10px; padding: 7px 10px; border-radius: 10px; border: 1px solid var(--line); background: none; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+.cp-pit svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.cp-pit[aria-pressed="true"] { background: color-mix(in srgb, var(--blue) 14%, transparent); border-color: color-mix(in srgb, var(--blue) 45%, transparent); }

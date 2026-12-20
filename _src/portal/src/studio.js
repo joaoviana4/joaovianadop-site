@@ -1765,7 +1765,7 @@ async function boardView(projectId, boardId) {
   const chain = []; let b = cur; while (b) { chain.unshift(b); b = boards.find((x) => x.id === b.parent_id); }
   const topId = chain[0].id;
 
-  const tools = [['note', 'Nota', ICON.note], ['column', 'Coluna', ICON.columns], ['image', 'Imagem', ICON.image], ['palette', 'Paleta', ICON.palette], ['list', 'Lista', ICON.list], ['board', 'Board', ICON.board], ['title', 'Título', ICON.title], ['link', 'Ligação', ICON.link], ['video', 'Pre-vis / vídeo', ICON.camera], ['audio', 'Música', ICON.music]];
+  const tools = [['note', 'Nota', ICON.note], ['postit', 'Post-it', ICON.postit], ['column', 'Coluna', ICON.columns], ['image', 'Imagem', ICON.image], ['palette', 'Paleta', ICON.palette], ['list', 'Lista', ICON.list], ['board', 'Board', ICON.board], ['title', 'Título', ICON.title], ['link', 'Ligação', ICON.link], ['video', 'Pre-vis / vídeo', ICON.camera], ['audio', 'Música', ICON.music]];
   document.body.classList.add('is-board');
   onCleanup(() => document.body.classList.remove('is-board'));
 
@@ -1805,11 +1805,11 @@ async function boardView(projectId, boardId) {
   let selInfo = null;
   const drawPop = () => {
     const cur = selInfo?.bg || '';
-    cPop.innerHTML = `<p class="small muted">${selInfo?.kind === 'title' ? 'Cor do texto' : 'Cor de fundo'}</p><div class="cp-grid">${board.colors.map(([c, n]) => `<button type="button" class="cb-sw ${cur === c ? 'on' : ''}" data-bg="${c}" style="${c ? `background:${c}` : ''}" title="${n}" aria-label="${n}"></button>`).join('')}<label class="cb-custom" title="Outra cor"><input type="color" data-bgc value="${cur || '#F4F1E8'}" aria-label="Outra cor"><span>+</span></label></div>`;
+    cPop.innerHTML = `<p class="small muted">${selInfo?.kind === 'title' ? 'Cor do texto' : 'Cor de fundo'}</p><div class="cp-grid">${board.colors.map(([c, n]) => `<button type="button" class="cb-sw ${cur === c ? 'on' : ''}" data-bg="${c}" style="${c ? `background:${c}` : ''}" title="${n}" aria-label="${n}"></button>`).join('')}<label class="cb-custom" title="Outra cor"><input type="color" data-bgc value="${cur || '#F4F1E8'}" aria-label="Outra cor"><span>+</span></label></div>${selInfo?.kind === 'note' ? `<button type="button" class="cp-pit" data-pit aria-pressed="${!!selInfo.pit}">${ICON.postit}<span>Post-it</span></button>` : ''}`;
   };
   const closePop = () => { cPop.hidden = true; cBtn.setAttribute('aria-expanded', 'false'); };
   cBtn.addEventListener('click', () => { if (!selInfo) return; if (cPop.hidden) { drawPop(); cPop.hidden = false; cBtn.setAttribute('aria-expanded', 'true'); } else closePop(); });
-  cPop.addEventListener('click', (e) => { const b = e.target.closest('[data-bg]'); if (b) { board.setColor(b.dataset.bg); drawPop(); } });
+  cPop.addEventListener('click', (e) => { const b = e.target.closest('[data-bg]'); if (b) { board.setColor(b.dataset.bg); drawPop(); } if (e.target.closest('[data-pit]')) { board.setPostit(!selInfo?.pit); drawPop(); } });
   cPop.addEventListener('input', (e) => { if (e.target.matches('[data-bgc]')) board.setColor(e.target.value, 400); });
   const popOutside = (e) => { if (!cPop.hidden && !e.target.closest('[data-cpop], [data-color]')) closePop(); };
   document.addEventListener('pointerdown', popOutside, true); onCleanup(() => document.removeEventListener('pointerdown', popOutside, true));

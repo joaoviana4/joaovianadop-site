@@ -66,7 +66,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     drawMulti();
     updateFmt();
     const it = st.sel && items.get(st.sel);
-    onSelect && onSelect(it && it.kind !== 'image' ? { kind: it.kind, bg: it.data?.bg || '' } : null);
+    onSelect && onSelect(it && it.kind !== 'image' ? { kind: it.kind, bg: it.data?.bg || '', pit: !!(it.kind === 'note' && it.data?.pit) } : null);
   }
   bar.addEventListener('pointerdown', (e) => e.stopPropagation());
   bar.addEventListener('click', (e) => { const b = e.target.closest('[data-bg]'); if (!b) return; setBg(b.dataset.bg); });
@@ -76,6 +76,13 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     mark(it, 'bg');
     it.data = { ...(it.data || {}), bg: c || undefined }; if (!c) delete it.data.bg;
     cardEl(it); save(it, ['data'], delay); if (!delay) placeBar();
+  }
+  // post-it: uma nota solta, com ar de papel (data.pit); a cor de fundo continua a poder mudar
+  function setPostit(on) {
+    const it = items.get(st.sel); if (!it || it.kind !== 'note') return;
+    mark(it, 'bg');
+    it.data = { ...(it.data || {}), pit: on || undefined }; if (!on) delete it.data.pit;
+    cardEl(it); save(it, ['data']); placeBar();
   }
 
   // ---------- barra de formatação de texto ----------
@@ -395,7 +402,9 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     const bg = it.data?.bg;
     el.classList.toggle('dark-bg', !!bg && isDark(bg) && it.kind !== 'title');
     el.classList.toggle('light-tile', it.kind === 'board' && !!bg && !isDark(bg));
-    el.classList.toggle('dflt', !bg && !['title', 'image', 'board', 'audio', 'video', 'line', 'arrow'].includes(it.kind));
+    const pit = it.kind === 'note' && !!it.data?.pit;
+    el.classList.toggle('pit', pit);
+    el.classList.toggle('dflt', !bg && !pit && !['title', 'image', 'board', 'audio', 'video', 'line', 'arrow'].includes(it.kind));
     if (bg && it.kind === 'title') el.style.color = bg;
     else if (bg && it.kind === 'board') el.style.setProperty('--tile', bg);
     else if (bg) el.style.background = bg;
@@ -938,6 +947,11 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     if (kind === 'link') {
       const m = modal(`<h2>Juntar ligação</h2><form class="stack"><div class="field"><label for="lurl">Endereço</label><input id="lurl" type="url" placeholder="https://" required></div><div class="field"><label for="ltit">Nome (opcional)</label><input id="ltit"></div><div class="row end"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn primary">Juntar</button></div></form>`, { anchor: 'auto' });
       m.el.querySelector('form').addEventListener('submit', (e) => { e.preventDefault(); let u = m.el.querySelector('#lurl').value.trim(); if (!u) return; if (!/^https?:\/\//.test(u)) u = 'https://' + u; create('link', null, { url: u, title: m.el.querySelector('#ltit').value.trim() }, ytId(u) ? [300, 230] : undefined); m.close(); });
+      return;
+    }
+    if (kind === 'postit') {
+      const it = await create('note', null, { text: '', pit: true }, [240, 170]);
+      if (it) startEdit(it.id, world.querySelector(`[data-id="${it.id}"] .txt`));
       return;
     }
     const defaults = { column: { title: 'Coluna' }, note: { text: '' }, title: { text: 'Título' }, palette: { title: 'Paleta', colors: ['#1E2AD4', '#F4F1E8', '#0C0C12'] }, list: { title: 'Lista', items: [{ text: 'Primeiro item', done: false }] } };
@@ -1949,6 +1963,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     // coordenadas no board para um ponto do ecrã, ou null se estiver fora do board
     worldAt: (cx, cy) => { const r = stage.getBoundingClientRect(); return cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom ? toWorld(cx, cy) : null; },
     setColor: (c, delay) => setBg(c, delay),
+    setPostit: (on) => setPostit(on),
     get zoom() { return st.view.k; },
     // filtro das imagens (boardfilter.js)
     images: () => images().map((it) => ({ id: it.id, data: it.data })),
