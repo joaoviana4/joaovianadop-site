@@ -8,6 +8,10 @@ const DECOMP_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="
 
 const MIN = { column: [220, 120], note: [140, 80], title: [160, 50], image: [80, 60], palette: [180, 110], list: [180, 120], board: [56, 56], link: [180, 80], video: [240, 170], audio: [220, 110] };
 export const NOTE_ROLES = { desc: 'Descrição', goal: 'Objetivo da cena', info: 'Informações importantes' };
+// zoom do board: de 1% a 500% (como no Miro)
+const ZMIN = 0.01, ZMAX = 5;
+// escala do conteúdo de um cartão (data.k): ao mudar o tamanho de um grupo, letra e fotos crescem ou encolhem com ele, sem limite
+const ck = (it) => { const k = +it?.data?.k; return k > 0 ? k : 1; };
 const SIZE = { column: [300, 150], note: [280, 180], title: [520, 72], palette: [320, 150], list: [280, 220], board: [96, 96], link: [300, 110], video: [480, 316], audio: [340, 128] };
 
 // ---------- formatação de texto (notas, títulos, listas) ----------
@@ -28,10 +32,10 @@ async function copyToSystem(it) {
   } catch { try { await navigator.clipboard.writeText(mark); } catch { /* sem acesso: o Ctrl+V dentro do Studio continua a funcionar pelo CLIP */ } }
 }
 
-import { FONTS, SIZES, TEXT_COLORS, loadFonts, cleanHtml, fmtStyle } from './textfmt.js';
+import { FONTS, SIZES, TEXT_COLORS, HL_COLORS, loadFonts, cleanHtml, fmtStyle } from './textfmt.js';
 export { FONTS, cleanHtml };
 
-export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom, onSelect, presence, embedded = false, canEdit = true }) {
+export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom, onSelect, onLinking, presence, embedded = false, canEdit = true }) {
   // embedded: o board dentro de uma página (pré-visualização). Só responde ao teclado, ao colar e à roda do rato
   // depois de se clicar dentro dele; fora disso a página faz scroll e cola normalmente.
   let active = !embedded;
@@ -42,7 +46,9 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   const lockedBy = (id) => locked.get(id);
   const blocked = (id) => { const w = lockedBy(id); if (!w) return false; toast(`${w.uid === presence?.me ? 'Tu, noutra janela' : w.name} está a mexer neste cartão.`); return true; };
   const items = new Map();
-  const st = { view: { x: 0, y: 0, k: 1 }, sel: null, editing: null, drag: null, pointers: new Map(), pinch: null, dead: false };
+  // setas entre cartões (board_items com kind 'arrow' e data { from, to }): ficam à parte dos cartões
+  const links = new Map();
+  const st = { view: { x: 0, y: 0, k: 1 }, sel: null, multi: new Set(), space: false, lsel: null, linking: null, editing: null, drag: null, pointers: new Map(), pinch: null, dead: false };
   let fmtReady = false;
   const viewKey = `bygrain-view-${boardId}`;
   // a posição e o zoom de cada board ficam guardados neste aparelho: ao voltar, o board está como o deixaste
@@ -57,9 +63,10 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   const isDark = (hex) => { const h = (hex || '').replace('#', ''); if (h.length !== 6) return false; const [r, g, b] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255); return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.55; };
   function placeBar() {
     bar.hidden = true;
+    drawMulti();
     updateFmt();
     const it = st.sel && items.get(st.sel);
-    onSelect && onSelect(it && it.kind !== 'image' ? { kind: it.kind, bg: it.data?.bg || '' } : null);
+    onSelect && onSelect(it && it.kind !== 'image' ? { kind: it.kind, bg: it.data?.bg || '', pit: !!(it.kind === 'note' && it.data?.pit) } : null);
   }
   bar.addEventListener('pointerdown', (e) => e.stopPropagation());
   bar.addEventListener('click', (e) => { const b = e.target.closest('[data-bg]'); if (!b) return; setBg(b.dataset.bg); });
@@ -69,6 +76,13 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     mark(it, 'bg');
     it.data = { ...(it.data || {}), bg: c || undefined }; if (!c) delete it.data.bg;
     cardEl(it); save(it, ['data'], delay); if (!delay) placeBar();
+  }
+  // post-it: uma nota solta, com ar de papel (data.pit); a cor de fundo continua a poder mudar
+  function setPostit(on) {
+    const it = items.get(st.sel); if (!it || it.kind !== 'note') return;
+    mark(it, 'bg');
+    it.data = { ...(it.data || {}), pit: on || undefined }; if (!on) delete it.data.pit;
+    cardEl(it); save(it, ['data']); placeBar();
   }
 
   // ---------- barra de formatação de texto ----------
@@ -86,6 +100,8 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     <button type="button" data-cmd="underline" title="Sublinhado (Ctrl+U)" aria-label="Sublinhado"><u>U</u></button>
     <span class="fmt-col"><button type="button" data-pop="color" data-colbtn title="Cor do texto" aria-label="Cor do texto" aria-expanded="false"><span class="fmt-a">A</span><i data-colbar></i></button>
       <span class="fmt-pop fmt-colors" data-popbox="color" data-colpop hidden>${TEXT_COLORS.map((c) => `<button type="button" data-tc="${c}" class="${c ? '' : 'none'}" style="${c ? `background:${c}` : ''}" aria-label="${c || 'Predefinida'}"></button>`).join('')}<label class="cb-custom" title="Outra cor"><input type="color" data-tcc value="#C8382D" aria-label="Outra cor"><span>+</span></label></span></span>
+    <span class="fmt-col"><button type="button" data-pop="hl" data-hlbtn title="Realçar (seleciona o texto primeiro)" aria-label="Realçar texto" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19h6M14.5 4.5l5 5-8 8H6.5v-5z"/></svg></button>
+      <span class="fmt-pop fmt-colors fmt-hl" data-popbox="hl" hidden>${HL_COLORS.map(([c, l]) => `<button type="button" data-hl="${c}" class="${c ? '' : 'none'}" style="${c ? `background:${c}` : ''}" title="${l}" aria-label="${l}"></button>`).join('')}</span></span>
     <hr>
     ${[['left', 'Alinhar à esquerda', '<path d="M4 6h16M4 10h10M4 14h16M4 18h10"/>'], ['center', 'Centrar', '<path d="M4 6h16M7 10h10M4 14h16M7 18h10"/>'], ['right', 'Alinhar à direita', '<path d="M4 6h16M10 10h10M4 14h16M10 18h10"/>']].map(([al, l, d]) => `<button type="button" data-align="${al}" title="${l}" aria-label="${l}"><svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg></button>`).join('')}
     <hr>
@@ -142,6 +158,16 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     closePops(); updateFmt();
   };
   colPop.querySelectorAll('[data-tc]').forEach((b) => b.addEventListener('click', () => applyColor(b.dataset.tc)));
+  // realce (marcador): só no texto selecionado de uma nota ou título que se está a escrever
+  let hlRange = null;
+  fbar.querySelector('[data-hlbtn]').addEventListener('pointerdown', () => { const s2 = getSelection(); hlRange = selInEdit() ? s2.getRangeAt(0).cloneRange() : null; });
+  fbar.querySelectorAll('[data-hl]').forEach((b) => b.addEventListener('click', () => {
+    const it = fmtTarget(); closePops();
+    if (!it || !['note', 'title'].includes(it.kind) || !st.editing || !hlRange) { toast('Para realçar, entra na nota e seleciona o texto.'); return; }
+    const s2 = getSelection(); s2.removeAllRanges(); s2.addRange(hlRange);
+    document.execCommand('styleWithCSS', false, true); document.execCommand('hiliteColor', false, b.dataset.hl || 'transparent'); document.execCommand('styleWithCSS', false, false);
+    updateFmt();
+  }));
   colPop.querySelector('[data-tcc]').addEventListener('change', (e) => applyColor(e.target.value));
   fbar.querySelectorAll('[data-align]').forEach((b) => b.addEventListener('click', () => setFmt({ align: b.dataset.align === 'left' ? '' : b.dataset.align })));
   fbar.querySelectorAll('[data-font]').forEach((b) => b.addEventListener('click', () => { setFmt({ font: b.dataset.font }); closePops(); }));
@@ -159,8 +185,11 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   function applyView() {
     const { x, y, k } = st.view;
     world.style.transform = `translate(${x}px, ${y}px) scale(${k})`;
+    world.style.setProperty('--bk', k); // os botões da seta ficam sempre do mesmo tamanho no ecrã
+    if (st.lsel) lnSoon();
     stage.style.backgroundPosition = `${x}px ${y}px`;
-    stage.style.backgroundSize = `${96 * k}px ${96 * k}px`;
+    let gs = 96 * k; while (gs < 24) gs *= 4; // muito afastado: a grelha não vira pó
+    stage.style.backgroundSize = `${gs}px ${gs}px`;
     onZoom && onZoom(k);
     placeBar && placeBar();
     clearTimeout(applyView.s); applyView.s = setTimeout(sharpen, 180);
@@ -171,7 +200,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   const toWorld = (cx, cy) => { const r = stage.getBoundingClientRect(); return { x: (cx - r.left - st.view.x) / st.view.k, y: (cy - r.top - st.view.y) / st.view.k }; };
   function zoomAt(cx, cy, factor) {
     const r = stage.getBoundingClientRect();
-    const k2 = Math.max(0.1, Math.min(4, st.view.k * factor));
+    const k2 = Math.max(ZMIN, Math.min(ZMAX, st.view.k * factor));
     const px = cx - r.left, py = cy - r.top;
     st.view.x = px - (px - st.view.x) * (k2 / st.view.k);
     st.view.y = py - (py - st.view.y) * (k2 / st.view.k);
@@ -201,7 +230,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
     items.forEach((it) => { x1 = Math.min(x1, it.x); y1 = Math.min(y1, it.y); x2 = Math.max(x2, it.x + it.w); y2 = Math.max(y2, it.y + it.h); });
     const pad = 120;
-    const k = Math.max(0.1, Math.min(1.1, Math.min(r.width / (x2 - x1 + pad * 2), r.height / (y2 - y1 + pad * 2))));
+    const k = Math.max(ZMIN, Math.min(1.1, Math.min(r.width / (x2 - x1 + pad * 2), r.height / (y2 - y1 + pad * 2))));
     st.view = { k, x: r.width / 2 - ((x1 + x2) / 2) * k, y: r.height / 2 - ((y1 + y2) / 2) * k };
     applyView();
   }
@@ -363,15 +392,19 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     let el = world.querySelector(`[data-id="${it.id}"]`);
     if (!el) { el = document.createElement('div'); el.className = `card k-${it.kind}`; el.dataset.id = it.id; world.appendChild(el); }
     if (it.kind === 'palette') it.w = Math.max(it.w, 28 + (it.data?.colors || []).length * 70 + 40);
-    el.style.cssText = `left:${it.x}px;top:${it.y}px;width:${it.w}px;height:${it.h}px;z-index:${it.z}`;
+    const k = ck(it); // com escala, o cartão desenha-se com zoom e as medidas dividem-se por ela (no ecrã ficam iguais)
+    el.style.cssText = `left:${it.x / k}px;top:${it.y / k}px;width:${it.w / k}px;height:${it.h / k}px;z-index:${it.z}${k !== 1 ? `;zoom:${k};--ck:${k}` : ''}`;
     el.innerHTML = `${inner(it)}<div class="rs" data-rs aria-hidden="true"></div>`;
+    if (it.kind === 'note' || it.kind === 'title') decorateRefs(el);
     el.classList.toggle('in-fold', !!(it.data?.col && it.kind !== 'column' && isFolded(it.data.col)));
     if (it.kind === 'note') fitNotesSoon();
     if (it.kind === 'image') imageCrop(it, el);
     const bg = it.data?.bg;
     el.classList.toggle('dark-bg', !!bg && isDark(bg) && it.kind !== 'title');
     el.classList.toggle('light-tile', it.kind === 'board' && !!bg && !isDark(bg));
-    el.classList.toggle('dflt', !bg && !['title', 'image', 'board', 'audio', 'video', 'line', 'arrow'].includes(it.kind));
+    const pit = it.kind === 'note' && !!it.data?.pit;
+    el.classList.toggle('pit', pit);
+    el.classList.toggle('dflt', !bg && !pit && !['title', 'image', 'board', 'audio', 'video', 'line', 'arrow'].includes(it.kind));
     if (bg && it.kind === 'title') el.style.color = bg;
     else if (bg && it.kind === 'board') el.style.setProperty('--tile', bg);
     else if (bg) el.style.background = bg;
@@ -380,6 +413,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     const lk = lockedBy(it.id);
     el.classList.toggle('card-locked', !!lk);
     if (lk) { el.style.setProperty('--lk', lk.color || '#F08A24'); el.dataset.lockName = lk.name; } else delete el.dataset.lockName;
+    if (links.size) lnSoon();
     return el;
   }
   // recortar na própria imagem: a imagem não muda de escala, o cartão acompanha o recorte (igual às páginas)
@@ -389,12 +423,12 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     // imagens antigas sem tamanho guardado: lê-se quando a imagem carregar
     if (!it.data?.w || !it.data?.h) { img?.addEventListener('load', () => { if (!img.naturalWidth) return; it.data = { ...(it.data || {}), w: img.naturalWidth, h: img.naturalHeight }; save(it, ['data'], 400);
       // o cartão passa a ter a proporção da imagem (sem cortes); numa coluna, a coluna volta a arrumar-se
-      if (it.data.col && items.get(it.data.col)) layoutCol(items.get(it.data.col)); else if (!it.data.crop) { const h = Math.round(it.w * img.naturalHeight / img.naturalWidth); if (h && Math.abs(h - it.h) > 2) { it.h = h; el.style.height = h + 'px'; save(it, ['h'], 400); } }
+      if (it.data.col && items.get(it.data.col)) layoutCol(items.get(it.data.col)); else if (!it.data.crop) { const h = Math.round(it.w * img.naturalHeight / img.naturalWidth); if (h && Math.abs(h - it.h) > 2) { it.h = h; el.style.height = h / ck(it) + 'px'; save(it, ['h'], 400); } }
       imageCrop(it, el); }, { once: true }); return; }
     let s0 = null, cc = null;
     const nat = () => ({ w: it.data.w, h: it.data.h });
     cropSliders(fr, {
-      nat, get: () => it.data?.crop, zoom: () => st.view.k,
+      nat, get: () => it.data?.crop, zoom: () => st.view.k * ck(it),
       apply: (c) => { cc = c; fr.querySelector('img').style.cssText = cropImgStyle(c); },
       box: {
         start: () => { mark(it, 'crop'); s0 = { x: it.x, y: it.y, w: it.w, h: it.h }; return { left: Infinity, right: Infinity, top: Infinity }; },
@@ -437,22 +471,26 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   }
   function layoutCol(col, persist = true) {
     if (!col || col.kind !== 'column') return;
-    let y = col.y + COL_HEAD; const w = Math.max(120, col.w - COL_PAD * 2); const changed = new Set();
+    // numa coluna com escala (data.k), as margens e os cartões de dentro seguem a mesma escala
+    const K = ck(col), pad = COL_PAD * K, gap = COL_GAP * K, kch = new Set();
+    let y = col.y + COL_HEAD * K; const w = Math.max(120 * K, col.w - pad * 2); const changed = new Set();
     members(col.id).forEach((m, i) => {
+      const mk = ck(m);
+      if (Math.abs(mk - K) > 0.0001) { const d = { ...(m.data || {}) }; if (K === 1) delete d.k; else d.k = K; m.data = d; if (m.kind !== 'image') m.h = Math.round(m.h * K / mk); kch.add(m); changed.add(m); }
       let h = m.h;
       if (m.kind === 'image' && m.data?.w && m.data?.h) h = Math.round(w / (cropAspect(m.data.crop, m.data.w, m.data.h) || m.data.w / m.data.h));
-      if (m.x !== col.x + COL_PAD || m.y !== y || m.w !== w || m.h !== h) { Object.assign(m, { x: col.x + COL_PAD, y, w, h }); changed.add(m); }
+      if (m.x !== col.x + pad || m.y !== y || m.w !== w || m.h !== h) { Object.assign(m, { x: col.x + pad, y, w, h }); changed.add(m); }
       if (m.z <= col.z) { m.z = col.z + 1 + i; changed.add(m); }
-      y += h + COL_GAP;
+      y += h + gap;
     });
-    let H = Math.max(SIZE.column[1], y - col.y - COL_GAP + COL_PAD + (members(col.id).length ? 0 : 60));
+    let H = Math.max(SIZE.column[1] * K, y - col.y - gap + pad + (members(col.id).length ? 0 : 60 * K));
     if (isFolded(col.id)) { // a altura certa do resumo só se sabe depois de desenhado
       persist = false; col.h = H; cardEl(col);
-      const pk = world.querySelector(`[data-id="${col.id}"] .col-peek`); H = COL_HEAD + (pk ? Math.ceil(pk.offsetHeight) + 2 : 40); col.h = -1;
+      const pk = world.querySelector(`[data-id="${col.id}"] .col-peek`); H = COL_HEAD * K + (pk ? (Math.ceil(pk.offsetHeight) + 2) * K : 40 * K); col.h = -1;
     }
     if (col.h !== H) { col.h = H; changed.add(col); }
     cardEl(col); changed.forEach((m) => m !== col && cardEl(m));
-    if (persist) changed.forEach((m) => save(m, m === col ? ['h'] : ['x', 'y', 'w', 'h', 'z'], 250));
+    if (persist) changed.forEach((m) => save(m, m === col ? ['h'] : kch.has(m) ? ['x', 'y', 'w', 'h', 'z', 'data'] : ['x', 'y', 'w', 'h', 'z'], 250));
   }
   // a coluna debaixo do ponteiro (ou do canto do cartão); aceita-se largar até 60 px abaixo do fim da coluna
   function colUnder(it, pt) {
@@ -475,8 +513,247 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     return false;
   }
   function relayoutAllCols() { [...items.values()].filter((c) => c.kind === 'column').forEach((c) => layoutCol(c, false)); }
-  function renderAll() { world.innerHTML = ''; [...items.values()].sort((a, b) => a.z - b.z).forEach(cardEl); }
+  function renderAll() { world.innerHTML = ''; [...items.values()].sort((a, b) => a.z - b.z).forEach(cardEl); lnSoon(); }
+
+  // ---------- setas ----------
+  // Uma camada SVG por baixo dos cartões. Cada seta vai da borda de um cartão à borda do outro (com uma folga),
+  // linha fina e ponta aberta pequena; acompanha os cartões quando se mexem. Clicar na seta seleciona-a
+  // (Delete ou × para a tirar, com Desfazer). Setas de cartões que já não existem simplesmente não se desenham.
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  const LN_GAP = 8, LN_HEAD = 11;
+  let lnSvg = null, lnX = null, lnQ = 0, lnHint = null;
+  function lnLayer() {
+    if (!lnSvg || !world.contains(lnSvg)) { lnSvg = document.createElementNS(SVGNS, 'svg'); lnSvg.setAttribute('class', 'bln-layer'); world.prepend(lnSvg); }
+    return lnSvg;
+  }
+  const lnRect = (id) => { const it = id && items.get(id); if (!it || (it.data?.col && it.kind !== 'column' && isFolded(it.data.col))) return null; return it; };
+  function lnEdge(r, tx, ty) {
+    const cx = r.x + r.w / 2, cy = r.y + r.h / 2, dx = tx - cx, dy = ty - cy;
+    if (!dx && !dy) return { x: cx, y: cy };
+    const t = Math.min(dx ? (r.w / 2 + LN_GAP) / Math.abs(dx) : Infinity, dy ? (r.h / 2 + LN_GAP) / Math.abs(dy) : Infinity);
+    return { x: cx + dx * t, y: cy + dy * t };
+  }
+  // a curva: data.bend é quanto o meio da seta se afasta da linha reta (px do board, para um lado ou para o outro)
+  const lnAxis = (A, B) => { const ac = { x: A.x + A.w / 2, y: A.y + A.h / 2 }, bc = { x: B.x + B.w / 2, y: B.y + B.h / 2 }; const L = Math.hypot(bc.x - ac.x, bc.y - ac.y) || 1; return { ac, bc, m: { x: (ac.x + bc.x) / 2, y: (ac.y + bc.y) / 2 }, n: { x: -(bc.y - ac.y) / L, y: (bc.x - ac.x) / L } }; };
+  function lnGeo(A, B, bend = 0) {
+    const { ac, bc, m, n } = lnAxis(A, B);
+    const top = { x: m.x + n.x * bend, y: m.y + n.y * bend }; // o ponto do meio da curva
+    const aim = bend ? { x: 2 * top.x - m.x, y: 2 * top.y - m.y } : null; // para onde a seta sai e entra
+    const p1 = lnEdge(A, aim ? aim.x : bc.x, aim ? aim.y : bc.y), p2 = lnEdge(B, aim ? aim.x : ac.x, aim ? aim.y : ac.y);
+    const dx = p2.x - p1.x, dy = p2.y - p1.y, L = Math.hypot(dx, dy);
+    // cartões encostados ou por cima um do outro: não há espaço para a seta
+    if (L < 16 || dx * (bc.x - ac.x) + dy * (bc.y - ac.y) <= 0) return null;
+    const f = (v) => Math.round(v * 10) / 10;
+    // curva quadrática que passa pelo ponto do meio
+    const c = bend ? { x: 2 * top.x - (p1.x + p2.x) / 2, y: 2 * top.y - (p1.y + p2.y) / 2 } : null;
+    const tx = c ? p2.x - c.x : dx, ty = c ? p2.y - c.y : dy, tl = Math.hypot(tx, ty) || 1;
+    const ux = tx / tl, uy = ty / tl, hx = p2.x - ux * LN_HEAD, hy = p2.y - uy * LN_HEAD, s = LN_HEAD * 0.5;
+    const mx = c ? 0.25 * p1.x + 0.5 * c.x + 0.25 * p2.x : (p1.x + p2.x) / 2, my = c ? 0.25 * p1.y + 0.5 * c.y + 0.25 * p2.y : (p1.y + p2.y) / 2;
+    return { line: c ? `M${f(p1.x)} ${f(p1.y)}Q${f(c.x)} ${f(c.y)} ${f(p2.x)} ${f(p2.y)}` : `M${f(p1.x)} ${f(p1.y)}L${f(p2.x)} ${f(p2.y)}`, head: `M${f(hx - uy * s)} ${f(hy + ux * s)}L${f(p2.x)} ${f(p2.y)}L${f(hx + uy * s)} ${f(hy - ux * s)}`, mx: f(mx), my: f(my), n, side: bend < 0 ? -1 : 1 };
+  }
+  function drawLinks() {
+    lnQ = 0; if (st.dead) return;
+    const svg = lnLayer(); let html = ''; let mid = null;
+    links.forEach((l) => {
+      const A = lnRect(l.data?.from), B = lnRect(l.data?.to); if (!A || !B) return;
+      const g = lnGeo(A, B, +l.data?.bend || 0); if (!g) return;
+      const on = st.lsel === l.id; if (on) mid = g;
+      html += `<g class="bln${on ? ' on' : ''}${st.drag?.mode === 'bend' && st.drag.id === l.id ? ' bending' : ''}" data-blink="${esc(l.id)}"><path class="bln-hit" d="${g.line}"/><path class="bln-l" d="${g.line}${g.head}"/></g>`;
+    });
+    const lk = st.linking;
+    if (lk?.from && lk.pt) { const A = lnRect(lk.from); const g = A && lnGeo(A, { x: lk.pt.x, y: lk.pt.y, w: 0, h: 0 }); if (g) html += `<g class="bln bln-pre"><path class="bln-l" d="${g.line}${g.head}"/></g>`; }
+    svg.innerHTML = html;
+    if (st.lsel && !mid) st.lsel = null;
+    if (mid && canEdit) {
+      // pega no meio da seta (arrastar para curvar, duplo clique para endireitar) e o × ao lado, do lado de fora da curva
+      if (!lnX || !world.contains(lnX)) {
+        lnX = document.createElement('div'); lnX.className = 'bln-ui';
+        lnX.innerHTML = `<span class="bln-h" data-blinkh title="Arrasta para curvar · duplo clique para endireitar" aria-hidden="true"></span><button type="button" class="bln-x" data-blinkx title="Tirar a seta (Delete)" aria-label="Tirar a seta">${ICON.close}</button>`;
+        world.appendChild(lnX);
+      }
+      const off = 26 / st.view.k * mid.side;
+      lnX.style.zIndex = maxZ() + 2;
+      Object.assign(lnX.querySelector('.bln-h').style, { left: `${mid.mx}px`, top: `${mid.my}px` });
+      Object.assign(lnX.querySelector('.bln-x').style, { left: `${f1(mid.mx + mid.n.x * off)}px`, top: `${f1(mid.my + mid.n.y * off)}px` });
+    } else if (lnX) { lnX.remove(); lnX = null; }
+  }
+  const f1 = (v) => Math.round(v * 10) / 10;
+  // curvar: arrastar a seta (ou a pega do meio); perto da reta encaixa a direito
+  function bendAt(l, pt) {
+    const A = lnRect(l.data?.from), B = lnRect(l.data?.to); if (!A || !B) return 0;
+    const { m, n } = lnAxis(A, B); const b = (pt.x - m.x) * n.x + (pt.y - m.y) * n.y;
+    return Math.abs(b) < 12 / st.view.k ? 0 : Math.round(b);
+  }
+  function setBend(l, bend, persist) {
+    const d = { ...(l.data || {}) }; if (bend) d.bend = bend; else delete d.bend; l.data = d; lnSoon();
+    if (persist) trackWrite(sb.from('board_items').update({ data: d }).eq('id', l.id).then(({ error }) => { if (error) toast('Não foi possível guardar: ' + error.message); }));
+  }
+  function lnSoon() { if (!lnQ) lnQ = requestAnimationFrame(drawLinks); }
+  function selectLink(id) { if (st.sel) select(null); st.lsel = id; lnSoon(); }
+  const linked = (a, b) => [...links.values()].some((l) => (l.data?.from === a && l.data?.to === b) || (l.data?.from === b && l.data?.to === a));
+  async function addLink(from, to) {
+    if (linked(from, to)) return toast('Estes dois cartões já estão ligados.');
+    const { data: ins, error } = await sb.from('board_items').insert({ board_id: boardId, kind: 'arrow', x: 0, y: 0, w: 0, h: 0, z: 0, data: { from, to } }).select().single();
+    if (error) return toast('Não foi possível ligar: ' + error.message);
+    links.set(ins.id, ins); record({ t: 'add', row: rowOf(ins) }); lnSoon();
+  }
+  async function removeLink(l) {
+    if (!l) return;
+    record({ t: 'del', row: rowOf(l) });
+    links.delete(l.id); st.lsel = null; lnSoon();
+    const { error } = await sb.from('board_items').delete().eq('id', l.id);
+    if (error) return toast(error.message);
+    undoToast('Seta tirada.', () => { if (document.body.contains(world)) undo(); });
+  }
+  async function applyLinkOp(op, dir) {
+    if ((op.t === 'add') === (dir === 'redo')) {
+      const { error } = await sb.from('board_items').insert(op.row);
+      if (error && !/duplicate/i.test(error.message)) { toast(error.message); return null; }
+      links.set(op.row.id, { ...op.row });
+    } else { links.delete(op.row.id); if (st.lsel === op.row.id) st.lsel = null; await sb.from('board_items').delete().eq('id', op.row.id); }
+    lnSoon(); return op;
+  }
+  // pôr/tirar uma linha que pode ser cartão ou seta (desfazer um board, tempo real)
+  function putRow(r) { if (r.kind === 'arrow') { links.set(r.id, { ...r }); lnSoon(); } else { items.set(r.id, { ...r }); cardEl(items.get(r.id)); } }
+  function dropRow(id) { if (links.delete(id)) { if (st.lsel === id) st.lsel = null; lnSoon(); return; } items.delete(id); world.querySelector(`[data-id="${id}"]`)?.remove(); lnSoon(); }
+  // modo "Seta": toca no cartão de onde sai e depois no cartão onde acaba (Esc ou Cancelar para sair)
+  function setLinkHint() { if (lnHint) lnHint.querySelector('span').textContent = st.linking?.from ? 'Agora toca no cartão onde a seta acaba' : 'Toca no cartão de onde sai a seta'; }
+  function startLink() {
+    if (!canEdit) return;
+    if (st.linking) { stopLink(); return; }
+    if (st.editing) commitEdit();
+    st.linking = { from: st.sel && items.get(st.sel) ? st.sel : null, pt: null };
+    st.lsel = null; stage.classList.add('bln-mode');
+    lnHint = document.createElement('div'); lnHint.className = 'bln-hint'; lnHint.setAttribute('role', 'status');
+    lnHint.innerHTML = '<span></span><button type="button" class="btn ghost sm" data-blncancel>Cancelar</button>';
+    lnHint.addEventListener('pointerdown', (e) => e.stopPropagation());
+    lnHint.querySelector('[data-blncancel]').addEventListener('click', () => stopLink());
+    root.appendChild(lnHint); setLinkHint(); lnSoon(); onLinking?.(true);
+  }
+  function stopLink() {
+    if (!st.linking) return;
+    st.linking = null; stage.classList.remove('bln-mode'); lnHint?.remove(); lnHint = null; lnSoon(); onLinking?.(false);
+  }
+
+  // ---------- vários cartões de uma vez ----------
+  // Arrastar no vazio desenha um retângulo: os cartões que toca ficam selecionados (uma coluna leva os cartões de dentro).
+  // Shift + clique junta ou tira; Ctrl+A seleciona tudo; Esc desmarca. Com vários: arrastar um deles mexe todos, a pega do
+  // canto e os botões − / + mudam o tamanho de todos, Delete apaga-os; Ctrl+Z desfaz tudo junto.
+  // A vista mexe-se com a roda/trackpad, espaço + arrastar, o botão do meio, ou um dedo.
+  const colMember = (x) => x && x.kind !== 'column' && x.data?.col && items.get(x.data.col);
+  const cardBox = (x) => { const el = world.querySelector(`[data-id="${x.id}"]`); const k = ck(x); return { x: x.x, y: x.y, w: el ? el.offsetWidth * k : x.w, h: el ? el.offsetHeight * k : Math.max(0, x.h) }; };
+  function boxOf(list) {
+    let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+    list.forEach((x) => { const b = cardBox(x); x1 = Math.min(x1, b.x); y1 = Math.min(y1, b.y); x2 = Math.max(x2, b.x + b.w); y2 = Math.max(y2, b.y + b.h); });
+    return { x1, y1, x2, y2 };
+  }
+  function setMulti(ids) {
+    const set = new Set([...ids].filter((id) => items.get(id) && !colMember(items.get(id))));
+    if (set.size < 2) { select(set.size ? [...set][0] : null); return; }
+    select(null);
+    st.multi = set;
+    world.querySelectorAll('.card').forEach((c) => c.classList.toggle('msel', set.has(c.dataset.id)));
+    drawMulti();
+  }
+  // os cartões do grupo e os de dentro das colunas do grupo (vão atrás delas)
+  function multiItems() {
+    const list = [...st.multi].map((id) => items.get(id)).filter(Boolean);
+    return { list, all: [...list, ...list.filter((x) => x.kind === 'column').flatMap((c) => members(c.id))] };
+  }
+  let mFrame = null, mBar = null;
+  function drawMulti() {
+    const { list } = multiItems();
+    if (list.length < 2) { mFrame?.remove(); mBar?.remove(); mFrame = mBar = null; return; }
+    const b = boxOf(list), k = st.view.k;
+    if (!mFrame) { mFrame = document.createElement('div'); mFrame.className = 'msel-frame'; mFrame.innerHTML = '<span class="msel-h" data-mrs title="Arrasta para mudar o tamanho de todos"></span>'; world.appendChild(mFrame); }
+    Object.assign(mFrame.style, { left: `${b.x1 - 6 / k}px`, top: `${b.y1 - 6 / k}px`, width: `${b.x2 - b.x1 + 12 / k}px`, height: `${b.y2 - b.y1 + 12 / k}px`, borderWidth: `${1.5 / k}px`, zIndex: maxZ() + 2 });
+    mFrame.style.setProperty('--hs', `${16 / k}px`);
+    if (!mBar) {
+      mBar = document.createElement('div'); mBar.className = 'msel-bar'; mBar.setAttribute('role', 'toolbar'); mBar.setAttribute('aria-label', 'Cartões selecionados');
+      mBar.addEventListener('pointerdown', (e) => e.stopPropagation());
+      mBar.addEventListener('click', (e) => { const btn = e.target.closest('[data-mact]'); if (!btn) return; const a = btn.dataset.mact; if (a === 'del') removeMulti(); else if (a === 'up') scaleMulti(1.15); else if (a === 'down') scaleMulti(1 / 1.15); else select(null); });
+      stage.appendChild(mBar);
+    }
+    if (mBar.dataset.n !== String(list.length)) {
+      mBar.dataset.n = list.length;
+      mBar.innerHTML = `<b>${list.length} selecionados</b><button type="button" data-mact="down" title="Mais pequenos" aria-label="Mais pequenos">−</button><button type="button" data-mact="up" title="Maiores" aria-label="Maiores">+</button><button type="button" data-mact="del" class="danger-text" title="Apagar (Delete)">Apagar</button><button type="button" data-mact="none" title="Desmarcar (Esc)" aria-label="Desmarcar">×</button>`;
+    }
+    // a barra fica por cima do grupo (por baixo, se em cima não couber)
+    const r = stage.getBoundingClientRect(), bw = mBar.offsetWidth, bh = mBar.offsetHeight;
+    const sx = b.x1 * k + st.view.x, ex = b.x2 * k + st.view.x; let top = b.y1 * k + st.view.y - bh - 14;
+    if (top < 8) top = b.y2 * k + st.view.y + 14;
+    mBar.style.left = `${Math.max(8, Math.min(r.width - bw - 8, (sx + ex) / 2 - bw / 2))}px`; mBar.style.top = `${Math.max(8, Math.min(r.height - bh - 8, top))}px`;
+  }
+  function multiState() {
+    const { list, all } = multiItems();
+    return { list, all, b: boxOf(list), orig: new Map(all.map((x) => [x.id, { x: x.x, y: x.y, w: x.w, h: x.h, k: ck(x) }])), before: new Map(all.map((x) => [x.id, snap(x)])) };
+  }
+  function startMulti(mode, e) { st.drag = { mode, sx: e.clientX, sy: e.clientY, moved: false, ...multiState() }; }
+  // tamanho de todos a partir do canto de cima à esquerda do grupo (imagens mantêm a proporção; colunas arrumam-se)
+  function scaleApply(g, s, persist) {
+    const { b } = g;
+    g.list.forEach((x) => {
+      const o = g.orig.get(x.id); const nk = Math.round(o.k * s * 10000) / 10000; const [mw, mh] = (MIN[x.kind] || [40, 30]).map((v) => v * nk);
+      // o conteúdo (letra, fotos) acompanha: a escala do cartão multiplica-se pela do gesto
+      if (nk !== ck(x)) { const d = { ...(x.data || {}) }; if (Math.abs(nk - 1) < 0.001) delete d.k; else d.k = nk; x.data = d; const e0 = world.querySelector(`[data-id="${x.id}"]`); if (e0) { e0.style.zoom = nk === 1 ? '' : nk; e0.style.setProperty('--ck', nk); } }
+      x.x = Math.round(b.x1 + (o.x - b.x1) * s); x.y = Math.round(b.y1 + (o.y - b.y1) * s); x.w = Math.round(Math.max(mw, o.w * s));
+      if (x.kind === 'image' && x.data?.w && x.data?.h) x.h = Math.round(x.w / (cropAspect(x.data.crop, x.data.w, x.data.h) || x.data.w / x.data.h));
+      else if (x.kind !== 'column') x.h = Math.round(Math.max(mh, o.h * s));
+      const el = world.querySelector(`[data-id="${x.id}"]`);
+      if (el) { const k = ck(x); el.style.left = `${x.x / k}px`; el.style.top = `${x.y / k}px`; el.style.width = `${x.w / k}px`; if (x.kind !== 'column') el.style.height = `${x.h / k}px`; }
+      if (x.kind === 'column') layoutCol(x, persist);
+    });
+  }
+  function multiMove(g, e, dx, dy) {
+    const k = st.view.k;
+    if (g.mode === 'box') {
+      const x1 = Math.min(g.sx, e.clientX), y1 = Math.min(g.sy, e.clientY), x2 = Math.max(g.sx, e.clientX), y2 = Math.max(g.sy, e.clientY);
+      if (!g.moved && x2 - x1 + y2 - y1 < 5) return;
+      g.moved = true;
+      Object.assign(g.box.style, { left: `${x1 - g.r.left}px`, top: `${y1 - g.r.top}px`, width: `${x2 - x1}px`, height: `${y2 - y1}px` });
+      const a = toWorld(x1, y1), z = toWorld(x2, y2);
+      const hit = [...items.values()].filter((x) => !colMember(x)).filter((x) => { const el = world.querySelector(`[data-id="${x.id}"]`); if (!el || el.classList.contains('in-fold')) return false; const c = cardBox(x); return c.x < z.x && c.x + c.w > a.x && c.y < z.y && c.y + c.h > a.y; }).map((x) => x.id);
+      g.cur = new Set([...g.keep, ...hit]);
+      world.querySelectorAll('.card').forEach((c) => c.classList.toggle('msel', g.cur.has(c.dataset.id)));
+      return;
+    }
+    if (!g.moved && Math.abs(dx) + Math.abs(dy) < 4) return;
+    g.moved = true;
+    if (g.mode === 'mmove') {
+      g.all.forEach((x) => { const o = g.orig.get(x.id); x.x = Math.round(o.x + dx / k); x.y = Math.round(o.y + dy / k); const el = world.querySelector(`[data-id="${x.id}"]`); if (el) { el.style.left = `${x.x / ck(x)}px`; el.style.top = `${x.y / ck(x)}px`; } });
+    } else {
+      const W = g.b.x2 - g.b.x1, H = g.b.y2 - g.b.y1;
+      scaleApply(g, Math.max(0.02, Math.min(50, (W + H + (dx + dy) / k) / Math.max(1, W + H))), false);
+    }
+    drawMulti(); if (links.size) lnSoon();
+  }
+  function multiCommit(g) {
+    const ops = g.all.map((x) => ({ t: 'upd', id: x.id, before: g.before.get(x.id) }));
+    g.all.forEach((x) => { save(x, ['x', 'y', 'w', 'h', 'data']); if (x.kind === 'note') fitNote(x); });
+    record({ t: 'batch', ops }); drawMulti(); if (links.size) lnSoon();
+  }
+  function multiEnd(g) {
+    if (g.mode === 'box') { g.box.remove(); if (g.moved) setMulti(g.cur || g.keep); else if (g.keep.size) setMulti(g.keep); return; }
+    if (!g.moved) return;
+    if (g.mode === 'mscale') g.list.filter((x) => x.kind === 'column').forEach((c) => layoutCol(c));
+    multiCommit(g);
+  }
+  function scaleMulti(f) {
+    const g = multiState(); if (g.list.length < 2) return;
+    scaleApply(g, f, true); multiCommit(g);
+  }
+  async function removeMulti() {
+    const { list } = multiItems(); if (!list.length) return;
+    const boards = list.filter((x) => x.kind === 'board' && !x.data?.link);
+    if (boards.length && !(await confirmBox(`Apagar ${list.length} cartões, incluindo ${boards.length === 1 ? 'um board e tudo o que tem dentro' : `${boards.length} boards e tudo o que têm dentro`}?`, 'Apagar'))) return;
+    const ops = list.filter((x) => x.kind !== 'board').map((x) => ({ t: 'del', row: rowOf(x) }));
+    select(null);
+    for (const x of list) await remove(x, { quiet: true });
+    if (ops.length) { record({ t: 'batch', ops }); undoToast(`${list.length} apagados.`, () => { if (document.body.contains(world)) undo(); }); } else toast('Apagados.');
+  }
   function select(id) {
+    if (id && st.lsel) { st.lsel = null; lnSoon(); }
+    if (st.multi.size) { st.multi.clear(); world.querySelectorAll('.card.msel').forEach((c) => c.classList.remove('msel')); }
     st.sel = id;
     presence?.setCard(id || null);
     world.querySelectorAll('.card').forEach((c) => c.classList.toggle('sel', c.dataset.id === id));
@@ -519,7 +796,15 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     record({ t: 'upd', id: it.id, before: snap(it) });
   }
   async function applyOp(op, dir) {
+    if (op.t === 'batch') {   // vários cartões de uma vez (mexer, tamanho, apagar): desfaz-se tudo junto
+      const back = [];
+      for (const o of [...op.ops].reverse()) { const b = await applyOp(o, dir); if (b) back.push(b); }
+      [...new Set(op.ops.map((o) => o.id || o.row?.id).map((id) => items.get(id)).filter((x) => x?.kind === 'column'))].forEach((c) => layoutCol(c));
+      return { t: 'batch', ops: back.reverse() };
+    }
     if (op.t === 'decomp') return applyDecomp(op, dir);
+    if (op.row?.kind === 'arrow') return applyLinkOp(op, dir);
+    if (op.t === 'lupd') { const l = links.get(op.id); if (!l) return null; const now = JSON.parse(JSON.stringify(l.data || {})); setBend(l, +op.before.bend || 0, true); return { ...op, before: now }; }
     if (op.t === 'upd') {
       const it = items.get(op.id); if (!it) return null;
       const now = snap(it); Object.assign(it, JSON.parse(JSON.stringify(op.before)));
@@ -535,6 +820,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     } else {
       const it = items.get(op.row.id); if (!it) return op;
       items.delete(it.id); world.querySelector(`[data-id="${it.id}"]`)?.remove(); if (st.sel === it.id) { st.sel = null; placeBar(); }
+      lnSoon(); refreshRefs();
       await sb.from('board_items').delete().eq('id', it.id);
     }
     return op;
@@ -663,6 +949,11 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
       m.el.querySelector('form').addEventListener('submit', (e) => { e.preventDefault(); let u = m.el.querySelector('#lurl').value.trim(); if (!u) return; if (!/^https?:\/\//.test(u)) u = 'https://' + u; create('link', null, { url: u, title: m.el.querySelector('#ltit').value.trim() }, ytId(u) ? [300, 230] : undefined); m.close(); });
       return;
     }
+    if (kind === 'postit') {
+      const it = await create('note', null, { text: '', pit: true }, [240, 170]);
+      if (it) startEdit(it.id, world.querySelector(`[data-id="${it.id}"] .txt`));
+      return;
+    }
     const defaults = { column: { title: 'Coluna' }, note: { text: '' }, title: { text: 'Título' }, palette: { title: 'Paleta', colors: ['#1E2AD4', '#F4F1E8', '#0C0C12'] }, list: { title: 'Lista', items: [{ text: 'Primeiro item', done: false }] } };
     const it = await create(kind, null, defaults[kind] || {});
     if (it && kind === 'column') { layoutCol(it); startEdit(it.id, world.querySelector(`[data-id="${it.id}"] .txt`)); return; }
@@ -780,16 +1071,18 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   function fitNote(it) {
     if (!it || it.kind !== 'note') return;
     const el = world.querySelector(`[data-id="${it.id}"]`); const txt = el?.querySelector('.note-txt'); if (!txt) return;
-    const need = Math.ceil(el.offsetHeight - txt.clientHeight + txt.scrollHeight);
-    if (need <= it.h + 1) return;
-    it.h = need; el.style.height = need + 'px'; save(it, ['h'], 500);
+    const k = ck(it); const need = Math.ceil((el.offsetHeight - txt.clientHeight + txt.scrollHeight) * k);
+    if (need <= it.h + k) return;
+    it.h = need; el.style.height = need / k + 'px'; save(it, ['h'], 500);
     if (it.data?.col) layoutCol(items.get(it.data.col));
   }
   let fitQ = null;
   function fitNotesSoon() { if (fitQ) return; fitQ = requestAnimationFrame(() => { fitQ = null; [...items.values()].forEach((x) => x.kind === 'note' && !(st.editing && st.editing.id === x.id) && fitNote(x)); }); }
   function startEdit(id, el) {
     if (!el) return;
-    el.oninput = () => fitNote(items.get(id));
+    const refsOk = el.dataset.field === 'text' && ['note', 'title'].includes(items.get(id)?.kind) && canEdit;
+    el.oninput = () => { fitNote(items.get(id)); if (refsOk) slashCheck(id, el); };
+    el.onkeydown = (e) => { if (refsOk) { slashKey(e, id, el); if (!e.defaultPrevented) refKey(e, id, el); } };
     st.editing = { id, el, before: items.get(id) ? snap(items.get(id)) : null }; bar.hidden = true;
     const rich = el.dataset.field === 'text' && ['note', 'title'].includes(items.get(id)?.kind);
     if (rich) el.contentEditable = 'true';
@@ -803,6 +1096,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   }
   function commitEdit() {
     const ed = st.editing; if (!ed) return;
+    slashHide(); ed.el.onkeydown = null;
     st.editing = null; ed.el.contentEditable = 'false'; setTimeout(placeBar);
     const it = items.get(ed.id); if (!it) return;
     if (ed.before) { const b = JSON.stringify(ed.before.data); queueMicrotask(() => { if (JSON.stringify(it.data || {}) !== b) record({ t: 'upd', id: it.id, before: ed.before }); }); }
@@ -818,11 +1112,187 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     it.data = d; save(it, ['data']);
     if (f === 'item' || it.kind === 'board') cardEl(it);
     if (it.kind === 'board' && f === 'title' && d.board_id && !d.link) sb.from('boards').update({ title: text || 'Board' }).eq('id', d.board_id).then(() => {});
+    if (it.kind === 'note' || it.kind === 'title') refreshRefs();
+  }
+
+  // ---------- referências nos textos: /foto e /texto ----------
+  // Num texto do board (nota ou título), escrever / mostra "Fotos" e "Textos"; /foto abre as fotos todas do board para
+  // escolher (como os planos na folha de serviço) e /texto os textos. Fica no texto uma etiqueta (span data-ref="img:id,id"
+  // ou "txt:id") presa aos cartões, não aos nomes; clicar nela abre as fotos ou os textos num pop-up, com "Ir até…" que
+  // leva ao cartão no board. Por agora só dentro do mesmo board.
+  const REF_KEYS = { img: ['foto', 'fotos', 'imagem', 'imagens'], txt: ['texto', 'textos', 'nota', 'notas'] };
+  const REF_LABEL = { img: 'Fotos do board', txt: 'Textos do board' };
+  const textOf = (it) => String(it?.data?.text || '').replace(/\s+/g, ' ').trim();
+  const refParse = (ref) => { const m = String(ref || '').match(/^(img|txt):(.+)$/); return m ? { kind: m[1], ids: m[2].split(',').filter(Boolean) } : null; };
+  function decorateRefs(el) {
+    el.querySelectorAll('span[data-ref]').forEach((s) => {
+      const r = refParse(s.dataset.ref); if (!r) return;
+      const live = r.ids.filter((id) => items.get(id));
+      s.className = `bref${live.length ? '' : ' gone'}`; s.contentEditable = 'false'; s.dataset.ui = 'ref';
+      if (r.kind === 'img') {
+        s.title = live.length ? 'Abrir as fotos' : 'As fotos já não estão no board';
+        const th = live.slice(0, 3).map((id) => { const u = imgSrc(items.get(id)); return u ? `<img src="${esc(u)}" alt="" draggable="false">` : ''; }).join('');
+        s.innerHTML = `${th}<b>${live.length ? `${live.length} ${live.length === 1 ? 'foto' : 'fotos'}` : 'fotos apagadas'}</b>`;
+      } else {
+        s.title = live.length ? 'Abrir o texto' : 'O texto já não está no board';
+        const t = live.length === 1 ? textOf(items.get(live[0])) : '';
+        s.innerHTML = `<i aria-hidden="true">¶</i><b>${esc(live.length === 1 ? (t.length > 30 ? `${t.slice(0, 28)}…` : t || 'Texto') : live.length ? `${live.length} textos` : 'texto apagado')}</b>`;
+      }
+    });
+  }
+  const refreshRefs = () => world.querySelectorAll('.card span[data-ref]').forEach((s) => decorateRefs(s.parentElement || s));
+
+  // o menu que aparece ao escrever /
+  let slash = null;   // { id, el, node, start, end, kinds, i, box }
+  function slashHide() { slash?.box?.remove(); slash = null; }
+  function slashCheck(id, el) {
+    const sel = getSelection(); const node = sel.anchorNode;
+    if (!sel.isCollapsed || !node || node.nodeType !== 3 || !el.contains(node)) return slashHide();
+    const before = node.data.slice(0, sel.anchorOffset);
+    const m = before.match(/(^|[\s\u00a0])\/([\p{L}]{0,12})$/u);
+    if (!m) return slashHide();
+    const word = m[2].toLowerCase();
+    const kinds = Object.keys(REF_KEYS).filter((k) => REF_KEYS[k].some((w) => w.startsWith(word)));
+    if (!kinds.length) return slashHide();
+    const start = sel.anchorOffset - word.length - 1, end = sel.anchorOffset;
+    const exact = Object.keys(REF_KEYS).find((k) => REF_KEYS[k].includes(word) && (word.length >= 4));
+    slashHide();
+    slash = { id, el, node, start, end, kinds, i: 0 };
+    if (exact) return slashPick(exact);
+    // menu por baixo do cursor
+    const rr = document.createRange(); rr.setStart(node, start); rr.setEnd(node, end);
+    const rc = rr.getBoundingClientRect(), rb = root.getBoundingClientRect();
+    const box = document.createElement('div'); box.className = 'bref-menu'; box.setAttribute('role', 'listbox');
+    box.innerHTML = kinds.map((k, i) => `<button type="button" role="option" data-k="${k}" aria-selected="${i === 0}">${k === 'img' ? ICON.image : '<i aria-hidden="true">¶</i>'}<span><b>/${REF_KEYS[k][0]}</b> ${REF_LABEL[k]}</span></button>`).join('');
+    box.style.left = `${Math.max(4, rc.left - rb.left)}px`; box.style.top = `${rc.bottom - rb.top + 6}px`;
+    box.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); });
+    box.querySelectorAll('[data-k]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); slashPick(b.dataset.k); }));
+    root.appendChild(box); slash.box = box;
+  }
+  function slashKey(e, id, el) {
+    if (!slash?.box) return;
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); slashHide(); return; }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault(); slash.i = (slash.i + (e.key === 'ArrowDown' ? 1 : -1) + slash.kinds.length) % slash.kinds.length;
+      slash.box.querySelectorAll('[data-k]').forEach((b, i) => b.setAttribute('aria-selected', i === slash.i)); return;
+    }
+    if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); slashPick(slash.kinds[slash.i]); }
+  }
+  async function slashPick(kind) {
+    const s = slash; if (!s) return;
+    slash.box?.remove(); slash = null;
+    // o sítio onde se escreveu /foto (vale mesmo que o cartão perca o foco enquanto se escolhe)
+    const rng = document.createRange();
+    try { rng.setStart(s.node, Math.max(0, s.start)); rng.setEnd(s.node, Math.min(s.node.length, s.end)); } catch { return; }
+    const ids = await pickRefs(kind, s.id);
+    if (!ids?.length || !s.el.isConnected) { s.el.focus(); const sel = getSelection(); sel.removeAllRanges(); const c = rng.cloneRange(); c.collapse(false); sel.addRange(c); return; }
+    if (!(st.editing && st.editing.el === s.el)) startEdit(s.id, s.el);
+    rng.deleteContents();
+    const chip = document.createElement('span'); chip.dataset.ref = `${kind}:${ids.join(',')}`; chip.textContent = kind === 'img' ? `${ids.length} fotos` : 'texto';
+    const sp = document.createTextNode('\u00a0');
+    rng.insertNode(sp); rng.insertNode(chip);
+    decorateRefs(s.el);
+    s.el.focus();
+    const sel = getSelection(); sel.removeAllRanges(); const c = document.createRange(); c.setStartAfter(sp); c.collapse(true); sel.addRange(c);
+    fitNote(items.get(s.id));
+  }
+
+  // apagar uma etiqueta: Backspace logo a seguir (ou Delete logo antes), o × dela a escrever, ou "Tirar do texto" no pop-up
+  function refKey(e, id, el) {
+    if (e.key !== 'Backspace' && e.key !== 'Delete') return;
+    const sel = getSelection(); if (!sel.isCollapsed || !sel.anchorNode || !el.contains(sel.anchorNode)) return;
+    const n = sel.anchorNode, o = sel.anchorOffset, back = e.key === 'Backspace';
+    let near = null;
+    if (n.nodeType === 3) near = back ? (o === 0 ? n.previousSibling : null) : (o === n.length ? n.nextSibling : null);
+    else near = n.childNodes[back ? o - 1 : o] || null;
+    if (!near || near.nodeType !== 1 || !near.matches?.('span[data-ref]')) return;
+    e.preventDefault(); e.stopPropagation(); removeRef(items.get(id), near);
+  }
+  function removeRef(it, chip) {
+    const el = chip?.closest('.txt'); if (!el || !it || !canEdit) return;
+    const editing = st.editing && st.editing.el === el;
+    if (!editing) { if (blocked(it.id)) return; record({ t: 'upd', id: it.id, before: snap(it) }); }
+    const nb = chip.nextSibling; if (nb?.nodeType === 3 && nb.data.startsWith('\u00a0')) nb.data = nb.data.slice(1);
+    const place = editing ? document.createRange() : null;
+    if (place) { place.setStartBefore(chip); place.collapse(true); }
+    chip.remove();
+    if (editing) { const sel = getSelection(); sel.removeAllRanges(); sel.addRange(place); fitNote(it); return; }   // grava-se ao acabar de escrever
+    const d = { ...(it.data || {}) }; d.text = el.innerText.replace(/\n$/, '');
+    const html = cleanHtml(el.innerHTML);
+    if (/<(b|strong|i|em|u|s|strike|span)\b/i.test(html)) d.html = html; else delete d.html;
+    it.data = d; save(it, ['data']); cardEl(it);
+    toast('Etiqueta tirada do texto.');
+  }
+
+  // escolher fotos ou textos do board (por colunas, como no board)
+  function pickRefs(kind, self) {
+    return new Promise((resolve) => {
+      const img = kind === 'img';
+      const list = [...items.values()].filter((x) => (img ? x.kind === 'image' && (x.data?.path || x.data?.thumb) : (x.kind === 'note' || x.kind === 'title') && x.id !== self && textOf(x)));
+      if (!list.length) { toast(img ? 'Ainda não há fotos neste board.' : 'Ainda não há outros textos neste board.'); resolve(null); return; }
+      const pos = (a, b) => (Math.abs(a.y - b.y) > 40 ? a.y - b.y : a.x - b.x);
+      const cols = [...items.values()].filter((c) => c.kind === 'column').sort(pos);
+      const groups = [...cols.map((c) => ({ title: c.data?.title || 'Coluna', list: list.filter((x) => x.data?.col === c.id).sort((a, b) => (a.data.ci ?? 0) - (b.data.ci ?? 0)) })),
+        { title: cols.length ? 'Fora das colunas' : '', list: list.filter((x) => !x.data?.col || !items.get(x.data.col)).sort(pos) }].filter((g) => g.list.length);
+      if (groups.length === 1 && !groups[0].list[0].data?.col) groups[0].title = '';   // tudo fora das colunas: sem título
+      const one = (x) => (img
+        ? `<label class="cs-pi"><input type="checkbox" value="${x.id}"><span class="cs-pimg"><img src="${esc(imgSrc(x) || '')}" alt="" loading="lazy"></span>${x.data?.caption ? `<span class="cs-pt">${esc(x.data.caption)}</span>` : ''}</label>`
+        : `<label class="cs-pi"><input type="checkbox" value="${x.id}"><span class="cs-pt bref-pt">${esc(textOf(x).slice(0, 180))}${textOf(x).length > 180 ? '…' : ''}</span></label>`);
+      let done = false;
+      const m = modal(`<h2>${REF_LABEL[kind]}</h2><p class="muted small">Escolhe ${img ? 'as fotos' : 'os textos'} para pôr no texto. Clicar na etiqueta abre-${img ? 'as' : 'os'} em grande, com um botão para ir até ${img ? 'elas' : 'eles'} no board.</p>
+        <div class="cs-pick ${img ? 'is-grid' : ''}" data-refpick>${groups.map((g) => `<fieldset>${g.title ? `<legend><label><input type="checkbox" data-all> ${esc(g.title)}</label></legend>` : ''}<div class="cs-pl">${g.list.map(one).join('')}</div></fieldset>`).join('')}</div>
+        <div class="row end"><button type="button" class="btn ghost" data-close>Cancelar</button><button type="button" class="btn primary" data-ok>Pôr no texto</button></div>`, { wide: true, onClose: () => { if (!done) resolve(null); } });
+      m.el.querySelectorAll('[data-all]').forEach((a) => a.addEventListener('change', () => a.closest('fieldset').querySelectorAll('input[value]').forEach((c) => (c.checked = a.checked))));
+      m.el.querySelector('[data-ok]').addEventListener('click', () => {
+        const ids = [...m.el.querySelectorAll('input[value]:checked')].map((c) => c.value);
+        done = true; m.close(); resolve(ids.length ? ids : null);
+      });
+    });
+  }
+
+  // clicar na etiqueta: as fotos ou os textos em grande, cada um com "Ir até…"
+  function openRef(ref, chip, owner) {
+    const r = refParse(ref); if (!r) return;
+    const img = r.kind === 'img';
+    const live = r.ids.map((id) => items.get(id)).filter(Boolean), gone = r.ids.length - live.length;
+    const n = live.length;
+    const m = modal(`<h2>${img ? (n === 1 ? 'Foto' : `Fotos (${n})`) : (n === 1 ? 'Texto' : `Textos (${n})`)}</h2>
+      ${gone ? `<p class="muted small">${gone} ${img ? (gone === 1 ? 'foto já não está' : 'fotos já não estão') : (gone === 1 ? 'texto já não está' : 'textos já não estão')} no board.</p>` : ''}
+      <div class="bref-pop ${img ? 'is-img' : 'is-txt'}${n === 1 ? ' one' : ''}">${live.map((x) => (img
+        ? `<figure><img src="${esc(imgSrc(x) || '')}" alt="${esc(x.data?.caption || '')}" data-full="${esc(x.data?.path || '')}">${x.data?.caption ? `<figcaption>${esc(x.data.caption)}</figcaption>` : ''}<button type="button" class="btn ghost sm" data-goto="${x.id}">Ir até à foto</button></figure>`
+        : `<article><div class="bref-txt" style="${fmtStyle(x.kind, x.data?.fmt)}">${x.data?.html ? cleanHtml(x.data.html) : esc(x.data?.text || '')}</div><button type="button" class="btn ghost sm" data-goto="${x.id}">Ir até ao texto</button></article>`)).join('')}</div>
+      <div class="row between wrap-gap">${canEdit && chip && owner ? '<button type="button" class="btn ghost danger-text" data-unref>Tirar do texto</button>' : '<span></span>'}<button type="button" class="btn ghost" data-close>Fechar</button></div>`, { wide: true });
+    m.el.querySelector('[data-unref]')?.addEventListener('click', () => { m.close(); removeRef(owner, chip); });
+    decorateRefs(m.el);
+    // as fotos em tamanho grande (a miniatura aparece logo; a grande substitui-a quando chega)
+    m.el.querySelectorAll('img[data-full]').forEach(async (im) => { const pth = im.dataset.full; if (!pth) return; const u = urls[pth] || await signedUrl(pth).catch(() => null); if (u && im.isConnected) im.src = u; });
+    m.el.querySelectorAll('[data-goto]').forEach((b) => b.addEventListener('click', () => { m.close(); goTo(b.dataset.goto); }));
+  }
+  // levar o board até um cartão (centrado, com zoom para se ver bem) e destacá-lo por um momento
+  function goTo(id) {
+    const it = items.get(id); if (!it) return;
+    if (st.editing) commitEdit();
+    const col = it.data?.col && items.get(it.data.col);
+    if (col && isFolded(col.id)) toggleFold(col);
+    const r = stage.getBoundingClientRect();
+    const k = Math.max(0.25, Math.min(1.2, (r.width * 0.6) / Math.max(1, it.w), (r.height * 0.6) / Math.max(1, it.h)));
+    const to = { k, x: r.width / 2 - (it.x + it.w / 2) * k, y: r.height / 2 - (it.y + it.h / 2) * k };
+    const from = { ...st.view }, t0 = performance.now(), D = 420;
+    const step = (t) => {
+      const u = Math.min(1, (t - t0) / D), e = 1 - Math.pow(1 - u, 3);
+      st.view = { k: from.k + (to.k - from.k) * e, x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e }; applyView();
+      if (u < 1) { requestAnimationFrame(step); return; }
+      select(id);
+      const el = world.querySelector(`[data-id="${id}"]`);
+      if (el) { el.classList.remove('ref-flash'); void el.offsetWidth; el.classList.add('ref-flash'); setTimeout(() => el.classList.remove('ref-flash'), 1800); }
+    };
+    requestAnimationFrame(step);
   }
 
   // ---------- botões dentro dos cartões ----------
   async function onUi(btn, it) {
     if (btn.dataset.ui === 'colfold') return toggleFold(it);
+    if (btn.dataset.ui === 'ref') return openRef(btn.dataset.ref, btn, it);
     if (!['link', 'media', 'play', 'openboard', 'decomp', 'cover'].includes(btn.dataset.ui)) mark(it, 'ui-' + btn.dataset.ui);
     const d = { ...(it.data || {}) }; const i = +btn.dataset.i;
     switch (btn.dataset.ui) {
@@ -860,8 +1330,14 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
 
   // ---------- rato, dedos e trackpad ----------
   stage.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 1) return;
     st.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    // mexer a vista: botão do meio, ou espaço + arrastar (em qualquer sítio)
+    if ((e.pointerType === 'mouse' && e.button === 1) || st.space) {
+      e.preventDefault(); st.drag = { mode: 'pan', sx: e.clientX, sy: e.clientY, vx: st.view.x, vy: st.view.y }; stage.classList.add('panning'); return;
+    }
+    // vários cartões selecionados: a pega do canto muda o tamanho de todos
+    if (e.target.closest('[data-mrs]') && st.multi.size > 1) { e.preventDefault(); startMulti('mscale', e); return; }
     if (st.pointers.size === 2) {
       const [a, b] = [...st.pointers.values()];
       st.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), k: st.view.k, cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, vx: st.view.x, vy: st.view.y };
@@ -871,14 +1347,46 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     const ui = e.target.closest('[data-ui]');
     if (st.editing && e.target.closest('.txt') === st.editing.el) return;
     if (st.editing) commitEdit();
+    if (e.target.closest('[data-blinkx]')) { e.preventDefault(); removeLink(links.get(st.lsel)); return; }
+    // modo "Seta": o primeiro cartão é a origem, o segundo o destino; arrastar no vazio continua a mexer a vista
+    if (st.linking && card) {
+      e.preventDefault();
+      const c = items.get(card.dataset.id); if (!c) return;
+      if (!st.linking.from) { st.linking.from = c.id; select(c.id); setLinkHint(); lnSoon(); return; }
+      if (c.id === st.linking.from) return;
+      const from = st.linking.from; stopLink(); select(null); addLink(from, c.id); return;
+    }
+    const lnk = !card && (e.target.closest('[data-blink]') || (e.target.closest('[data-blinkh]') && { dataset: { blink: st.lsel } }));
+    if (lnk && !st.linking) {
+      e.preventDefault(); const l = links.get(lnk.dataset.blink); if (!l) return;
+      if (st.lsel !== l.id) selectLink(l.id);
+      if (canEdit) st.drag = { mode: 'bend', id: l.id, before: JSON.parse(JSON.stringify(l.data || {})), sx: e.clientX, sy: e.clientY, moved: false };
+      return;
+    }
     if (ui) return;
     if (!card) {
-      select(null);
-      st.drag = { mode: 'pan', sx: e.clientX, sy: e.clientY, vx: st.view.x, vy: st.view.y };
-      stage.classList.add('panning');
+      const keep = e.shiftKey ? new Set(st.multi.size ? st.multi : st.sel ? [st.sel] : []) : null;
+      if (!st.linking) select(null);
+      if (st.lsel) { st.lsel = null; lnSoon(); }
+      if (e.pointerType !== 'touch' && !st.linking && canEdit) {
+        const r = stage.getBoundingClientRect();
+        const box = document.createElement('div'); box.className = 'sel-box'; stage.appendChild(box);
+        st.drag = { mode: 'box', sx: e.clientX, sy: e.clientY, r, box, keep: keep || new Set(), moved: false };
+      } else {
+        st.drag = { mode: 'pan', sx: e.clientX, sy: e.clientY, vx: st.view.x, vy: st.view.y, cancelLink: !!st.linking };
+        stage.classList.add('panning');
+      }
     } else {
       const it = items.get(card.dataset.id); if (!it) return;
       if (blocked(it.id)) { e.preventDefault(); return; }
+      // Shift + clique junta ou tira do grupo; arrastar um cartão do grupo leva o grupo todo
+      const inCol = it.kind !== 'column' && it.data?.col && items.get(it.data.col);
+      if (e.shiftKey && canEdit && !inCol && !e.target.closest('[data-rs]')) {
+        const set = new Set(st.multi.size ? st.multi : st.sel && !(items.get(st.sel)?.data?.col && items.get(st.sel)?.kind !== 'column') ? [st.sel] : []);
+        if (set.has(it.id)) set.delete(it.id); else set.add(it.id);
+        setMulti(set); e.preventDefault(); return;
+      }
+      if (st.multi.has(it.id) && st.multi.size > 1 && canEdit && !e.target.closest('[data-rs]')) { e.preventDefault(); startMulti('mmove', e); return; }
       select(it.id);
       if (it.kind !== 'column' && it.z < maxZ()) { it.z = maxZ() + 1; card.style.zIndex = it.z; save(it, ['z']); }
       const rs = e.target.closest('[data-rs]');
@@ -888,33 +1396,39 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     e.preventDefault();
   });
   const onMove = (e) => {
+    // o rato foi largado fora da janela (ou num sítio que não avisou): acaba o arrasto em vez de ficar agarrado ao rato
+    if (st.drag && e.pointerType === 'mouse' && !(e.buttons & 5)) { end(e); return; }
     if (st.pointers.has(e.pointerId)) st.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (st.pinch && st.pointers.size === 2) {
       const [a, b] = [...st.pointers.values()];
       const d = Math.hypot(a.x - b.x, a.y - b.y); const p = st.pinch;
-      const k2 = Math.max(0.1, Math.min(4, p.k * (d / p.d)));
+      const k2 = Math.max(ZMIN, Math.min(ZMAX, p.k * (d / p.d)));
       const r = stage.getBoundingClientRect(); const cx = (a.x + b.x) / 2 - r.left, cy = (a.y + b.y) / 2 - r.top;
       const wx = (p.cx - r.left - p.vx) / p.k, wy = (p.cy - r.top - p.vy) / p.k;
       st.view = { k: k2, x: cx - wx * k2, y: cy - wy * k2 }; applyView(); return;
     }
+    if (st.linking?.from && e.pointerType === 'mouse') { st.linking.pt = stage.contains(e.target) ? toWorld(e.clientX, e.clientY) : null; lnSoon(); }
     const g = st.drag; if (!g) return;
     const dx = e.clientX - g.sx, dy = e.clientY - g.sy;
+    if (g.mode === 'bend') { const l = links.get(g.id); if (!l) return; if (!g.moved && Math.abs(dx) + Math.abs(dy) < 4) return; g.moved = true; setBend(l, bendAt(l, toWorld(e.clientX, e.clientY)), false); return; }
     if (g.mode === 'pan') { st.view.x = g.vx + dx; st.view.y = g.vy + dy; applyView(); return; }
+    if (g.mode === 'box' || g.mode === 'mmove' || g.mode === 'mscale') { multiMove(g, e, dx, dy); return; }
     const it = items.get(g.id); if (!it) return;
     if (Math.abs(dx) + Math.abs(dy) > 3) g.moved = true;
     const k = st.view.k; const el = world.querySelector(`[data-id="${it.id}"]`);
     if (g.mode === 'move') {
-      it.x = Math.round(g.ox + dx / k); it.y = Math.round(g.oy + dy / k); el.style.left = it.x + 'px'; el.style.top = it.y + 'px';
-      if (g.mem) g.mem.forEach(({ m, x, y }) => { m.x = x + (it.x - g.ox); m.y = y + (it.y - g.oy); const me = world.querySelector(`[data-id="${m.id}"]`); if (me) { me.style.left = m.x + 'px'; me.style.top = m.y + 'px'; } });
+      it.x = Math.round(g.ox + dx / k); it.y = Math.round(g.oy + dy / k); el.style.left = it.x / ck(it) + 'px'; el.style.top = it.y / ck(it) + 'px';
+      if (g.mem) g.mem.forEach(({ m, x, y }) => { m.x = x + (it.x - g.ox); m.y = y + (it.y - g.oy); const me = world.querySelector(`[data-id="${m.id}"]`); if (me) { me.style.left = m.x / ck(m) + 'px'; me.style.top = m.y / ck(m) + 'px'; } });
       else if (g.moved) { const c = colUnder(it, toWorld(e.clientX, e.clientY)); world.querySelectorAll('.k-column.col-drop').forEach((x) => x.dataset.id !== c?.id && x.classList.remove('col-drop')); if (c) world.querySelector(`[data-id="${c.id}"]`)?.classList.add('col-drop'); }
-      placeBar();
+      placeBar(); if (links.size) lnSoon();
     }
     else {
-      const [mw, mh] = MIN[it.kind] || [80, 60];
+      const [mw, mh] = (MIN[it.kind] || [80, 60]).map((v) => v * ck(it));
       let w = Math.max(mw, g.ow + dx / k), h = Math.max(mh, g.oh + dy / k);
       if (it.kind === 'image' && it.data?.w) h = w / (cropAspect(it.data.crop, it.data.w, it.data.h) || it.data.w / it.data.h);
-      it.w = Math.round(w); it.h = Math.round(h); el.style.width = it.w + 'px'; el.style.height = it.h + 'px';
+      it.w = Math.round(w); it.h = Math.round(h); el.style.width = it.w / ck(it) + 'px'; el.style.height = it.h / ck(it) + 'px';
       if (it.kind === 'column') layoutCol(it, false);
+      if (links.size) lnSoon();
     }
   };
   window.addEventListener('pointermove', onMove);
@@ -922,7 +1436,10 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     st.pointers.delete(e.pointerId);
     if (st.pointers.size < 2) st.pinch = null;
     const g = st.drag; st.drag = null; stage.classList.remove('panning');
+    if (g?.cancelLink && st.linking && e?.clientX != null && Math.abs(e.clientX - g.sx) + Math.abs(e.clientY - g.sy) < 5) { stopLink(); return; }
     if (!g || g.mode === 'pan') return;
+    if (g.mode === 'box' || g.mode === 'mmove' || g.mode === 'mscale') { multiEnd(g); return; }
+    if (g.mode === 'bend') { const l = links.get(g.id); if (l && g.moved && (+l.data?.bend || 0) !== (+g.before.bend || 0)) { record({ t: 'lupd', id: l.id, before: g.before }); setBend(l, +l.data.bend || 0, true); } lnSoon(); return; }
     const it = items.get(g.id); if (!it) return;
     world.querySelectorAll('.k-column.col-drop').forEach((x) => x.classList.remove('col-drop'));
     if (g.moved) {
@@ -934,8 +1451,15 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   };
   window.addEventListener('pointerup', end);
   window.addEventListener('pointercancel', end);
+  const onLeaveStage = () => { if (st.linking?.pt) { st.linking.pt = null; lnSoon(); } };
+  stage.addEventListener('pointerleave', onLeaveStage);
+  const onBlurDrag = () => { if (st.drag) end({}); };
+  window.addEventListener('blur', onBlurDrag);
 
   stage.addEventListener('dblclick', (e) => {
+    if (st.linking || e.target.closest('[data-blinkx]')) return;
+    const lnk = e.target.closest('[data-blink], [data-blinkh]');
+    if (lnk) { const l = links.get(lnk.dataset.blink || st.lsel); if (l && canEdit && l.data?.bend) { record({ t: 'lupd', id: l.id, before: JSON.parse(JSON.stringify(l.data)) }); setBend(l, 0, true); } return; }
     const card = e.target.closest('.card'); if (!card) { add('note').then(() => {}); return; }
     const it = items.get(card.dataset.id); if (!it) return;
     if (blocked(it.id)) return;
@@ -946,8 +1470,10 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   });
   stage.addEventListener('click', (e) => {
     const ui = e.target.closest('[data-ui]'); if (!ui) return;
+    if (st.linking) { e.preventDefault(); return; }
     const card = ui.closest('.card'); const it = card && items.get(card.dataset.id); if (!it) return;
-    if (!['link', 'media', 'play', 'openboard'].includes(ui.dataset.ui) && blocked(it.id)) { e.preventDefault(); return; }
+    if (!['link', 'media', 'play', 'openboard', 'ref'].includes(ui.dataset.ui) && blocked(it.id)) { e.preventDefault(); return; }
+    if (ui.dataset.ui === 'ref' && st.editing?.el?.contains(ui) && e.clientX >= ui.getBoundingClientRect().right - 22) { e.preventDefault(); removeRef(it, ui); return; }
     if (ui.dataset.ui !== 'link') e.preventDefault();
     onUi(ui, it);
   });
@@ -1128,6 +1654,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     }
     if (st.editing && e.key === 'Enter' && st.editing.el.dataset.field !== 'text' && !e.shiftKey) { e.preventDefault(); commitEdit(); return; }
     if (typing) return;
+    if (e.key === ' ') { e.preventDefault(); if (!st.space) { st.space = true; stage.classList.add('space-pan'); } return; }
     const mod = e.ctrlKey || e.metaKey;
     if (mod && !e.altKey && (e.key.toLowerCase() === 'z' || e.key.toLowerCase() === 'y')) { e.preventDefault(); if (e.key.toLowerCase() === 'y' || e.shiftKey) redo(); else undo(); return; }
     if (mod && (e.key === '=' || e.key === '+')) { e.preventDefault(); zoomBy(1.2); }
@@ -1143,6 +1670,16 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     } else if (mod && e.key.toLowerCase() === 'd' && st.sel) {
       e.preventDefault(); const it = items.get(st.sel); if (!it || it.kind === 'board') return;
       create(it.kind, { x: it.x + it.w / 2 + 30, y: it.y + it.h / 2 + 30 }, JSON.parse(JSON.stringify(it.data)), [it.w, it.h]);
+    } else if (e.key === 'Escape' && (st.linking || st.lsel)) {
+      e.preventDefault(); if (st.linking) stopLink(); else { st.lsel = null; lnSoon(); }
+    } else if ((e.key === 'Delete' || e.key === 'Backspace') && st.multi.size > 1 && canEdit) {
+      e.preventDefault(); removeMulti();
+    } else if (mod && e.key.toLowerCase() === 'a' && canEdit) {
+      e.preventDefault(); setMulti([...items.values()].map((x) => x.id));
+    } else if (e.key === 'Escape' && st.multi.size) {
+      e.preventDefault(); select(null);
+    } else if ((e.key === 'Delete' || e.key === 'Backspace') && st.lsel && canEdit) {
+      e.preventDefault(); removeLink(links.get(st.lsel));
     } else if ((e.key === 'Delete' || e.key === 'Backspace') && st.sel) {
       // apaga o cartão selecionado, mesmo que o foco tenha ficado num botão da barra
       e.preventDefault(); const it = items.get(st.sel); if (!it) return;
@@ -1156,6 +1693,9 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     }
   };
   document.addEventListener('keydown', onKey);
+  const onKeyUp = (e) => { if (e.key === ' ' && st.space) { st.space = false; stage.classList.remove('space-pan'); } };
+  const onBlurWin = () => { st.space = false; stage.classList.remove('space-pan'); };
+  document.addEventListener('keyup', onKeyUp); window.addEventListener('blur', onBlurWin);
 
   // ---------- desfazer um board aqui (ou copiar o conteúdo de outro board) ----------
   // Mostra primeiro onde os elementos vão ficar (uma pré-visualização que se arrasta), sem tapar o que já cá está.
@@ -1165,12 +1705,14 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   async function decompose(srcId, card) {
     if (dc) dc.cancel();
     if (srcId === boardId) return toast('Não dá para copiar um board para dentro dele próprio.');
-    const [{ data: src }, { data: rows, error }] = await Promise.all([
+    const [{ data: src }, { data: allRows, error }] = await Promise.all([
       sb.from('boards').select('id, title, kind, parent_id, data, project_id, group_id, position, created_by, visible_to').eq('id', srcId).maybeSingle(),
       sb.from('board_items').select('*').eq('board_id', srcId),
     ]);
     if (error) return toast(error.message);
-    if (!rows?.length) return toast(`O board «${src?.title || 'Board'}» está vazio: não há nada para passar.`);
+    // as setas passam também, ligadas às cópias dos cartões (não contam para o tamanho nem para a pré-visualização)
+    const rows = (allRows || []).filter((r) => r.kind !== 'arrow'), lrows = (allRows || []).filter((r) => r.kind === 'arrow');
+    if (!rows.length) return toast(`O board «${src?.title || 'Board'}» está vazio: não há nada para passar.`);
     const nu = await signedUrls(rows.filter((r) => r.kind === 'image' || r.kind === 'audio').map((r) => r.data?.path).concat(rows.filter((r) => r.kind === 'board').map((r) => r.data?.cover)));
     urls = { ...urls, ...nu };
     const bx = Math.min(...rows.map((r) => r.x)), by = Math.min(...rows.map((r) => r.y));
@@ -1217,11 +1759,13 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
       if (!ok) return;
       if (hits(gx, gy) && !(await confirmBox('Os elementos vão ficar por cima de outros. Colocar mesmo assim?', 'Colocar'))) return decompose(srcId, card);
       const z0 = maxZ() + 1, zMin = Math.min(...rows.map((r) => r.z));
+      const nid = new Map(rows.map((r) => [r.id, crypto.randomUUID()]));
       const copies = rows.map((r) => {
         const d = JSON.parse(JSON.stringify(r.data || {}));
         if (r.kind === 'board') d.link = true; // um board dentro do outro passa como ligação (não se apaga com o cartão)
-        return { id: crypto.randomUUID(), board_id: boardId, kind: r.kind, x: gx + (r.x - bx), y: gy + (r.y - by), w: r.w, h: r.h, z: z0 + (r.z - zMin), data: d };
-      });
+        if (d.col) d.col = nid.get(d.col) || undefined; // cartões dentro de colunas ficam na cópia da coluna
+        return { id: nid.get(r.id), board_id: boardId, kind: r.kind, x: gx + (r.x - bx), y: gy + (r.y - by), w: r.w, h: r.h, z: z0 + (r.z - zMin), data: d };
+      }).concat(lrows.filter((l) => nid.has(l.data?.from) && nid.has(l.data?.to)).map((l) => ({ id: crypto.randomUUID(), board_id: boardId, kind: 'arrow', x: 0, y: 0, w: 0, h: 0, z: 0, data: { ...l.data, from: nid.get(l.data.from), to: nid.get(l.data.to) } })));
       const { error: e1 } = await sb.from('board_items').insert(copies);
       if (e1) return toast('Não foi possível copiar: ' + e1.message);
       const op = { t: 'decomp', copies, card: card ? rowOf(card) : null, src: null, srcItems: null };
@@ -1234,12 +1778,13 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
             sb.from('board_items').select('id', { count: 'exact', head: true }).eq('kind', 'board').eq('data->>board_id', src.id),
             sb.from('boards').select('id', { count: 'exact', head: true }).eq('parent_id', src.id),
           ]);
-          if (!elsewhere && !kids) { const { error: e2 } = await sb.from('boards').delete().eq('id', src.id); if (!e2) { op.src = src; op.srcItems = rows; } }
+          if (!elsewhere && !kids) { const { error: e2 } = await sb.from('boards').delete().eq('id', src.id); if (!e2) { op.src = src; op.srcItems = allRows; } }
         }
       }
-      copies.forEach((c) => { items.set(c.id, { ...c }); cardEl(items.get(c.id)); });
+      copies.forEach(putRow);
+      const nCards = rows.length;
       record(op);
-      toast(`${copies.length} ${copies.length === 1 ? 'elemento passou' : 'elementos passaram'} para este board. Ctrl+Z para desfazer.`);
+      toast(`${nCards} ${nCards === 1 ? 'elemento passou' : 'elementos passaram'} para este board. Ctrl+Z para desfazer.`);
     }
     ui.querySelector('[data-dcx]').addEventListener('click', () => finish(false));
     ui.querySelector('[data-dcok]').addEventListener('click', () => finish(true));
@@ -1248,24 +1793,24 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   async function applyDecomp(op, dir) {
     if (dir === 'undo') {
       const ids = op.copies.map((c) => c.id);
-      ids.forEach((id) => { items.delete(id); world.querySelector(`[data-id="${id}"]`)?.remove(); });
+      ids.forEach(dropRow);
       if (ids.includes(st.sel)) { st.sel = null; placeBar(); }
       await sb.from('board_items').delete().in('id', ids);
       if (op.src) { const { error } = await sb.from('boards').insert(op.src); if (!error && op.srcItems?.length) await sb.from('board_items').insert(op.srcItems); }
       if (op.card) { const { error } = await sb.from('board_items').insert(op.card); if (!error || /duplicate/i.test(error.message)) { items.set(op.card.id, { ...op.card }); cardEl(items.get(op.card.id)); } }
     } else {
       const { error } = await sb.from('board_items').insert(op.copies); if (error && !/duplicate/i.test(error.message)) { toast(error.message); return null; }
-      op.copies.forEach((c) => { items.set(c.id, { ...c }); cardEl(items.get(c.id)); });
+      op.copies.forEach(putRow);
       if (op.card) { items.delete(op.card.id); world.querySelector(`[data-id="${op.card.id}"]`)?.remove(); await sb.from('board_items').delete().eq('id', op.card.id); }
       if (op.src) await sb.from('boards').delete().eq('id', op.src.id);
     }
     return op;
   }
 
-  async function remove(it) {
-    if (it.kind !== 'board') record({ t: 'del', row: rowOf(it) });
+  async function remove(it, { quiet = false } = {}) {
+    if (it.kind !== 'board' && !quiet) record({ t: 'del', row: rowOf(it) });
     const mem = it.kind === 'column' ? members(it.id) : [];
-    items.delete(it.id); world.querySelector(`[data-id="${it.id}"]`)?.remove(); st.sel = null; placeBar();
+    items.delete(it.id); world.querySelector(`[data-id="${it.id}"]`)?.remove(); st.sel = null; placeBar(); lnSoon(); refreshRefs();
     if (it.kind === 'image') { pals.delete(it.id); notifyFlt(); }
     mem.forEach((m) => { const d = { ...(m.data || {}) }; delete d.col; delete d.ci; m.data = d; save(m, ['data']); });
     if (it.data?.col) layoutCol(items.get(it.data.col));
@@ -1274,6 +1819,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     if (it.kind === 'board' && it.data?.board_id && !it.data.link) await sb.from('boards').delete().eq('id', it.data.board_id);
     // imagens e áudio: o ficheiro só é apagado ao sair do board, para o Ctrl+Z poder trazer o cartão de volta
     if ((it.kind === 'image' || it.kind === 'audio') && it.data?.path) pending.set(it.id, it);
+    if (quiet) return;
     if (it.kind !== 'board') undoToast('Apagado.', () => { if (document.body.contains(world)) undo(); }); else toast('Apagado.');
   }
 
@@ -1295,18 +1841,21 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   // ---------- tempo real ----------
   const ch = sb.channel('board-' + boardId)
     .on('postgres_changes', { event: 'INSERT', schema: DB_SCHEMA, table: 'board_items', filter: `board_id=eq.${boardId}` }, async ({ new: row }) => {
-      if (items.has(row.id)) return;
+      if (items.has(row.id) || links.has(row.id)) return;
+      if (row.kind === 'arrow') { links.set(row.id, row); lnSoon(); return; }
       if ((row.kind === 'image' || row.kind === 'audio') && row.data?.path) urls = { ...urls, ...(await signedUrls([row.data.path])) };
       items.set(row.id, row); cardEl(row); if (row.kind === 'image') notifyFlt();
     })
     .on('postgres_changes', { event: 'UPDATE', schema: DB_SCHEMA, table: 'board_items', filter: `board_id=eq.${boardId}` }, ({ new: row }) => {
+      if (row.kind === 'arrow') { if (links.has(row.id) && st.drag?.id !== row.id) { links.set(row.id, row); lnSoon(); } return; }
       if (st.drag?.id === row.id || st.editing?.id === row.id || saveT.has(row.id)) return;
       const cur = items.get(row.id); if (!cur) return;
       if (cur.updated_at && row.updated_at && row.updated_at < cur.updated_at) return;
       items.set(row.id, row); cardEl(row); if (row.kind === 'image') { viewerHook?.(row); notifyFlt(); }
     })
     .on('postgres_changes', { event: 'DELETE', schema: DB_SCHEMA, table: 'board_items' }, ({ old }) => {
-      if (old?.id && items.has(old.id)) { items.delete(old.id); pals.delete(old.id); world.querySelector(`[data-id="${old.id}"]`)?.remove(); notifyFlt(); }
+      if (old?.id && links.has(old.id)) { dropRow(old.id); return; }
+      if (old?.id && items.has(old.id)) { items.delete(old.id); pals.delete(old.id); world.querySelector(`[data-id="${old.id}"]`)?.remove(); notifyFlt(); lnSoon(); refreshRefs(); }
     })
     .subscribe();
 
@@ -1380,7 +1929,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     const { data, error } = await sb.from('board_items').select('*').eq('board_id', boardId);
     if (st.dead) return;
     if (error) { toast(error.message); return; }
-    data.forEach((r) => items.set(r.id, r));
+    data.forEach((r) => (r.kind === 'arrow' ? links : items).set(r.id, r));
     const childIds = data.filter((r) => r.kind === 'board' && r.data?.board_id).map((r) => r.data.board_id);
     let firstImgs = [];
     if (childIds.length) { const { data: imgs } = await sb.from('board_items').select('board_id, data, z').in('board_id', childIds).eq('kind', 'image').order('z'); firstImgs = imgs || []; }
@@ -1409,9 +1958,12 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
 
   return {
     add, fit, zoomBy, setZoom, colors: COLORS, undo, redo,
+    // setas: liga/desliga o modo de ligar dois cartões
+    link: () => startLink(), get linking() { return !!st.linking; },
     // coordenadas no board para um ponto do ecrã, ou null se estiver fora do board
     worldAt: (cx, cy) => { const r = stage.getBoundingClientRect(); return cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom ? toWorld(cx, cy) : null; },
     setColor: (c, delay) => setBg(c, delay),
+    setPostit: (on) => setPostit(on),
     get zoom() { return st.view.k; },
     // filtro das imagens (boardfilter.js)
     images: () => images().map((it) => ({ id: it.id, data: it.data })),
@@ -1421,10 +1973,10 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     onFilter: (f) => { fltSubs.add(f); return () => fltSubs.delete(f); },
     scenes: () => scenesP(),
     destroy() {
-      st.dead = true; dc?.cancel(); commitEdit(); flushItems();
+      st.dead = true; dc?.cancel(); commitEdit(); flushItems(); cancelAnimationFrame(lnQ); lnHint?.remove();
       pending.forEach((it) => cleanupFiles(it)); pending.clear(); offLocks && offLocks(); presence?.setCard(null);
-      document.removeEventListener('keydown', onKey); document.removeEventListener('paste', onPaste); document.removeEventListener('pointerdown', onDocDown, true); document.removeEventListener('selectionchange', onSelChange);
-      window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end);
+      document.removeEventListener('keydown', onKey); document.removeEventListener('keyup', onKeyUp); window.removeEventListener('blur', onBlurWin); document.removeEventListener('paste', onPaste); document.removeEventListener('pointerdown', onDocDown, true); document.removeEventListener('selectionchange', onSelChange);
+      window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end); window.removeEventListener('blur', onBlurDrag);
       sb.removeChannel(ch);
     },
   };

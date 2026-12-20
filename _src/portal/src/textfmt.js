@@ -16,7 +16,10 @@ export function loadFonts() {
 }
 // só deixa passar formatação simples (nada de scripts, links ou estilos estranhos)
 const OK_TAGS = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'BR', 'DIV', 'P', 'SPAN', 'FONT', 'UL', 'OL', 'LI']);
-const OK_STYLE = ['color', 'font-weight', 'font-style', 'text-decoration', 'text-decoration-line'];
+const OK_STYLE = ['color', 'background-color', 'font-weight', 'font-style', 'text-decoration', 'text-decoration-line'];
+// cores de realce (marcador): translúcidas, para se lerem em notas claras e escuras
+export const HL_COLORS = [['', 'Sem realce'], ['rgba(255, 214, 10, 0.45)', 'Amarelo'], ['rgba(52, 199, 89, 0.38)', 'Verde'], ['rgba(10, 132, 255, 0.32)', 'Azul'], ['rgba(255, 55, 95, 0.32)', 'Rosa'], ['rgba(255, 149, 0, 0.4)', 'Laranja'], ['rgba(175, 82, 222, 0.34)', 'Roxo']];
+const REF_RE = /^(img|txt):[0-9a-f-]{36}(,[0-9a-f-]{36}){0,59}$/i;
 export function cleanHtml(html) {
   const t = document.createElement('template'); t.innerHTML = html || '';
   const walk = (node) => {
@@ -27,8 +30,10 @@ export function cleanHtml(html) {
       let el = n;
       if (n.tagName === 'FONT') { el = document.createElement('span'); if (n.getAttribute('color')) el.style.color = n.getAttribute('color'); el.append(...n.childNodes); n.replaceWith(el); }
       const keep = OK_STYLE.map((k) => [k, el.style.getPropertyValue(k)]).filter(([, v]) => v);
+      const ref = el.tagName === 'SPAN' ? el.getAttribute('data-ref') : null;   // etiqueta /foto ou /texto do board (board.js)
       [...el.attributes].forEach((a) => el.removeAttribute(a.name));
       keep.forEach(([k, v]) => el.style.setProperty(k, v));
+      if (ref && REF_RE.test(ref)) el.setAttribute('data-ref', ref);
     });
   };
   walk(t.content);
