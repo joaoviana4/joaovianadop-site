@@ -1969,3 +1969,6 @@ body:has(.lm-full) .toast { bottom: 92px; }
 .bln-hint { position: absolute; top: 68px; left: 50%; transform: translateX(-50%); z-index: 30; display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 16px; border-radius: 999px; background: color-mix(in srgb, var(--panel) 94%, transparent); border: 1px solid var(--line); box-shadow: 0 10px 30px rgba(0, 0, 0, .14); font-size: 13.5px; white-space: nowrap; }
 .pv-tools [data-blnk][aria-pressed="true"] { background: color-mix(in srgb, var(--blue) 14%, transparent); color: var(--blue); }
 @media (max-width: 600px) { .bln-hint { top: 66px; left: 12px; right: 12px; transform: none; justify-content: space-between; border-radius: 14px; white-space: normal; font-size: 13px; } }
+
+/* cartões com escala própria (data.k, board.js): a pega de redimensionar mantém o tamanho no ecrã */
+.card .rs { zoom: calc(1 / var(--ck, 1)); }

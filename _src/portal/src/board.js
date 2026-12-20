@@ -8,6 +8,10 @@ const DECOMP_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="
 
 const MIN = { column: [220, 120], note: [140, 80], title: [160, 50], image: [80, 60], palette: [180, 110], list: [180, 120], board: [56, 56], link: [180, 80], video: [240, 170], audio: [220, 110] };
 export const NOTE_ROLES = { desc: 'Descrição', goal: 'Objetivo da cena', info: 'Informações importantes' };
+// zoom do board: de 1% a 500% (como no Miro)
+const ZMIN = 0.01, ZMAX = 5;
+// escala do conteúdo de um cartão (data.k): ao mudar o tamanho de um grupo, letra e fotos crescem ou encolhem com ele, sem limite
+const ck = (it) => { const k = +it?.data?.k; return k > 0 ? k : 1; };
 const SIZE = { column: [300, 150], note: [280, 180], title: [520, 72], palette: [320, 150], list: [280, 220], board: [96, 96], link: [300, 110], video: [480, 316], audio: [340, 128] };
 
 // ---------- formatação de texto (notas, títulos, listas) ----------
@@ -165,7 +169,8 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     world.style.setProperty('--bk', k); // os botões da seta ficam sempre do mesmo tamanho no ecrã
     if (st.lsel) lnSoon();
     stage.style.backgroundPosition = `${x}px ${y}px`;
-    stage.style.backgroundSize = `${96 * k}px ${96 * k}px`;
+    let gs = 96 * k; while (gs < 24) gs *= 4; // muito afastado: a grelha não vira pó
+    stage.style.backgroundSize = `${gs}px ${gs}px`;
     onZoom && onZoom(k);
     placeBar && placeBar();
     clearTimeout(applyView.s); applyView.s = setTimeout(sharpen, 180);
@@ -176,7 +181,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   const toWorld = (cx, cy) => { const r = stage.getBoundingClientRect(); return { x: (cx - r.left - st.view.x) / st.view.k, y: (cy - r.top - st.view.y) / st.view.k }; };
   function zoomAt(cx, cy, factor) {
     const r = stage.getBoundingClientRect();
-    const k2 = Math.max(0.1, Math.min(4, st.view.k * factor));
+    const k2 = Math.max(ZMIN, Math.min(ZMAX, st.view.k * factor));
     const px = cx - r.left, py = cy - r.top;
     st.view.x = px - (px - st.view.x) * (k2 / st.view.k);
     st.view.y = py - (py - st.view.y) * (k2 / st.view.k);
@@ -206,7 +211,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
     items.forEach((it) => { x1 = Math.min(x1, it.x); y1 = Math.min(y1, it.y); x2 = Math.max(x2, it.x + it.w); y2 = Math.max(y2, it.y + it.h); });
     const pad = 120;
-    const k = Math.max(0.1, Math.min(1.1, Math.min(r.width / (x2 - x1 + pad * 2), r.height / (y2 - y1 + pad * 2))));
+    const k = Math.max(ZMIN, Math.min(1.1, Math.min(r.width / (x2 - x1 + pad * 2), r.height / (y2 - y1 + pad * 2))));
     st.view = { k, x: r.width / 2 - ((x1 + x2) / 2) * k, y: r.height / 2 - ((y1 + y2) / 2) * k };
     applyView();
   }
@@ -368,7 +373,8 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     let el = world.querySelector(`[data-id="${it.id}"]`);
     if (!el) { el = document.createElement('div'); el.className = `card k-${it.kind}`; el.dataset.id = it.id; world.appendChild(el); }
     if (it.kind === 'palette') it.w = Math.max(it.w, 28 + (it.data?.colors || []).length * 70 + 40);
-    el.style.cssText = `left:${it.x}px;top:${it.y}px;width:${it.w}px;height:${it.h}px;z-index:${it.z}`;
+    const k = ck(it); // com escala, o cartão desenha-se com zoom e as medidas dividem-se por ela (no ecrã ficam iguais)
+    el.style.cssText = `left:${it.x / k}px;top:${it.y / k}px;width:${it.w / k}px;height:${it.h / k}px;z-index:${it.z}${k !== 1 ? `;zoom:${k};--ck:${k}` : ''}`;
     el.innerHTML = `${inner(it)}<div class="rs" data-rs aria-hidden="true"></div>`;
     if (it.kind === 'note' || it.kind === 'title') decorateRefs(el);
     el.classList.toggle('in-fold', !!(it.data?.col && it.kind !== 'column' && isFolded(it.data.col)));
@@ -396,12 +402,12 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     // imagens antigas sem tamanho guardado: lê-se quando a imagem carregar
     if (!it.data?.w || !it.data?.h) { img?.addEventListener('load', () => { if (!img.naturalWidth) return; it.data = { ...(it.data || {}), w: img.naturalWidth, h: img.naturalHeight }; save(it, ['data'], 400);
       // o cartão passa a ter a proporção da imagem (sem cortes); numa coluna, a coluna volta a arrumar-se
-      if (it.data.col && items.get(it.data.col)) layoutCol(items.get(it.data.col)); else if (!it.data.crop) { const h = Math.round(it.w * img.naturalHeight / img.naturalWidth); if (h && Math.abs(h - it.h) > 2) { it.h = h; el.style.height = h + 'px'; save(it, ['h'], 400); } }
+      if (it.data.col && items.get(it.data.col)) layoutCol(items.get(it.data.col)); else if (!it.data.crop) { const h = Math.round(it.w * img.naturalHeight / img.naturalWidth); if (h && Math.abs(h - it.h) > 2) { it.h = h; el.style.height = h / ck(it) + 'px'; save(it, ['h'], 400); } }
       imageCrop(it, el); }, { once: true }); return; }
     let s0 = null, cc = null;
     const nat = () => ({ w: it.data.w, h: it.data.h });
     cropSliders(fr, {
-      nat, get: () => it.data?.crop, zoom: () => st.view.k,
+      nat, get: () => it.data?.crop, zoom: () => st.view.k * ck(it),
       apply: (c) => { cc = c; fr.querySelector('img').style.cssText = cropImgStyle(c); },
       box: {
         start: () => { mark(it, 'crop'); s0 = { x: it.x, y: it.y, w: it.w, h: it.h }; return { left: Infinity, right: Infinity, top: Infinity }; },
@@ -444,22 +450,26 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   }
   function layoutCol(col, persist = true) {
     if (!col || col.kind !== 'column') return;
-    let y = col.y + COL_HEAD; const w = Math.max(120, col.w - COL_PAD * 2); const changed = new Set();
+    // numa coluna com escala (data.k), as margens e os cartões de dentro seguem a mesma escala
+    const K = ck(col), pad = COL_PAD * K, gap = COL_GAP * K, kch = new Set();
+    let y = col.y + COL_HEAD * K; const w = Math.max(120 * K, col.w - pad * 2); const changed = new Set();
     members(col.id).forEach((m, i) => {
+      const mk = ck(m);
+      if (Math.abs(mk - K) > 0.0001) { const d = { ...(m.data || {}) }; if (K === 1) delete d.k; else d.k = K; m.data = d; if (m.kind !== 'image') m.h = Math.round(m.h * K / mk); kch.add(m); changed.add(m); }
       let h = m.h;
       if (m.kind === 'image' && m.data?.w && m.data?.h) h = Math.round(w / (cropAspect(m.data.crop, m.data.w, m.data.h) || m.data.w / m.data.h));
-      if (m.x !== col.x + COL_PAD || m.y !== y || m.w !== w || m.h !== h) { Object.assign(m, { x: col.x + COL_PAD, y, w, h }); changed.add(m); }
+      if (m.x !== col.x + pad || m.y !== y || m.w !== w || m.h !== h) { Object.assign(m, { x: col.x + pad, y, w, h }); changed.add(m); }
       if (m.z <= col.z) { m.z = col.z + 1 + i; changed.add(m); }
-      y += h + COL_GAP;
+      y += h + gap;
     });
-    let H = Math.max(SIZE.column[1], y - col.y - COL_GAP + COL_PAD + (members(col.id).length ? 0 : 60));
+    let H = Math.max(SIZE.column[1] * K, y - col.y - gap + pad + (members(col.id).length ? 0 : 60 * K));
     if (isFolded(col.id)) { // a altura certa do resumo só se sabe depois de desenhado
       persist = false; col.h = H; cardEl(col);
-      const pk = world.querySelector(`[data-id="${col.id}"] .col-peek`); H = COL_HEAD + (pk ? Math.ceil(pk.offsetHeight) + 2 : 40); col.h = -1;
+      const pk = world.querySelector(`[data-id="${col.id}"] .col-peek`); H = COL_HEAD * K + (pk ? (Math.ceil(pk.offsetHeight) + 2) * K : 40 * K); col.h = -1;
     }
     if (col.h !== H) { col.h = H; changed.add(col); }
     cardEl(col); changed.forEach((m) => m !== col && cardEl(m));
-    if (persist) changed.forEach((m) => save(m, m === col ? ['h'] : ['x', 'y', 'w', 'h', 'z'], 250));
+    if (persist) changed.forEach((m) => save(m, m === col ? ['h'] : kch.has(m) ? ['x', 'y', 'w', 'h', 'z', 'data'] : ['x', 'y', 'w', 'h', 'z'], 250));
   }
   // a coluna debaixo do ponteiro (ou do canto do cartão); aceita-se largar até 60 px abaixo do fim da coluna
   function colUnder(it, pt) {
@@ -610,7 +620,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   // canto e os botões − / + mudam o tamanho de todos, Delete apaga-os; Ctrl+Z desfaz tudo junto.
   // A vista mexe-se com a roda/trackpad, espaço + arrastar, o botão do meio, ou um dedo.
   const colMember = (x) => x && x.kind !== 'column' && x.data?.col && items.get(x.data.col);
-  const cardBox = (x) => { const el = world.querySelector(`[data-id="${x.id}"]`); return { x: x.x, y: x.y, w: el ? el.offsetWidth : x.w, h: el ? el.offsetHeight : Math.max(0, x.h) }; };
+  const cardBox = (x) => { const el = world.querySelector(`[data-id="${x.id}"]`); const k = ck(x); return { x: x.x, y: x.y, w: el ? el.offsetWidth * k : x.w, h: el ? el.offsetHeight * k : Math.max(0, x.h) }; };
   function boxOf(list) {
     let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
     list.forEach((x) => { const b = cardBox(x); x1 = Math.min(x1, b.x); y1 = Math.min(y1, b.y); x2 = Math.max(x2, b.x + b.w); y2 = Math.max(y2, b.y + b.h); });
@@ -655,19 +665,21 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   }
   function multiState() {
     const { list, all } = multiItems();
-    return { list, all, b: boxOf(list), orig: new Map(all.map((x) => [x.id, { x: x.x, y: x.y, w: x.w, h: x.h }])), before: new Map(all.map((x) => [x.id, snap(x)])) };
+    return { list, all, b: boxOf(list), orig: new Map(all.map((x) => [x.id, { x: x.x, y: x.y, w: x.w, h: x.h, k: ck(x) }])), before: new Map(all.map((x) => [x.id, snap(x)])) };
   }
   function startMulti(mode, e) { st.drag = { mode, sx: e.clientX, sy: e.clientY, moved: false, ...multiState() }; }
   // tamanho de todos a partir do canto de cima à esquerda do grupo (imagens mantêm a proporção; colunas arrumam-se)
   function scaleApply(g, s, persist) {
     const { b } = g;
     g.list.forEach((x) => {
-      const o = g.orig.get(x.id); const [mw, mh] = MIN[x.kind] || [40, 30];
+      const o = g.orig.get(x.id); const nk = Math.round(o.k * s * 10000) / 10000; const [mw, mh] = (MIN[x.kind] || [40, 30]).map((v) => v * nk);
+      // o conteúdo (letra, fotos) acompanha: a escala do cartão multiplica-se pela do gesto
+      if (nk !== ck(x)) { const d = { ...(x.data || {}) }; if (Math.abs(nk - 1) < 0.001) delete d.k; else d.k = nk; x.data = d; const e0 = world.querySelector(`[data-id="${x.id}"]`); if (e0) { e0.style.zoom = nk === 1 ? '' : nk; e0.style.setProperty('--ck', nk); } }
       x.x = Math.round(b.x1 + (o.x - b.x1) * s); x.y = Math.round(b.y1 + (o.y - b.y1) * s); x.w = Math.round(Math.max(mw, o.w * s));
       if (x.kind === 'image' && x.data?.w && x.data?.h) x.h = Math.round(x.w / (cropAspect(x.data.crop, x.data.w, x.data.h) || x.data.w / x.data.h));
       else if (x.kind !== 'column') x.h = Math.round(Math.max(mh, o.h * s));
       const el = world.querySelector(`[data-id="${x.id}"]`);
-      if (el) { el.style.left = `${x.x}px`; el.style.top = `${x.y}px`; el.style.width = `${x.w}px`; if (x.kind !== 'column') el.style.height = `${x.h}px`; }
+      if (el) { const k = ck(x); el.style.left = `${x.x / k}px`; el.style.top = `${x.y / k}px`; el.style.width = `${x.w / k}px`; if (x.kind !== 'column') el.style.height = `${x.h / k}px`; }
       if (x.kind === 'column') layoutCol(x, persist);
     });
   }
@@ -687,16 +699,16 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     if (!g.moved && Math.abs(dx) + Math.abs(dy) < 4) return;
     g.moved = true;
     if (g.mode === 'mmove') {
-      g.all.forEach((x) => { const o = g.orig.get(x.id); x.x = Math.round(o.x + dx / k); x.y = Math.round(o.y + dy / k); const el = world.querySelector(`[data-id="${x.id}"]`); if (el) { el.style.left = `${x.x}px`; el.style.top = `${x.y}px`; } });
+      g.all.forEach((x) => { const o = g.orig.get(x.id); x.x = Math.round(o.x + dx / k); x.y = Math.round(o.y + dy / k); const el = world.querySelector(`[data-id="${x.id}"]`); if (el) { el.style.left = `${x.x / ck(x)}px`; el.style.top = `${x.y / ck(x)}px`; } });
     } else {
       const W = g.b.x2 - g.b.x1, H = g.b.y2 - g.b.y1;
-      scaleApply(g, Math.max(0.2, Math.min(5, (W + H + (dx + dy) / k) / Math.max(1, W + H))), false);
+      scaleApply(g, Math.max(0.02, Math.min(50, (W + H + (dx + dy) / k) / Math.max(1, W + H))), false);
     }
     drawMulti(); if (links.size) lnSoon();
   }
   function multiCommit(g) {
     const ops = g.all.map((x) => ({ t: 'upd', id: x.id, before: g.before.get(x.id) }));
-    g.all.forEach((x) => { save(x, ['x', 'y', 'w', 'h']); if (x.kind === 'note') fitNote(x); });
+    g.all.forEach((x) => { save(x, ['x', 'y', 'w', 'h', 'data']); if (x.kind === 'note') fitNote(x); });
     record({ t: 'batch', ops }); drawMulti(); if (links.size) lnSoon();
   }
   function multiEnd(g) {
@@ -1033,9 +1045,9 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   function fitNote(it) {
     if (!it || it.kind !== 'note') return;
     const el = world.querySelector(`[data-id="${it.id}"]`); const txt = el?.querySelector('.note-txt'); if (!txt) return;
-    const need = Math.ceil(el.offsetHeight - txt.clientHeight + txt.scrollHeight);
-    if (need <= it.h + 1) return;
-    it.h = need; el.style.height = need + 'px'; save(it, ['h'], 500);
+    const k = ck(it); const need = Math.ceil((el.offsetHeight - txt.clientHeight + txt.scrollHeight) * k);
+    if (need <= it.h + k) return;
+    it.h = need; el.style.height = need / k + 'px'; save(it, ['h'], 500);
     if (it.data?.col) layoutCol(items.get(it.data.col));
   }
   let fitQ = null;
@@ -1364,7 +1376,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     if (st.pinch && st.pointers.size === 2) {
       const [a, b] = [...st.pointers.values()];
       const d = Math.hypot(a.x - b.x, a.y - b.y); const p = st.pinch;
-      const k2 = Math.max(0.1, Math.min(4, p.k * (d / p.d)));
+      const k2 = Math.max(ZMIN, Math.min(ZMAX, p.k * (d / p.d)));
       const r = stage.getBoundingClientRect(); const cx = (a.x + b.x) / 2 - r.left, cy = (a.y + b.y) / 2 - r.top;
       const wx = (p.cx - r.left - p.vx) / p.k, wy = (p.cy - r.top - p.vy) / p.k;
       st.view = { k: k2, x: cx - wx * k2, y: cy - wy * k2 }; applyView(); return;
@@ -1379,16 +1391,16 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     if (Math.abs(dx) + Math.abs(dy) > 3) g.moved = true;
     const k = st.view.k; const el = world.querySelector(`[data-id="${it.id}"]`);
     if (g.mode === 'move') {
-      it.x = Math.round(g.ox + dx / k); it.y = Math.round(g.oy + dy / k); el.style.left = it.x + 'px'; el.style.top = it.y + 'px';
-      if (g.mem) g.mem.forEach(({ m, x, y }) => { m.x = x + (it.x - g.ox); m.y = y + (it.y - g.oy); const me = world.querySelector(`[data-id="${m.id}"]`); if (me) { me.style.left = m.x + 'px'; me.style.top = m.y + 'px'; } });
+      it.x = Math.round(g.ox + dx / k); it.y = Math.round(g.oy + dy / k); el.style.left = it.x / ck(it) + 'px'; el.style.top = it.y / ck(it) + 'px';
+      if (g.mem) g.mem.forEach(({ m, x, y }) => { m.x = x + (it.x - g.ox); m.y = y + (it.y - g.oy); const me = world.querySelector(`[data-id="${m.id}"]`); if (me) { me.style.left = m.x / ck(m) + 'px'; me.style.top = m.y / ck(m) + 'px'; } });
       else if (g.moved) { const c = colUnder(it, toWorld(e.clientX, e.clientY)); world.querySelectorAll('.k-column.col-drop').forEach((x) => x.dataset.id !== c?.id && x.classList.remove('col-drop')); if (c) world.querySelector(`[data-id="${c.id}"]`)?.classList.add('col-drop'); }
       placeBar(); if (links.size) lnSoon();
     }
     else {
-      const [mw, mh] = MIN[it.kind] || [80, 60];
+      const [mw, mh] = (MIN[it.kind] || [80, 60]).map((v) => v * ck(it));
       let w = Math.max(mw, g.ow + dx / k), h = Math.max(mh, g.oh + dy / k);
       if (it.kind === 'image' && it.data?.w) h = w / (cropAspect(it.data.crop, it.data.w, it.data.h) || it.data.w / it.data.h);
-      it.w = Math.round(w); it.h = Math.round(h); el.style.width = it.w + 'px'; el.style.height = it.h + 'px';
+      it.w = Math.round(w); it.h = Math.round(h); el.style.width = it.w / ck(it) + 'px'; el.style.height = it.h / ck(it) + 'px';
       if (it.kind === 'column') layoutCol(it, false);
       if (links.size) lnSoon();
     }
