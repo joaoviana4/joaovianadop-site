@@ -925,8 +925,10 @@
     const tList = s => (s || "").split(", ").map(t).join(", ");     // "Director, Director of Photography" → each part
     const plural = n => LANG.v === "pt" ? (n === 1 ? " projeto" : " projetos") : (n === 1 ? " project" : " projects");
     const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    // Only the small grid thumbnails are AVIF (made by _src/tools/avif.py); every photo seen large is the original JPG, untouched. A browser that can't open it falls back to the .jpg next to it.
+    document.addEventListener("error", e => { const i = e.target; if (i.tagName === "IMG" && /\.avif$/.test(i.src)) i.src = i.src.replace(/\.avif$/, ".jpg"); }, true);
     const coverSrc = p => `assets/covers/${p.cover}.jpg`;
-    const thumbSrc = p => `assets/thumbs/${p.cover}.jpg`;   // 960px version for the grid
+    const thumbSrc = p => `assets/thumbs/${p.cover}.avif`;   // 960px version for the grid
     const media = (p, label, big) => p.cover
       ? `<img src="${big ? coverSrc(p) : thumbSrc(p)}" alt="${esc(p.title)} — still" loading="lazy" decoding="async"${p.pos ? ` style="--pos:${p.pos}"` : ""}>`
       : `<div class="ph" style="position:absolute;inset:0;--h:${p.h ?? 30}"><span class="tag">${label}</span></div>`;
@@ -1426,7 +1428,7 @@
       });
       const narrow = window.innerWidth <= 760, th = (window.innerHeight - (narrow ? 48 : 60)) / 5, tw = th * (narrow ? 4 / 3 : 1.6) + (narrow ? 8 : 10);
       const k = Math.max(2, Math.floor(window.innerWidth / tw) - (narrow ? 0 : 0));   // a link tile at most every k tiles, so one is always on screen
-      const tile = (p, f) => `<a class="htile" href="#/work/${p.slug}" aria-label="${esc(p.title)}"><img src="assets/stills/${p.slug}/s/${f.replace(/\.jpg$/i, ".webp")}" alt="" loading="eager" decoding="async" onerror="this.onerror=null;this.src=this.src.replace(/\.webp$/,'.jpg')"></a>`;   // WebP (≈30% lighter); falls back to the .jpg
+      const tile = (p, f) => `<a class="htile" href="#/work/${p.slug}" aria-label="${esc(p.title)}"><img data-src="assets/stills/${p.slug}/s/${f.replace(/\.jpg$/i, ".webp")}" alt="" decoding="async" onerror="this.onerror=null;this.src=this.src.replace(/\.webp$/,'.jpg')"></a>`;   // WebP (≈30% lighter); falls back to the .jpg
       const link = (href, label) => `<a class="htile link" href="${href}"><span class="lt">${label}</span><span class="grain" aria-hidden="true"></span></a>`;
       rows.innerHTML = rowsP.map((list, r) => {
         let items = list.flatMap(p => p.stills.map(f => tile(p, f)));
@@ -1444,6 +1446,13 @@
       }).join("");
       const set = () => rows.querySelectorAll(".htrack").forEach(t => { const w = t.scrollWidth / 2; if (w) t.style.setProperty("--dur", (w / 30).toFixed(1) + "s"); });
       set(); requestAnimationFrame(set);
+      // stills load as their row brings them near the screen (1200px ahead), not all 170 at once
+      rows.querySelectorAll(".hrow").forEach(row => {
+        const load = i => { i.src = i.dataset.src; i.removeAttribute("data-src"); };
+        if (!("IntersectionObserver" in window)) return row.querySelectorAll("img[data-src]").forEach(load);
+        const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { io.unobserve(e.target); const i = e.target.querySelector("img[data-src]"); if (i) load(i); } }), { root: row, rootMargin: "0px 1200px" });
+        row.querySelectorAll(".htile:not(.link)").forEach(t => io.observe(t));
+      });
       if (window.GRAIN) rows.querySelectorAll(".grain").forEach(g => g.style.backgroundImage = `url(${GRAIN})`);
     }
     // the intro: V-I-A-N-A, each letter broken into shifted bands with motion-blur ghosts, then the last A opens into "Viana",

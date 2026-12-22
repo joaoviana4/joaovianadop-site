@@ -157,7 +157,7 @@ function guiao(main, p, f, _sub, base) {
         let file_path = null;
         if (file) {
           file_path = `${p.id}/scripts/v${version}-${file.name.replace(/[^\w.\-]+/g, '_')}`;
-          const { error } = await sb.storage.from(BUCKET).upload(file_path, file, { contentType: file.type || 'application/octet-stream' });
+          const { error } = await sb.storage.from(BUCKET).upload(file_path, file, { cacheControl: '31536000', contentType: file.type || 'application/octet-stream' });
           if (error) file_path = null;
         }
         await sb.from('scripts').update({ is_current: false }).eq('project_id', p.id).neq('kind', 'tratamento');

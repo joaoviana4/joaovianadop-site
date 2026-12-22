@@ -140,6 +140,8 @@ const CAPA = ['223', 1072, 1600];
 // fotos que passam no fundo (pelo nome do ficheiro em img/)
 const FUNDO = ["241", "223"];
 
+// só as miniaturas são AVIF; as fotografias do livro em grande são sempre os JPG originais. Um browser que não abra AVIF usa o JPG do lado
+document.addEventListener('error', (e) => { const i = e.target; if (i.tagName === 'IMG' && /\.avif$/.test(i.src)) i.src = i.src.replace(/\.avif$/, '.jpg'); }, true);
 const $ = (id) => document.getElementById(id);
 const pg = $('pg'), grid = $('grid'), N = FOTOS.length;
 $('tot').textContent = N;
@@ -166,9 +168,11 @@ function buildRows() {
   const n = Math.max(3, Math.min(8, Math.round(H / (matchMedia('(max-width: 900px)').matches ? 84 : 112))));
   const idx = FOTOS.map((_, i) => i); for (let i = idx.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [idx[i], idx[j]] = [idx[j], idx[i]]; }
   const rows = Array.from({ length: n }, () => []); idx.forEach((i, k) => rows[k % n].push(i));
-  const tile = (i) => `<button class="th" data-i="${i + 1}" aria-label="${T().page} ${i + 1}"><img src="th/${FOTOS[i][0]}.jpg" alt="" decoding="async"><span>${i + 1}</span></button>`;
+  const tile = (i) => `<button class="th" data-i="${i + 1}" aria-label="${T().page} ${i + 1}"><img data-src="th/${FOTOS[i][0]}.avif" width="${FOTOS[i][1]}" height="${FOTOS[i][2]}" alt="" decoding="async"><span>${i + 1}</span></button>`;
   grid.innerHTML = rows.map((list, r) => { const html = list.map(tile).join(''); return `<div class="hrow"><div class="htrack ${r % 2 ? 'l' : 'r'}">${html}${html}</div></div>`; }).join('');
   requestAnimationFrame(() => grid.querySelectorAll('.htrack').forEach((t) => { const w = t.scrollWidth / 2; if (w) t.style.setProperty('--dur', (w / 22).toFixed(1) + 's'); }));
+  // as miniaturas carregam quando a fila as traz para perto do ecrã, não todas de uma vez
+  grid.querySelectorAll('.hrow').forEach((row) => { const io = new IntersectionObserver((es) => es.forEach((e) => { if (!e.isIntersecting) return; io.unobserve(e.target); const i = e.target.querySelector('img[data-src]'); if (i) { i.src = i.dataset.src; i.removeAttribute('data-src'); } }), { root: row, rootMargin: '0px 800px' }); row.querySelectorAll('.th').forEach((t) => io.observe(t)); });
   mark();
 }
 function mark() { grid.querySelectorAll('.th.on').forEach((t) => t.classList.remove('on')); grid.querySelectorAll(`[data-i="${at(cur)}"]`).forEach((t) => t.classList.add('on')); }

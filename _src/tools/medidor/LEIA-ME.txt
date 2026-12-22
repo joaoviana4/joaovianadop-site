@@ -1,0 +1,12 @@
+﻿MEDIDOR DE SALAS (PØRTAL Studio)
+
+1. Extrai esta pasta para um sítio com espaço (cerca de 20 GB na primeira vez).
+2. Junta numa pasta 15 a 30 fotos da sala: dos quatro cantos, de cada parede de frente, com bastante sobreposição entre fotos seguidas.
+3. Arrasta essa pasta para cima de "MEDIR SALA.bat".
+4. No fim aparece "sala.splat" dentro da pasta das fotos. Abre-o no Studio: mapa de luz > Mais > Scan do décor.
+
+As fotos não saem do teu computador. Precisa de uma placa NVIDIA.
+Confirma sempre uma medida real (por exemplo, a parede maior): o Studio acerta o resto por ela.
+Para desinstalar, apaga esta pasta.
+
+Usa o MapAnything (Meta), modelo e código com licença Apache 2.0.

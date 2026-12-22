@@ -55,7 +55,7 @@ export async function lightmapsPage(main, p, base) {
     };
     const head = (s) => (s ? `${esc(s.number)}${s.heading ? ` · ${esc(s.heading)}` : ''}` : 'Planos sem cena');
     main.innerHTML = `<div class="row between wrap-gap"><div><h1 class="h1 pm-title">Mapas de luz</h1><p class="muted">Um mapa por plano, ou um mapa da cena com várias câmaras (cada câmara é um plano). Carrega num plano para abrir o mapa dele, ou criá-lo. ${S.length ? `${nWith} de ${S.length} planos com mapa.` : ''}</p></div>
-        <button type="button" class="btn ghost" data-newfree>${ICON.plus} Mapa sem plano</button></div>
+        <button type="button" class="btn ghost" data-actors>${ICON.team} Atores</button> <button type="button" class="btn ghost" data-newfree>${ICON.plus} Mapa sem plano</button></div>
       <div class="row wrap-gap lmh-bar">
         <label class="search"><span class="vh">Procurar</span>${ICON.search}<input type="search" data-q placeholder="Procurar plano…" value="${esc(st.q)}" autocomplete="off"></label>
         <div class="seg dark" role="radiogroup" aria-label="Mostrar">${[['all', 'Todos'], ['with', 'Com mapa'], ['without', 'Sem mapa']].map(([k, l]) => `<button type="button" role="radio" aria-checked="${st.filter === k}" aria-selected="${st.filter === k}" data-f="${k}">${l}</button>`).join('')}</div>
@@ -86,6 +86,7 @@ export async function lightmapsPage(main, p, base) {
     main.querySelectorAll('[data-v]').forEach((b) => b.addEventListener('click', () => { try { localStorage.setItem(VKEY, b.dataset.v); } catch { /* nada */ } draw(); }));
     const qi = main.querySelector('[data-q]');
     qi.addEventListener('input', () => { st.q = qi.value; const pos = qi.selectionStart; draw(); const n = main.querySelector('[data-q]'); n.focus(); n.setSelectionRange(pos, pos); });
+    main.querySelector('[data-actors]').addEventListener('click', async () => { const [{ actorsModal }, { data: ch }] = await Promise.all([import('./actors.js'), sb.from('characters').select('id, name').eq('project_id', p.id)]); actorsModal(p, { chars: ch || [] }); });
     main.querySelector('[data-newfree]').addEventListener('click', async () => {
       const grp = (p.departments || []).find((d) => d.id === 'imagem') ? 'imagem' : null;
       const { data: tool, error } = await sb.from('boards').insert({ project_id: p.id, kind: 'lightmap', title: 'Mapa de luz', group_id: grp, data: newLightmapData() }).select().single();

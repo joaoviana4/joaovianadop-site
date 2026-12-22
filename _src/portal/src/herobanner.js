@@ -129,7 +129,7 @@ export function heroEditor(el) {
           const { blob, ext } = await compressImage(f, 2400);
           const own = FLAVOR.ownDir(state.user.id);
           const path = `${own.dir}/${crypto.randomUUID()}.${ext}`;
-          const { error } = await sb.storage.from(own.bucket).upload(path, blob, { contentType: blob.type || 'image/webp', upsert: false });
+          const { error } = await sb.storage.from(own.bucket).upload(path, blob, { cacheControl: '31536000', contentType: blob.type || 'image/webp', upsert: false });
           if (error) throw error;
           const old = c.img; c.img = `${own.prefix}${path}`; c.pos = 50; c.reel = null; commit(); draw();
           // a imagem anterior (da própria pessoa) já não faz falta

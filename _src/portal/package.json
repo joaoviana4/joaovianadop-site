@@ -8,6 +8,7 @@
     "build": "vite build"
   },
   "dependencies": {
+    "@sparkjsdev/spark": "2.4.0",
     "@supabase/supabase-js": "^2.45.4",
     "ara3d": "0.30.0",
     "exceljs": "^4.4.0",

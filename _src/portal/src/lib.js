@@ -496,10 +496,13 @@ export async function callFn(name, body) {
 
 // ---------- ficheiros ----------
 const urlCache = new Map();
-// os links assinados (válidos 6 h) sobrevivem a recarregar a página: as imagens voltam a sair da cache do browser
-try { const saved = JSON.parse(sessionStorage.getItem('portal-urls') || '[]'); saved.forEach(([k, v]) => { if (v?.exp > Date.now()) urlCache.set(k, v); }); } catch { /* sem armazenamento */ }
+// os links assinados (válidos 2 dias) ficam neste browser: as imagens voltam a sair da cache em vez de virem outra vez da
+// internet. Ao sair da conta apagam-se
+const URL_TTL = 3600 * 48;
+try { const saved = JSON.parse(localStorage.getItem('portal-urls') || '[]'); saved.forEach(([k, v]) => { if (v?.exp > Date.now()) urlCache.set(k, v); }); } catch { /* sem armazenamento */ }
 let urlSaveT = 0;
-const saveUrls = () => { clearTimeout(urlSaveT); urlSaveT = setTimeout(() => { try { sessionStorage.setItem('portal-urls', JSON.stringify([...urlCache.entries()].slice(-1500))); } catch { /* cheio ou bloqueado */ } }, 800); };
+const saveUrls = () => { clearTimeout(urlSaveT); urlSaveT = setTimeout(() => { try { localStorage.setItem('portal-urls', JSON.stringify([...urlCache.entries()].slice(-1500))); } catch { /* cheio ou bloqueado */ } }, 800); };
+sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT') { urlCache.clear(); clearTimeout(urlSaveT); try { localStorage.removeItem('portal-urls'); } catch { /* sem armazenamento */ } } });
 // imagens que já são links da web (ex.: projetos de demonstração) não passam pelo armazenamento
 const isWeb = (p) => /^https?:\/\//.test(p || '');
 // 'vf:<caminho>' = fotografia do Viewfinder (balde photos do BlackCat); o resto = ficheiros do projeto
@@ -512,9 +515,9 @@ export async function signedUrl(path) {
   const c = urlCache.get(path);
   if (c && c.exp > Date.now()) return c.url;
   const [bk, key] = bucketOf(path);
-  const { data } = await sb.storage.from(bk).createSignedUrl(key, 3600 * 6);
+  const { data } = await sb.storage.from(bk).createSignedUrl(key, URL_TTL);
   if (!data) return null;
-  urlCache.set(path, { url: data.signedUrl, exp: Date.now() + 3600 * 5 * 1000 });
+  urlCache.set(path, { url: data.signedUrl, exp: Date.now() + (URL_TTL - 7200) * 1000 }); saveUrls();
   return data.signedUrl;
 }
 export async function signedUrls(paths) {
@@ -524,9 +527,9 @@ export async function signedUrls(paths) {
     const groups = {};
     for (const p of need) { const [bk, key] = bucketOf(p); (groups[bk] ||= []).push([p, key]); }
     await Promise.all(Object.entries(groups).map(async ([bk, list]) => {
-      const { data } = await sb.storage.from(bk).createSignedUrls(list.map((x) => x[1]), 3600 * 6);
+      const { data } = await sb.storage.from(bk).createSignedUrls(list.map((x) => x[1]), URL_TTL);
       const back = new Map(list.map(([p, key]) => [key, p]));
-      (data || []).forEach((d) => d.signedUrl && urlCache.set(back.get(d.path) || d.path, { url: d.signedUrl, exp: Date.now() + 3600 * 5 * 1000 }));
+      (data || []).forEach((d) => d.signedUrl && urlCache.set(back.get(d.path) || d.path, { url: d.signedUrl, exp: Date.now() + (URL_TTL - 7200) * 1000 }));
       saveUrls();
     }));
   }
@@ -547,7 +550,7 @@ export async function compressImage(file, max = 2400) {
 export async function uploadImage(projectId, folder, file) {
   const { blob, w, h, ext } = await compressImage(file);
   const path = `${projectId}/${folder}/${crypto.randomUUID()}.${ext}`;
-  const { error } = await sb.storage.from(BUCKET).upload(path, blob, { contentType: blob.type || 'image/webp', upsert: false });
+  const { error } = await sb.storage.from(BUCKET).upload(path, blob, { cacheControl: '31536000', contentType: blob.type || 'image/webp', upsert: false });
   if (error) throw error;
   return { path, w, h };
 }

@@ -105,9 +105,27 @@ export async function create3d(host, { onStatus = () => {}, edit = false, onPick
     return g;
   }
 
+  // scan do décor: carrega à parte e só quando se quer ver
+  let layer = null, layerUrl = '';
+  function syncScan(m) {
+    const s = m.scan?.url ? m.scan : null; floor.position.y = s ? -0.12 : 0; if (!s) { layerUrl = ''; layer?.then((l) => { l.hide(); draw(); }); return; }
+    const k = `${s.url}|${s.x}|${s.y}|${s.rot}`; if (k === layerUrl) return; layerUrl = k; host.classList.add('v3-scanload');
+    layer ||= import('./scan3d.js').then((x) => x.splatLayer(renderer, scene, () => { if (mode === 'live') draw(); }));
+    layer.then((l) => { cutter = l; return l.show(s.url, s); }).then(() => { if (layerUrl !== k) sync(); }).catch((e) => { onStatus({ mode: 'error', msg: e?.message || 'Não consegui abrir o scan.' }); }).finally(() => host.classList.remove('v3-scanload'));
+  }
+  let cutter = null;
+  // vista de fora, o scan perde o teto e as paredes que tapam
+  function cutScan() {
+    const gr = objs.get('grid'); if (gr) gr.visible = !model?.scan?.url && mode === 'live';
+    const s = model?.scan; if (!cutter?.mesh || !s?.url || !Array.isArray(s.c)) return; const a = rad(s.rot || 0), dx = camera.position.x - (s.x || 0), dz = camera.position.z - (s.y || 0); const cx = dx * Math.cos(a) + dz * Math.sin(a), cz = -dx * Math.sin(a) + dz * Math.cos(a), out = []; const xs = s.c.map((p) => p[0]), zs = s.c.map((p) => p[1]), W = Math.max(...xs) - Math.min(...xs), D = Math.max(...zs) - Math.min(...zs), mx = (Math.max(...xs) + Math.min(...xs)) / 2, mz = (Math.max(...zs) + Math.min(...zs)) / 2;
+    if (camera.position.y > s.h - 0.15) out.push({ c: [mx, s.h + 0.35, mz], h: [W / 2 + 1, 0.5, D / 2 + 1] });
+    s.c.forEach((p, i) => { const q = s.c[(i + 1) % s.c.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (L < 0.3) return; const u = [(q[0] - p[0]) / L, (q[1] - p[1]) / L], n = [u[1], -u[0]]; if ((cx - p[0]) * n[0] + (cz - p[1]) * n[1] < 0.05) return; out.push({ c: [(p[0] + q[0]) / 2 + n[0] * 0.36, s.h / 2, (p[1] + q[1]) / 2 + n[1] * 0.36], h: [L / 2 + 0.7, s.h, 0.5], r: -Math.atan2(u[1], u[0]) }); });
+    cutter.cut(out);
+  }
+
   // ---------- planta → cena ----------
   function sync() {
-    if (!model) return;
+    if (!model) return; syncScan(model);
     if (mode === 'render') { if (lastSig === renderSig) { pending = true; return; } stopRender(true); }
     const m = model, wb = m.wbK || 5600;
     // câmara (no modo de edição a câmara é livre)
@@ -270,7 +288,7 @@ export async function create3d(host, { onStatus = () => {}, edit = false, onPick
     casters.forEach((l, i) => { const on = i < (edit ? 2 : 3); if (l.castShadow !== on) l.castShadow = on; if (l.isSpotLight && l.shadow.mapSize.x !== (edit ? 512 : 1024)) { l.shadow.mapSize.set(edit ? 512 : 1024, edit ? 512 : 1024); l.shadow.map?.dispose(); l.shadow.map = null; } });
     renderer.shadowMap.needsUpdate = true; draw();
   }
-  function draw() { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { if (mode === 'live') { if (edit) fadeWalls(); renderer.render(scene, camera); if (edit) placeLabels(); } }); }
+  function draw() { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { if (mode === 'live') { if (edit) { fadeWalls(); cutScan(); } renderer.render(scene, camera); if (edit) placeLabels(); } }); }
   function fadeWalls() {
     for (const o of objs.values()) { const f = o.userData.fade; if (!f) continue; const t = Math.max(0, Math.min(1, ((camera.position.x - f.x) * f.n[0] + (camera.position.z - f.y) * f.n[1] + 0.4) / 1.4)); const v = 0.1 + 0.9 * t * t * (3 - 2 * t); o.userData.ghost.forEach((q) => { q.opacity = v; q.depthWrite = v > 0.6; }); }
   }
@@ -512,6 +530,6 @@ export async function create3d(host, { onStatus = () => {}, edit = false, onPick
     get rendering() { return mode === 'render'; },
     setTarget(n) { target = n; },
     save(name) { const a = document.createElement('a'); a.href = renderer.domElement.toDataURL('image/png'); a.download = `${(name || 'vista-3d').replace(/[^\w-]+/g, '-')}.png`; a.click(); },
-    destroy() { cancelAnimationFrame(syncRaf); controls?.dispose(); window.removeEventListener('pointerdown', onKeyDragClick, true); window.removeEventListener('pointermove', onDragMove); window.removeEventListener('pointerup', onDragUp); cancelAnimationFrame(raf); cancelAnimationFrame(ptRaf); ro.disconnect(); pt?.dispose?.(); studio?.dispose(); renderer.dispose(); renderer.domElement.remove(); },
+    destroy() { layer?.then((l) => l.dispose()).catch(() => {}); cancelAnimationFrame(syncRaf); controls?.dispose(); window.removeEventListener('pointerdown', onKeyDragClick, true); window.removeEventListener('pointermove', onDragMove); window.removeEventListener('pointerup', onDragUp); cancelAnimationFrame(raf); cancelAnimationFrame(ptRaf); ro.disconnect(); pt?.dispose?.(); studio?.dispose(); renderer.dispose(); renderer.domElement.remove(); },
   };
 }

@@ -31,7 +31,8 @@ const lazy = {
   shot: () => import('./shot.js'), marketing: () => import('./marketing.js'), callsheet: () => import('./callsheet.js'), rodagem: () => import('./rodagem.js'), anotacao: () => import('./anotacao.js'), transport: () => import('./transport.js'),
 };
 // pré-carrega em segundo plano depois de o site abrir, para a primeira abertura também ser rápida
-setTimeout(() => { const idle = window.requestIdleCallback || ((f) => setTimeout(f, 1500)); idle(() => Object.values(lazy).forEach((f) => f().catch(() => {}))); }, 4000);
+// (menos em ligações com poupança de dados ou lentas)
+const NET = navigator.connection; if (!(NET?.saveData || /2g/.test(NET?.effectiveType || ''))) setTimeout(() => { const idle = window.requestIdleCallback || ((f) => setTimeout(f, 1500)); idle(() => Object.values(lazy).forEach((f) => f().catch(() => {}))); }, 4000);
 import { joinProject, leaveProject, lockPage, boardPresence, onPresence, whoLabel } from './presence.js';
 import { budgetWhoChip, budgetAccessPanel, budgetAccess } from './perms.js';
 import { MODULES, TEMPLATES, modulesOf, hasMod, scriptMode, modLabel, modPath, modulesModal, autoModules, ensureModules, addableModules } from './modules.js';
@@ -195,11 +196,13 @@ function accountMenu(anchor = document.querySelector('[data-acct]')) {
     <button type="button" class="po-it" role="menuitem" data-a="name">${ICON.team}O meu nome e telefone</button>
     <button type="button" class="po-it" role="menuitem" data-a="pw">${ICON.lock}Mudar palavra-passe</button>
     <a class="po-it" role="menuitem" href="${BASE}tasks/" target="_blank" rel="noopener">${ICON.task}Abrir a app de tarefas (telemóvel)</a>
+    ${IS_STUDIO ? `<button type="button" class="po-it" role="menuitem" data-a="space">${ICON.image}Espaço e fotos</button>` : ''}
     ${isInstalled() ? '' : `<button type="button" class="po-it" role="menuitem" data-a="install">${ICON.open}Instalar no computador</button>`}
     <div class="po-sep"></div>
     <button type="button" class="po-it" role="menuitem" data-a="out">${ICON.logout}Sair</button>
   </div>`, { width: 300, align: 'end' });
   m.el.querySelector('[data-a=out]').addEventListener('click', async () => { m.close(); await sb.auth.signOut(); });
+  m.el.querySelector('[data-a=space]')?.addEventListener('click', async () => { m.close(); (await import('./space.js')).spaceModal(); });
   m.el.querySelector('[data-a=install]')?.addEventListener('click', async () => {
     const r = await installApp(); m.close();
     if (r === 'ok') return toast('Pronto: o PØRTAL Studio ficou instalado como app.');

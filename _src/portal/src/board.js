@@ -336,7 +336,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
   }
   async function uploadThumb(blob) {
     const t = await makeThumb(blob); const path = `${projectId}/board/t-${crypto.randomUUID()}.webp`;
-    const { error } = await sb.storage.from(BUCKET).upload(path, t, { contentType: 'image/webp', upsert: false });
+    const { error } = await sb.storage.from(BUCKET).upload(path, t, { cacheControl: '31536000', contentType: 'image/webp', upsert: false });
     if (error) throw error; return path;
   }
   // imagens antigas sem miniatura: fazem-se aos poucos, em segundo plano, por quem abre o board (só uma vez)
@@ -937,7 +937,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
         toast('A enviar a música…');
         const ext = (file.name.split('.').pop() || 'mp3').toLowerCase().replace(/[^a-z0-9]/g, '');
         const path = `${projectId}/audio/${Date.now()}.${ext}`;
-        const { error } = await sb.storage.from(BUCKET).upload(path, file, { contentType: file.type || 'audio/mpeg' });
+        const { error } = await sb.storage.from(BUCKET).upload(path, file, { cacheControl: '31536000', contentType: file.type || 'audio/mpeg' });
         if (error) return toast(error.message);
         urls = { ...urls, ...(await signedUrls([path])) };
         create('audio', null, { path, name: file.name, title: file.name.replace(/\.[^.]+$/, '') });
@@ -1042,7 +1042,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
     try { const { error } = await sb.storage.from(BUCKET).copy(path, np); if (!error) return np; } catch { /* tenta de outra maneira */ }
     try {
       const blob = await (await fetch(await signedUrl(path))).blob();
-      const { error } = await sb.storage.from(BUCKET).upload(np, blob, { contentType: blob.type || undefined, upsert: false });
+      const { error } = await sb.storage.from(BUCKET).upload(np, blob, { cacheControl: '31536000', contentType: blob.type || undefined, upsert: false });
       if (!error) return np;
     } catch { /* fica o original */ }
     return null;
@@ -1902,7 +1902,7 @@ export function mountBoard(root, { projectId, boardId, onOpenBoard, onUp, onZoom
         const job = (async () => {
           try {
             const path = `${projectId}/board/${crypto.randomUUID()}.webp`;
-            const { error } = await sb.storage.from(BUCKET).upload(path, blob, { contentType: 'image/webp', upsert: false });
+            const { error } = await sb.storage.from(BUCKET).upload(path, blob, { cacheControl: '31536000', contentType: 'image/webp', upsert: false });
             if (error) throw error;
             let thumb = null; try { thumb = await uploadThumb(blob); } catch { /* sem miniatura: fica a imagem inteira */ }
             const data = { ...it.data, path, ...(thumb ? { thumb } : {}), w: Math.round(bw * k), h: Math.round(bh * k) }; delete data.pdf;

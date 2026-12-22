@@ -86,7 +86,7 @@ export function faceWords(fp, kind = 'f') {
 const FM_VER = '0.4.1633559619';
 const fmBase = () => { try { return localStorage.getItem('facemesh-base') || `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@${FM_VER}/`; } catch { return `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@${FM_VER}/`; } };
 let meshP = null;
-function loadMesh() {
+export function loadMesh() {
   if (meshP) return meshP;
   const base = fmBase();
   meshP = new Promise((res, rej) => {
@@ -99,7 +99,7 @@ function loadMesh() {
   meshP.catch(() => { meshP = null; });
   return meshP;
 }
-const loadImage = (file) => new Promise((res, rej) => { const u = URL.createObjectURL(file); const im = new Image(); im.onload = () => res(im); im.onerror = () => { URL.revokeObjectURL(u); rej(new Error('Esta imagem não abre. Usa um JPG ou PNG.')); }; im.src = u; });
+export const loadImage = (file) => new Promise((res, rej) => { const u = URL.createObjectURL(file); const im = new Image(); im.onload = () => res(im); im.onerror = () => { URL.revokeObjectURL(u); rej(new Error('Esta imagem não abre. Usa um JPG ou PNG.')); }; im.src = u; });
 
 // foto → { canvas, lm, fp, words, warn } ou { error }
 export async function analyzePhoto(file, kind = 'f') {

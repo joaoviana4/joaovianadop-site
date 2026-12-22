@@ -8,22 +8,13 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { faceMods } from './facephoto.js';
 
-export const KINDS = [['', 'Manequim (rápido)'], ['f', 'Mulher'], ['m', 'Homem']];
-export const HAIRS = [
-  ['long01', 'Comprido'], ['culturalibre_hair_01', 'Comprido liso'], ['ponytail01', 'Rabo-de-cavalo'], ['rehmanpolanski_hair_bun_brown', 'Carrapito'],
-  ['braid01', 'Trança'], ['elvs_double_mh_braid', 'Duas tranças'], ['bob01', 'Bob'], ['toigo_blunt_bob_with_bangs', 'Bob com franja'], ['short03', 'Curto (pixie)'],
-  ['short02', 'Curto'], ['culturalibre_hair_05', 'Curto despenteado'], ['culturalibre_hair_02', 'Curto puxado para trás'], ['afro01', 'Afro'], ['none', 'Sem cabelo'],
-];
-export const HAIR_COLORS = [['#2a1d15', 'Castanho escuro'], ['#5b3a22', 'Castanho'], ['#0f0c0b', 'Preto'], ['#9c7446', 'Loiro escuro'], ['#d6b47a', 'Loiro'], ['#8a3a1c', 'Ruivo'], ['#8f8b86', 'Grisalho'], ['#e6e1d8', 'Branco']];
-export const SKINS = [['clara', 'Clara'], ['media', 'Média'], ['morena', 'Morena'], ['escura', 'Escura'], ['asiatica', 'Asiática']];
-export const OUTFITS = [['casual', 'Casual'], ['elegante', 'Elegante'], ['desporto', 'Desporto'], ['vestido', 'Vestido (mulher)']];
+export { KINDS, HAIRS, HAIR_COLORS, SKINS, OUTFITS, defaultLook } from './looks.js';
+import { lookKey, PIECE_COL } from './looks.js';
+export { lookKey };
 const OUT = { f: { casual: 'female_casualsuit01', elegante: 'female_elegantsuit01', desporto: 'female_sportsuit01', vestido: 'toigo_halter_dress_midi' }, m: { casual: 'male_casualsuit02', elegante: 'male_elegantsuit01', desporto: 'male_casualsuit04', vestido: 'male_casualsuit02' } };
 // pele: textura do MakeHuman por grupo e idade, com um tom por cima nas intermédias
 const SKIN = { clara: ['caucasian', ''], media: ['caucasian', '#e3b993'], morena: ['caucasian', '#b98660'], escura: ['african', ''], asiatica: ['asian', ''] };
 const ETH = { caucasian: { caucasian: 1, african: 0, asian: 0 }, african: { caucasian: 0, african: 1, asian: 0 }, asian: { caucasian: 0, african: 0, asian: 1 } };
-
-export const lookKey = (L) => (L?.k ? [L.k, L.age || 30, L.skin || 'clara', L.hair || '', L.hc || '', L.out || 'casual', Array.isArray(L.fp) ? `${L.fp.join(',')}@${L.fs ?? 1}` : ''].join('|') : '');
-export const defaultLook = (k) => ({ k, age: 30, skin: 'clara', hair: k === 'f' ? 'long01' : 'short02', hc: '#2a1d15', out: 'casual' });
 
 // receita para a ara3d (HumanParams parcial)
 function paramsOf(L) {
@@ -33,8 +24,9 @@ function paramsOf(L) {
     name: 'pessoa', gender: L.k === 'f' ? 0 : 1, ...ETH[eth],
     skin: `${grp}_${eth}_${sex}`, ...(tint ? { skinTint: tint } : {}),
     hair: L.hair || (L.k === 'f' ? 'long01' : 'short02'), hairTint: L.hc || '#2a1d15', hairColor: L.hc || '#2a1d15',
-    outfit: (OUT[L.k] || OUT.f)[L.out || 'casual'], shoes: 'shoes01', eyes: 'brown', detail: 'medium',
-    facialHair: 'none', makeup: 0, faceShapes: false, speechShapes: false, animations: false, restPose: 'A',
+    ...(L.out === 'pecas' ? { outfit: 'none', top: L.top || 'oversized_tee', bottom: L.bot || 'baggy_jeans', jacket: L.jk || 'none', garmentStyles: Object.fromEntries([[L.top || 'oversized_tee', L.tc], [L.bot || 'baggy_jeans', L.oc], [L.jk, L.jc]].filter(([g]) => g).map(([g, c], i) => [g, { pattern: 'solid', color: c || PIECE_COL[i] }])) } : { outfit: (OUT[L.k] || OUT.f)[L.out || 'casual'] }), shoes: L.out === 'pecas' ? 'sneakers' : 'shoes01',
+    ...(L.wt ? { weight: Math.max(0.15, Math.min(0.95, 0.5 + 0.45 * L.wt)) } : {}), eyes: 'brown', detail: 'medium',
+    facialHair: L.bd || 'none', ...(L.bd ? { beardColor: L.bc || L.hc || '#2a1d15' } : {}), makeup: 0, faceShapes: false, speechShapes: false, animations: false, restPose: 'A',
     ...(faceMods(L) ? { modifiers: faceMods(L) } : {}),   // a cara a partir de uma foto (facephoto.js)
   };
 }
@@ -54,7 +46,31 @@ async function fromGlb(bytes) {
   const box = new THREE.Box3().setFromObject(g.scene); return { scene: g.scene, height: box.max.y - box.min.y };
 }
 // a pessoa (Object3D novo de cada vez, com o tamanho dela) — a primeira montagem leva uns segundos
-export function buildPerson(L, onProgress) {
+// com óculos: põem-se por cima da pessoa já montada (glasses3d.js), à medida da cara
+export async function buildPerson(L, onProgress) {
+  const { gl, gc, ...rest } = L; const r = await buildFace(rest, onProgress); armsDown(r.scene); if (gl) (await import('./glasses3d.js')).wear(r.scene, gl, gc); return r;
+}
+// os modelos vêm de braços abertos: ficam descontraídos, ao lado do corpo
+function armsDown(scene) {
+  scene.updateMatrixWorld(true); const B = {}; scene.traverse((o) => { if (o.isBone) B[o.name.toLowerCase().replace(/[^a-z]/g, '')] ??= o; }); const get = (l) => l.map((n) => B[n]).find(Boolean);
+  for (const [sd, S] of [['l', 'left'], ['r', 'right']]) {
+    const up = get([`upperarm${sd}`, `${S}arm`, `${S}upperarm`, `mixamorig${S}arm`]), lo = get([`lowerarm${sd}`, `forearm${sd}`, `${S}forearm`, `${S}lowerarm`, `mixamorig${S}forearm`]); if (!up || !lo) continue;
+    const a = up.getWorldPosition(new THREE.Vector3()), d = lo.getWorldPosition(new THREE.Vector3()).sub(a).normalize(); const want = new THREE.Vector3(Math.sign(d.x) * 0.2, -0.98, d.z * 0.35).normalize(); const q = new THREE.Quaternion().setFromUnitVectors(d, want), w = up.getWorldQuaternion(new THREE.Quaternion()), pw = up.parent.getWorldQuaternion(new THREE.Quaternion()); up.quaternion.copy(pw.invert().multiply(q.multiply(w))); up.updateMatrixWorld(true);
+  }
+}
+function buildFace(L, onProgress) {
+  // com scan guardado neste browser: a pessoa sem as proporções da foto (o scan já as traz) e o scan por cima. Quem não tem o
+  // scan (outra pessoa da equipa) vê a cara pelas proporções
+  if (L.scan) {
+    const key = `scan|${lookKey(L)}`;
+    if (!built.has(key)) { built.set(key, (async () => { const { getScan, applyScan } = await import('./facescan.js'); const scan = await getScan(L.scan, L.sp); if (!scan) return buildBase({ ...L, scan: '' }, onProgress); const { fp, fs, scan: id, sp, ...rest } = L; void fp; void fs; void id; void sp; const b = await buildBase(rest, onProgress); return { scene: applyScan(b.scene, scan), height: b.height }; })()); built.get(key).catch(() => built.delete(key)); }
+    return built.get(key).then(({ scene, height }) => ({ scene: shadowed(cloneSkinned(scene)), height }));
+  }
+  return buildBase(L, onProgress);
+}
+const shadowed = (o) => { o.traverse((c) => { if (c.isMesh) { c.castShadow = true; c.receiveShadow = true; c.frustumCulled = false; } }); return o; };
+export const forgetPerson = (L) => built.delete(`scan|${lookKey(L)}`);
+function buildBase(L, onProgress) {
   const key = `${VERSION}|${lookKey(L)}`;
   if (!built.has(key)) {
     built.set(key, (async () => {

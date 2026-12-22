@@ -144,7 +144,7 @@ export async function mediaPanel(slots, p, music, saveNow) {
       toast('A enviar a música…');
       const ext = (file.name.split('.').pop() || 'mp3').toLowerCase().replace(/[^a-z0-9]/g, '');
       const path = `${p.id}/music/${Date.now()}.${ext}`;
-      const { error } = await sb.storage.from(BUCKET).upload(path, file, { contentType: file.type || 'audio/mpeg' });
+      const { error } = await sb.storage.from(BUCKET).upload(path, file, { cacheControl: '31536000', contentType: file.type || 'audio/mpeg' });
       if (error) return toast(error.message);
       const old = music.audio_path;
       await set({ audio_path: path, audio_name: file.name });
@@ -419,7 +419,7 @@ async function entityList(main, p, f, kind, base) {
   if (!isPlace) pdfCropBar(main, {
     todo: f.characters.filter((c) => c.info?.pdf?.bbox && !c.info?.photo).map((c) => ({ bbox: c.info.pdf.bbox, px: c.info.pdf.px, save: async (blob) => {
       const path = `${p.id}/elenco/${crypto.randomUUID()}.webp`;
-      const { error } = await sb.storage.from(BUCKET).upload(path, blob, { contentType: 'image/webp', upsert: false }); if (error) throw error;
+      const { error } = await sb.storage.from(BUCKET).upload(path, blob, { cacheControl: '31536000', contentType: 'image/webp', upsert: false }); if (error) throw error;
       const info = { ...(c.info || {}), photo: path }; delete info.pdf;
       const { error: e2 } = await sb.from('characters').update({ info }).eq('id', c.id);
       if (e2) { await sb.storage.from(BUCKET).remove([path]); throw e2; }

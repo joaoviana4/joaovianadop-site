@@ -41,7 +41,7 @@ export async function treatmentPage(main, p, base, cleanup) {
     toast('A carregar o tratamento…', 8000);
     const version = (list[0]?.version || 0) + 1;
     const file_path = `${p.id}/tratamento/v${version}-${file.name.replace(/[^\w.\-]+/g, '_')}`;
-    const { error: e1 } = await sb.storage.from(BUCKET).upload(file_path, file, { contentType: 'application/pdf' });
+    const { error: e1 } = await sb.storage.from(BUCKET).upload(file_path, file, { cacheControl: '31536000', contentType: 'application/pdf' });
     if (e1) return toast('Não foi possível carregar: ' + e1.message);
     await sb.from('scripts').update({ is_current: false }).eq('project_id', p.id).eq('kind', 'tratamento');
     const { error } = await sb.from('scripts').insert({ project_id: p.id, kind: 'tratamento', version, filename: file.name, file_path, body: '', is_current: true });

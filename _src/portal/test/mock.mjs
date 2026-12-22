@@ -20,12 +20,14 @@ function match(row, key, cond) {
   if (op === 'not') { const [op2, ...r2] = rest; return !match(row, key, `${op2}.${r2.join('.')}`); }
   return true;
 }
-export async function launch(db, { rpc = {}, log = [], files = {}, args = [] } = {}) {
+// pro: false = o mapa de luz como as pessoas o veem; por omissão os testes usam o modo completo (Lux e mapa de calor)
+export async function launch(db, { rpc = {}, log = [], files = {}, args = [], pro = true } = {}) {
   const fs = await import('node:fs');
   const local = (p) => { const k = decodeURIComponent(p).replace(/^.*?\/object\/(sign\/|public\/|authenticated\/)?/, '').replace(/^studio-files\//, ''); return files[k] ? fs.readFileSync(files[k]) : null; };
   const b = await chromium.launch({ args });
   const ctx = await b.newContext({ viewport: { width: 1440, height: 900 } });
   const session = { access_token: 'x.' + Buffer.from(JSON.stringify({ sub: UID, exp: 4102444800 })).toString('base64url') + '.y', token_type: 'bearer', expires_in: 3600, expires_at: 4102444800, refresh_token: 'r', user: { id: UID, email: 'teste@exemplo.pt', aud: 'authenticated', role: 'authenticated' } };
+  if (pro) await ctx.addInitScript(() => { try { localStorage.setItem('portal-lm-pro', '1'); } catch { /* nada */ } });
   await ctx.addInitScript((s) => { try { localStorage.setItem('portal-studio-auth', JSON.stringify(s)); } catch {} }, session);
   await ctx.route(/picsum\.photos|\/storage\/v1\/object\/(sign\/)?[^?]+\.(png|webp|jpg)\?token/, (r) => { const f = local(new URL(r.request().url()).pathname); return r.fulfill({ status: 200, contentType: f ? 'image/jpeg' : 'image/png', headers: { 'access-control-allow-origin': '*' }, body: f || png(64, 36, [200, 90, 140]) }); });
   await ctx.route((u) => u.href.startsWith(SUPA), async (route) => {

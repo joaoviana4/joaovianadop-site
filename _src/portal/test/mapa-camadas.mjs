@@ -59,11 +59,12 @@ ok(/1 de 1 ligadas/.test(lay) && /L1/.test(lay), `camadas: ${lay.replace(/\n/g, 
 await pg.click('[data-lux]'); await pg.waitForTimeout(600);
 const anaLux = async (who = 'Ana') => pg.evaluate((w) => { const t = [...document.querySelectorAll('[data-svg] text')]; const i = t.findIndex((x) => x.textContent.startsWith(w)); return t.slice(i + 1).find((x) => / lx|sem luz/.test(x.textContent))?.textContent || ''; }, who);
 const a1 = await anaLux();
-let n0 = nSaves(); await pg.click('[data-layeye="l1"]'); await waitSave(n0);
+const cam = async () => { if (!(await pg.locator('[data-layers]').isVisible())) { await pg.click('[data-layers-t]'); await pg.waitForTimeout(300); } }; // um painel de cada vez
+await cam(); let n0 = nSaves(); await pg.click('[data-layeye="l1"]'); await waitSave(n0);
 const a2 = await anaLux(); const D = lastSave();
 ok(D.items.find((x) => x.id === 'l1')?.off === true && /sem luz/.test(a2) && a1 !== a2, `desligar L1: Ana ${a1} → ${a2}`);
 ok(await pg.locator('[data-svg] [data-id="l1"].off').count() === 1, 'a L1 fica apagada no mapa');
-n0 = nSaves(); await pg.click('[data-layeye="l1"]'); await waitSave(n0);
+await cam(); n0 = nSaves(); await pg.click('[data-layeye="l1"]'); await waitSave(n0);
 ok(!lastSave().items.find((x) => x.id === 'l1')?.off && (await anaLux()) === a1, `voltar a ligar: ${await anaLux()}`);
 await pg.click('[data-lux]'); await pg.waitForTimeout(300);
 // versões
@@ -73,10 +74,10 @@ await pg.click('[data-vnew]'); await pg.waitForTimeout(400);
 await pg.fill('[data-versp] .lm-vers-r.on input', 'Nublado'); await pg.press('[data-versp] .lm-vers-r.on input', 'Enter'); await pg.waitForTimeout(300);
 ok((await pg.locator('[data-vname]').innerText()).trim() === 'Nublado', `nova versão com nome: ${await pg.locator('[data-vname]').innerText()}`);
 // mexer só nesta versão: desligar a L1
-n0 = nSaves(); await pg.click('[data-layeye="l1"]'); await waitSave(n0);
+await cam(); n0 = nSaves(); await pg.click('[data-layeye="l1"]'); await waitSave(n0);
 let S1 = lastSave(); ok(S1.versions?.length === 2 && S1.items.find((x) => x.id === 'l1')?.off && !S1.vdata[S1.versions[0].id].items.find((x) => x.id === 'l1')?.off, `versões guardadas: ${S1.versions.map((v) => v.name).join(', ')}`);
 // voltar à versão 1
-n0 = nSaves(); await pg.click(`[data-vgo="${S1.versions[0].id}"]`); await waitSave(n0);
+n0 = nSaves(); if (!(await pg.locator('[data-versp]').isVisible())) { await pg.click('[data-versb]'); await pg.waitForTimeout(300); } await pg.click(`[data-vgo="${S1.versions[0].id}"]`); await waitSave(n0);
 S1 = lastSave(); ok(S1.vid === S1.versions[0].id && !S1.items.find((x) => x.id === 'l1')?.off && (await pg.locator('[data-vname]').innerText()).trim() === 'Versão 1', 'trocar para a Versão 1: L1 ligada outra vez');
 await pg.screenshot({ path: `${SHOTS}/vers-1.png` });
 await pg.click('[data-versx]');
@@ -95,7 +96,7 @@ ok(await pg.locator('[data-sun-k="ie"]').inputValue() === 'int', 'décor com jan
 await setK('camdir', 180); // a câmara 1.1 aponta para sul
 let t = (await pg.locator('[data-sunp]').innerText()).replace(/\u00a0/g, ' ');
 ok(/1\.1 aponta para S:/.test(t) && Math.abs(+(await pg.locator('[data-sun-k="north"]').inputValue())) === 180, `câmara para sul → norte ${await pg.locator('[data-sun-k="north"]').inputValue()}°`);
-await pg.click('[data-lux]'); await pg.waitForTimeout(600);
+await pg.click('[data-lux]'); await pg.waitForTimeout(600); await pg.click('[data-sunb]'); await pg.waitForSelector('[data-sun-info]', { timeout: 15000 }); // o Lux fechou o Sol: volta a abrir-se (o Lux encolhe)
 await pg.waitForTimeout(900);
 const num = (s) => { const m = s.match(/([\d.,\s]+)(mil)? lx/); return m ? parseFloat(m[1].replace(/\s/g, '').replace(',', '.')) * (m[2] ? 1000 : 1) : 0; };
 const rI = num(await anaLux('Rui')), zI = num(await anaLux('Zé'));

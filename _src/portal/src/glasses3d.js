@@ -1,0 +1,23 @@
+// Óculos à medida da cara: aros, lentes, ponte e hastes desenhados aqui (sem modelos de fora), presos ao osso da cabeça.
+import * as THREE from 'three';
+
+const FORM = { redondos: { w: 0.0235, h: 0.0225, n: 2, t: 0.0011 }, finos: { w: 0.026, h: 0.0155, n: 5, t: 0.001 }, massa: { w: 0.0255, h: 0.0195, n: 4, t: 0.0024 }, sol: { w: 0.0275, h: 0.022, n: 3.4, t: 0.0022 } };
+export function wear(scene, style, color) {
+  const F = FORM[style]; if (!F) return; scene.updateMatrixWorld(true); let head = null, eyes = null, skin = null; scene.traverse((o) => { if (o.isBone && /^head$/i.test(o.name)) head = o; if (o.isMesh && o.material?.name === 'Eyes') eyes = o; if (o.isMesh && o.material?.name === 'Skin') skin = o; }); if (!head || !eyes || !skin) return;
+  const at = (o, i, v) => { v.fromBufferAttribute(o.geometry.attributes.position, i); if (o.isSkinnedMesh) o.applyBoneTransform(i, v); return v.applyMatrix4(o.matrixWorld); }; const v = new THREE.Vector3(), c = [[0, 0, 0, 0, -9], [0, 0, 0, 0, -9]];
+  const n = eyes.geometry.attributes.position.count; let mx = 0; for (let i = 0; i < n; i++) mx += at(eyes, i, v).x; mx /= n; for (let i = 0; i < n; i++) { at(eyes, i, v); const q = c[v.x > mx ? 1 : 0]; q[0] += v.x; q[1] += v.y; q[2] += v.z; q[3]++; q[4] = Math.max(q[4], v.z); }
+  const E = c.map((q) => [q[0] / q[3], q[1] / q[3], q[4]]); const y = (E[0][1] + E[1][1]) / 2, half = Math.abs(E[1][0] - E[0][0]) / 2; const eyeZ = Math.max(E[0][2], E[1][2]);
+  // até onde sai a cara à volta dos olhos (para os aros não entrarem na pele) e a largura da cabeça junto às orelhas
+  let front = -9, wide = 0, back = 9, bridge = -9; const m = skin.geometry.attributes.position.count; for (let i = 0; i < m; i++) { at(skin, i, v); const dx = Math.abs(v.x - mx), dy = Math.abs(v.y - y); if (dy > 0.024) continue; if (dx > half - F.w && dx < half + F.w) front = Math.max(front, v.z); if (dx < 0.006 && Math.abs(v.y - y - 0.004) < 0.004) bridge = Math.max(bridge, v.z); if (dy < 0.012 && v.z < eyeZ - 0.03 && v.z > eyeZ - 0.08) { if (dx < 0.1) wide = Math.max(wide, dx); } if (dy < 0.012) back = Math.min(back, v.z); }
+  const z = Math.max(eyeZ + 0.011, front + 0.0025, bridge - 0.002), W = Math.max(half + F.w + 0.004, Math.min(0.088, wide * 0.985)); const mat = new THREE.MeshStandardMaterial({ color: color || (style === 'finos' || style === 'redondos' ? '#3a3a3d' : '#1a1512'), roughness: 0.35, metalness: style === 'finos' || style === 'redondos' ? 0.8 : 0.05 });
+  const lens = style === 'sol' ? new THREE.MeshStandardMaterial({ color: 0x0c0c0e, roughness: 0.05, transparent: true, opacity: 0.88 }) : new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.02, transparent: true, opacity: 0.09, depthWrite: false }); mat.name = 'Glasses'; lens.name = 'Lenses';
+  const G = new THREE.Group(); G.name = 'oculos'; const ring = []; for (let i = 0; i < 48; i++) { const a = (i / 48) * Math.PI * 2, s = Math.sin(a), k = Math.cos(a); ring.push([Math.sign(k) * Math.abs(k) ** (2 / F.n) * F.w, Math.sign(s) * Math.abs(s) ** (2 / F.n) * F.h]); }
+  const cy = y - 0.003; const curve = (x) => -((Math.abs(x) / W) ** 2) * 0.007; // a frente curva um pouco para trás
+  for (const sx of [-1, 1]) {
+    const pts = ring.map(([a, b]) => new THREE.Vector3(sx * half + a, b, curve(sx * half + a))); G.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 72, F.t, 8, true), mat));
+    const g = new THREE.ShapeGeometry(new THREE.Shape(ring.map(([a, b]) => new THREE.Vector2(a, b)))); const p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) + sx * half, p.getY(i), curve(p.getX(i) + sx * half)); g.computeVertexNormals(); lens.side = THREE.DoubleSide; G.add(new THREE.Mesh(g, lens));
+    const x0 = sx * (half + F.w), len = Math.min(0.105, z - back - 0.05); G.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(x0, F.h * 0.45, curve(x0)), new THREE.Vector3(x0 + sx * 0.0025, F.h * 0.45, curve(x0) - 0.004), new THREE.Vector3((x0 + sx * W * 2) / 3, F.h * 0.45, -0.032), new THREE.Vector3(sx * W, F.h * 0.4, -len * 0.75), new THREE.Vector3(sx * (W - 0.002), F.h * 0.4 - 0.004, -len), new THREE.Vector3(sx * (W - 0.004), F.h * 0.4 - 0.028, -len - 0.014)]), 40, F.t * 0.95, 8, false), mat));
+  }
+  const gap = half - F.w; G.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(new THREE.Vector3(-gap, F.h * 0.25, 0), new THREE.Vector3(0, F.h * 0.7, 0.002), new THREE.Vector3(gap, F.h * 0.25, 0)), 16, F.t, 8, false), mat));
+  G.position.set(mx, cy, z); G.updateMatrixWorld(true); G.traverse((o) => { if (o.isMesh) { o.castShadow = o.material !== lens; o.frustumCulled = false; } }); head.attach(G);
+}

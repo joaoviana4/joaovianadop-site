@@ -11,8 +11,8 @@ const rad = (d) => (d * Math.PI) / 180;
 export async function decorSets(projectId, locId) {
   if (!locId) return [];
   const { data } = await sb.from('boards').select('id, data, updated_at').eq('project_id', projectId).eq('kind', 'lightmap').eq('data->>location_id', locId);
-  const best = (data || []).filter((b) => b.data?.location_id === locId && !b.data?.shot_id).map((b) => (b.data?.items || []).filter((x) => x.kind === 'set')).sort((a, b) => b.length - a.length)[0] || [];
-  return best.map((x) => ({ ...x, id: uid(), mq: true }));
+  const maps = (data || []).filter((b) => b.data?.location_id === locId && !b.data?.shot_id); const best = maps.map((b) => (b.data?.items || []).filter((x) => x.kind === 'set')).sort((a, b) => b.length - a.length)[0] || [];
+  const out = best.map((x) => ({ ...x, id: uid(), mq: true })); out.scan = maps.find((b) => b.data?.scan?.path)?.data.scan || null; return out; // o scan vai com a sala, para os mapas dos planos
 }
 export async function sceneDecor(sceneId) {
   if (!sceneId) return null;
@@ -32,7 +32,7 @@ function freeSpots(sets) {
   return out.sort((a, b) => b.d - a.d);
 }
 export function withRoom(data, sets) {
-  if (!sets.length) return data;
+  if (!sets.length) return sets.scan ? { ...data, scan: sets.scan } : data;
   const spots = freeSpots(sets); const act = data.items.filter((x) => x.kind === 'camera' || x.kind === 'person');
   if (spots?.length) {
     const used = []; const far = (s) => (used.length ? Math.min(...used.map((u) => Math.hypot(u.x - s.x, u.y - s.y))) : 9);
@@ -45,7 +45,7 @@ export function withRoom(data, sets) {
       cam.rot = Math.round((Math.atan2(aim.y - cam.y, aim.x - cam.x) * 180) / Math.PI);
     }
   }
-  return { ...data, items: [...sets, ...data.items] };
+  return { ...data, ...(sets.scan ? { scan: sets.scan } : {}), items: [...sets, ...data.items] };
 }
 export async function newMapFor(projectId, opts, { sceneId = null, locId = null } = {}) {
   const data = newLightmapData(opts);
