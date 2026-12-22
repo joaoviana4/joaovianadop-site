@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ursa Maior</title>
+<meta name="theme-color" content="#070b16">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%23070b16'/%3E%3Cpath d='M12 3l1.800 7.200L21 12l-7.200 1.800L12 21l-1.800-7.200L3 12l7.200-1.800z' fill='%23f2d592'/%3E%3C/svg%3E">
+<style>
+@font-face{font-family:Ursa;src:url(g.woff2) format("woff2");font-display:swap}
+@font-face{font-family:UrsaCaps;src:url(c.woff2) format("woff2");font-display:swap}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#070b16;color:#eadfc6;font-family:Ursa,Georgia,serif}
+[hidden]{display:none!important}
+#entrada{min-height:100dvh;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(300px,1fr);align-items:center;gap:6vw;padding:max(28px,env(safe-area-inset-top)) max(7vw,26px)}
+#ceu{width:100%;height:auto;display:block;overflow:visible}#ceu path{fill:none;stroke:#c79a52;stroke-opacity:.6;stroke-width:1}#ceu use{fill:#f7e0a8}
+h1{font:400 clamp(38px,5vw,68px)/1 UrsaCaps,serif;letter-spacing:.05em;margin:0 0 30px;color:#f2e4c4}
+form,.st{max-width:380px}label{display:block;font-size:19px;margin:0 0 5px;color:#cfc4aa}
+input{width:100%;font:inherit;font-size:20px;color:#f4ead2;background:#0d1426;border:1px solid #4b5068;padding:12px 14px;margin:0 0 18px;border-radius:0}input:focus-visible{outline:2px solid #c79a52;outline-offset:1px}
+button{font:inherit;font-size:21px;color:#12100a;background:#dcb469;border:0;padding:13px 34px;cursor:pointer;margin-top:4px}button:hover{background:#edc980}button:focus-visible{outline:2px solid #f4ead2;outline-offset:3px}button:disabled{opacity:.6;cursor:default}
+#erro{font-size:19px;color:#ffb59a;margin:0 0 18px;line-height:1.35}.nota{font-size:18px;color:#a9a08c;margin:20px 0 0}.st{font-size:21px;color:#cfc4aa}
+#barra{height:2px;background:#2a3047;margin-top:16px}#barra i{display:block;height:100%;background:#dcb469;transform:scaleX(0);transform-origin:left;transition:transform .25s}
+@media(max-width:760px){#entrada{grid-template-columns:1fr;align-content:center;gap:34px}#ceu{max-width:300px}}
+</style>
+</head>
+<body>
+<main id="entrada">
+<svg id="ceu" viewBox="0 0 560 300" aria-hidden="true"><defs><path id="e" stroke="none" d="M0-9L1.500-1.500L9 0L1.500 1.500L0 9L-1.500 1.500L-9 0L-1.500-1.500Z"/></defs><path d="M520 50L510 142L388 168L350 96ZM350 96L250 98L166 82L48 180"/><use href="#e" x="520" y="50"/><use href="#e" x="510" y="142"/><use href="#e" x="388" y="168"/><use href="#e" x="350" y="96"/><use href="#e" x="250" y="98"/><use href="#e" x="166" y="82"/><use href="#e" x="48" y="180"/></svg>
+<div>
+<h1>Ursa Maior</h1>
+<p class="st" id="espera" role="status">Um momento…</p>
+<form id="form" hidden><p id="erro" role="alert" hidden></p><label for="quem">Email ou utilizador</label><input id="quem" autocomplete="username" autocapitalize="none" spellcheck="false" required><label for="pw">Palavra-passe</label><input id="pw" type="password" autocomplete="current-password" required><button id="ir" type="submit">Entrar</button><p class="nota">É a mesma conta do PØRTAL Studio.</p></form>
+<div class="st" id="carrega" role="status" hidden><span id="msg">A acender as velas</span><div id="barra"><i></i></div></div>
+</div>
+</main>
+<div id="jogo"></div>
+<noscript>Esta página precisa de JavaScript.</noscript>
+<script type="module" src="/ursamaior/entrar-de01d86121.js"></script>
+</body>
+</html>

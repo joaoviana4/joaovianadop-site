@@ -75,6 +75,16 @@
 /nazare/index.html
   Cache-Control: no-cache
 
+# URSA MAIOR (página com conta): sempre a versão atual, fora dos motores de busca, não abre dentro de outros sites
+/ursamaior/
+  Cache-Control: no-store
+/ursamaior/index.html
+  Cache-Control: no-store
+/ursamaior/*
+  X-Robots-Tag: noindex, nofollow
+  X-Frame-Options: DENY
+  Content-Security-Policy: frame-ancestors 'none'
+
 # --- segurança (todas as páginas) ---
 /*
   X-Content-Type-Options: nosniff
