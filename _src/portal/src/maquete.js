@@ -46,7 +46,7 @@ export function roomItems(s, { id = (i) => `mq${i}`, at = [0, 0] } = {}) {
   }
   for (const m of s.moveis || []) {
     const piece = PIECE_H[m.tipo] && !OPENING.includes(m.tipo) ? m.tipo : 'movel';
-    add({ piece, x: m.x, y: m.y, rot: m.rot || 0, w: m.largura, h: m.fundo, ht: r2(m.altura || PIECE_H[piece]), base: r2(m.base || 0), ...(m.nome ? { name: String(m.nome).slice(0, 60) } : {}), ...(m.cor ? { col: m.cor } : {}), ...(m.material ? { mat: m.material } : {}) });
+    add({ piece, x: m.x, y: m.y, rot: m.rot || 0, w: m.largura, h: m.fundo, ht: r2(m.altura || PIECE_H[piece]), base: r2(m.base || 0), ...(m.nome ? { name: String(m.nome).slice(0, 60) } : {}), ...((q) => (Array.isArray(q) && q.length ? { parts: q, pd: [r2(m.largura), r2(m.fundo), r2(m.altura || PIECE_H[piece])] } : {}))(m.partes || s.modelos?.[m.modelo]), ...(m.cor ? { col: m.cor } : {}), ...(m.material ? { mat: m.material } : {}) });
   }
   return out;
 }

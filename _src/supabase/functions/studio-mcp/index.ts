@@ -4,6 +4,7 @@
 // por isso só vê e muda os projetos onde a pessoa está. Não há ferramentas para apagar.
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 import { MAQ_TOOLS, callMaq } from './maquetes.js';
+import { AD_TOOLS, callAd } from './aderecos.js';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type SupabaseClient = any;
 
@@ -38,6 +39,7 @@ const TOOLS = [
   { name: 'adicionar_ao_board', description: 'Acrescenta cartões a um board (como no Milanote): títulos, notas, listas e links. Ficam arrumados em grelha por baixo do que já lá está. Se o board não existir e "criar_board" for verdadeiro, cria um novo (na etapa Brainstorm se o projeto a tiver). Não apaga nem muda cartões existentes.', inputSchema: { type: 'object', properties: { projeto: P, board: { type: 'string', description: 'O nome ou id do board (ex.: "Ideias").' }, criar_board: { type: 'boolean' }, cartoes: { type: 'array', maxItems: MAX_ITEMS, items: { type: 'object', properties: { tipo: { type: 'string', enum: ['titulo', 'nota', 'lista', 'link'] }, titulo: { type: 'string' }, texto: { type: 'string' }, itens: { type: 'array', items: { type: 'string' } }, url: { type: 'string' } }, required: ['tipo'] } } }, required: ['projeto', 'board', 'cartoes'] } },
   { name: 'preparar_brainstorm', description: 'Liga a etapa Brainstorm num projeto (antes da pré-produção) e cria o board "Ideias" e o quadro "Questões a resolver" com os temas Urgente, Personagem, Orçamento, Estrutura e Logística, se ainda não existirem.', inputSchema: { type: 'object', properties: { projeto: P }, required: ['projeto'] } },
   ...MAQ_TOOLS,
+  ...AD_TOOLS,
 ];
 
 const INSTRUCTIONS = `Conector do PØRTAL Studio (gestão de projetos de cinema e vídeo da produtora). Escreve sempre em português de Portugal.
@@ -46,6 +48,7 @@ const INSTRUCTIONS = `Conector do PØRTAL Studio (gestão de projetos de cinema 
 - Mantém o texto da pessoa tal como está; não reescrevas as frases dela.
 - Antes de criar mais de ~10 coisas de uma vez, mostra o plano e pede confirmação.
 - Fotos de um sítio para fazer uma maquete, um 3D ou a planta de um décor: lê primeiro guia_maquetes, mede com medir_sala e só depois criar_maquete.
+- Móveis e adereços que têm de parecer o que são (um candeeiro, uma mesa de cabeceira): lê primeiro guia_aderecos, vê o resultado com desenhar_adereco e só depois por_adereco.
 - Não marques tarefas como feitas sem a pessoa pedir. Não há forma de apagar nada por aqui: isso faz-se no Studio.`;
 
 // ---------- ajudas ----------
@@ -137,7 +140,7 @@ const fmtTask = (t: any, people: Map<string, string>, cols: Map<string, string>,
   `- [${STATUS[t.status] || t.status}] ${t.title} (id ${t.id})${proj ? ` · ${proj}` : ''}${t.due ? ` · prazo ${t.due}` : ''}${t.for_all ? ' · toda a equipa' : (t.assignee_ids?.length ? t.assignee_ids : t.assignee_id ? [t.assignee_id] : []).length ? ` · ${(t.assignee_ids?.length ? t.assignee_ids : [t.assignee_id]).map((id: string) => people.get(id) || 'alguém').join(', ')}` : ''}${t.entity_type === 'topic' && cols.get(t.entity_id) ? ` · tema ${cols.get(t.entity_id)}` : ''}`;
 
 // ---------- execução ----------
-async function call(db: SupabaseClient, me: string, name: string, a: any): Promise<string> {
+async function call(db: SupabaseClient, me: string, name: string, a: any): Promise<any> {
   switch (name) {
     case 'listar_projetos': {
       let qq = db.from('projects').select('id, name, kind, stage, status, community_id, is_central, layouts').is('deleted_at', null).neq('kind', 'album').order('updated_at', { ascending: false });
@@ -261,6 +264,7 @@ async function call(db: SupabaseClient, me: string, name: string, a: any): Promi
     }
   }
   const m = await callMaq(name, a || {}, { db, q, findProject, norm, Fail }); if (m != null) return m;
+  const ad = await callAd(name, a || {}, { db, q, findProject, norm, Fail }); if (ad != null) return ad;
   throw new Fail(`Ferramenta desconhecida: ${name}`);
 }
 
@@ -275,7 +279,7 @@ async function rpc(msg: any, db: SupabaseClient, me: string) {
   if (method === 'tools/list') return ok({ tools: TOOLS });
   if (method === 'tools/call') {
     const name = params?.name; if (!TOOLS.some((t) => t.name === name)) return err(-32602, `Ferramenta desconhecida: ${name}`);
-    try { return ok({ content: [{ type: 'text', text: await call(db, me, name, params?.arguments || {}) }] }); }
+    try { return ok({ content: await (async () => { const r: any = await call(db, me, name, params?.arguments || {}); return Array.isArray(r) ? r : [{ type: 'text', text: r }]; })() }); }
     catch (e) { const m = e instanceof Fail ? e.message : `Erro inesperado: ${(e as Error)?.message || e}`; if (!(e instanceof Fail)) console.error(name, e); return ok({ content: [{ type: 'text', text: m }], isError: true }); }
   }
   if (method.startsWith('notifications/')) return null;

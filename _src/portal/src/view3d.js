@@ -12,7 +12,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { roomH, OPENING, floorPoly, inPoly } from './setgeo.js';
-import { setMaterial, realUV } from './materials3d.js';
+import { setMaterial, realUV, curvedUV, reflectRoom, roomBox } from './materials3d.js';
+import { buildParts } from './propgeo.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { buildPerson, lookKey } from './people3d.js';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
@@ -151,20 +152,22 @@ export async function create3d(host, { onStatus = () => {}, edit = false, onPick
       // faces no mesmo sítio cintilam (o 3D não sabe qual fica à frente): cada peça encolhe um nadinha diferente (até 5 mm)
       const e = 0.0006 + (si++ % 13) * 0.0003; const holes = s.piece === 'parede' ? holesOf(s) : [];
       const paint = () => setMaterial(s.mat, s.col, () => mat(ALB[s.piece] ?? 0.3)); const shape = (w1, h1, d1, off) => realUV(new THREE.BoxGeometry(w1, h1, d1), s.mat, off);
-      const key = `set:${s.id}:${s.w}:${s.d}:${hh.toFixed(3)}:${s.col || ''}:${s.mat || ''}:${e.toFixed(4)}:${s.piece}:${holes.map((h2) => h2.map((v) => v.toFixed(2)).join('-')).join('|')}`;
+      const key = `set:${s.id}:${s.w}:${s.d}:${hh.toFixed(3)}:${s.col || ''}:${s.mat || ''}:${e.toFixed(4)}:${s.piece}:${s.parts ? JSON.stringify([s.parts, s.pd]) : ''}:${holes.map((h2) => h2.map((v) => v.toFixed(2)).join('-')).join('|')}`;
       const o = keep(key, () => {
         if (s.piece === 'janela') { const b = new THREE.Mesh(new THREE.BoxGeometry(s.w, hh, Math.min(0.04, s.d)), new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(0.55, 0.7, 0.9, THREE.LinearSRGBColorSpace), roughness: 0.05, transparent: true, opacity: 0.22, depthWrite: false })); b.castShadow = false; b.receiveShadow = false; return b; }
+        // peça modelada pelo Claude (propgeo.js): se a pessoa mudar as medidas, estica com elas
+        if (s.parts) try { const g = new THREE.Group(), pd = Array.isArray(s.pd) ? s.pd : [s.w, s.d, hh]; for (const q of buildParts(THREE, s.parts, [s.w / (pd[0] || s.w), hh / (pd[2] || hh), s.d / (pd[1] || s.d)])) { const id = q.mat || s.mat, mt = setMaterial(id, q.col || (q.mat ? null : s.col), () => mat(ALB[s.piece] ?? 0.3)); if (q.thin) mt.side = THREE.DoubleSide; if (q.glow) { mt.emissive.copy(new THREE.Color(q.col || '#ffd9a0')); mt.userData.glow = true; } const b = new THREE.Mesh(curvedUV(q.geo, id), mt); b.position.y = -hh / 2; b.castShadow = !mt.userData.tr && !q.glow; b.receiveShadow = true; g.add(b); } return g; } catch { /* partes estragadas: fica o bloco simples */ }
         if (!holes.length) { const b = new THREE.Mesh(shape(Math.max(0.004, s.w - 2 * e), Math.max(0.004, hh - e), Math.max(0.004, (s.piece === 'porta' ? Math.min(0.05, s.d) : s.d) - 2 * e), [0, s.z0 + hh / 2, 0]), paint()); b.castShadow = b.receiveShadow = true; return b; }
         // parede aos bocados: troços cheios entre as janelas, e por baixo (peitoril) e por cima (padieira) de cada uma
         const g = new THREE.Group(); const mt = paint(); const box = (u0, u1, z0, z1) => { if (u1 - u0 < 0.005 || z1 - z0 < 0.005) return; const b = new THREE.Mesh(shape(u1 - u0, z1 - z0, s.d - 2 * e, [(u0 + u1) / 2, s.z0 + (z0 + z1) / 2, 0]), mt); b.position.set((u0 + u1) / 2, (z0 + z1) / 2 - hh / 2, 0); b.castShadow = b.receiveShadow = true; g.add(b); };
         let u = -s.w / 2; for (const [a0, a1, h0, h1] of holes) { box(u, a0, 0, hh); box(a0, a1, 0, Math.min(hh, h0 - s.z0)); box(a0, a1, Math.max(0, h1 - s.z0), hh); u = Math.max(u, a1); } box(u, s.w / 2, 0, hh);
         return g;
       });
-      o.position.copy(P3(s.x, s.y, (s.z0 + s.z1) / 2)); o.rotation.set(0, -rad(s.rot || 0), 0); o.traverse((c2) => { c2.userData.id = s.id; });
+      o.position.copy(P3(s.x, s.y, (s.z0 + s.z1) / 2)); o.rotation.set(0, -rad(s.rot || 0), 0); o.traverse((c2) => { c2.userData.id = s.id; if (c2.material?.userData.glow) c2.material.emissiveIntensity = (m.Ereq / Math.PI) * 2.2; });
       if (edit && s.piece !== 'janela') {
         const thin = Math.min(s.w, s.d) < 0.12; const on = s.piece === 'parede' ? s : s.piece === 'porta' || thin ? walls.find((q) => { const a = rad(q.rot || 0), dx = s.x - q.x, dy = s.y - q.y; return Math.abs(-dx * Math.sin(a) + dy * Math.cos(a)) < q.d / 2 + 0.14 && Math.abs(dx * Math.cos(a) + dy * Math.sin(a)) < q.w / 2; }) : null;
         o.userData.fade = on ? inward(on) : null;
-        if ((o.userData.fade || s.piece === 'parede') && !o.userData.ghost) { o.userData.ghost = []; o.traverse((c2) => { if (c2.isMesh) { c2.material = c2.material.clone(); c2.material.transparent = true; o.userData.ghost.push(c2.material); } }); }
+        if ((o.userData.fade || s.piece === 'parede') && !o.userData.ghost) { o.userData.ghost = []; o.traverse((c2) => { if (c2.isMesh) { const pt0 = c2.material.customProgramCacheKey?.() === 'sala'; c2.material = c2.material.clone(); if (pt0) reflectRoom(c2.material); c2.material.transparent = true; o.userData.ghost.push(c2.material); } }); }
         if (o.userData.ghost && !o.userData.fade) o.userData.ghost.forEach((q) => { q.opacity = s.piece === 'parede' ? 0.45 : 1; q.depthWrite = s.piece !== 'parede'; });
       }
     }
@@ -282,11 +285,29 @@ export async function create3d(host, { onStatus = () => {}, edit = false, onPick
       scene.environment = studio; scene.environmentIntensity = m.Ereq * 0.11; workEnv = true;
     } else { scene.environment = null; }
     if (edit) editExtras(m);
-    sweep();
+    sweep(); probeSoon(m, poly, sky);
     // no tempo real só fazem sombra as luzes que mais contam (cada sombra é mais uma passagem de desenho)
     const casters = [...objs.values()].filter((o) => (o.isSpotLight || o.isPointLight || o.isDirectionalLight) && o.visible && !o.userData.work).sort((a, b) => b.intensity - a.intensity);
     casters.forEach((l, i) => { const on = i < (edit ? 2 : 3); if (l.castShadow !== on) l.castShadow = on; if (l.isSpotLight && l.shadow.mapSize.x !== (edit ? 512 : 1024)) { l.shadow.mapSize.set(edit ? 512 : 1024, edit ? 512 : 1024); l.shadow.map?.dispose(); l.shadow.map = null; } });
     renderer.shadowMap.needsUpdate = true; draw();
+  }
+  // Reflexos: uma fotografia à volta, tirada do meio da sala, que os materiais brilhantes refletem (e que dá a luz que
+  // ressalta nas paredes, por alto). Faz-se quando se para de mexer. O Render calcula tudo isto a sério
+  let probeT = 0, probeRT = null, probeCam = null, probeTex = null, pmrem = null; const lit0 = { env: null, k: 1 };
+  function probeSoon(m, poly, sky) {
+    clearTimeout(probeT); lit0.env = scene.environment; lit0.k = scene.environmentIntensity; roomBox.rbOn.value = 0; if (!poly || sky) { probeTex?.dispose(); probeTex = null; return; }
+    if (probeTex) { scene.environment = probeTex.texture; scene.environmentIntensity = 1; roomBox.rbOn.value = 1; } // o de antes serve enquanto não há outro
+    const xs = poly.map((q) => q[0]), ys = poly.map((q) => q[1]); const lo = P3(Math.min(...xs), Math.min(...ys), 0), hi = P3(Math.max(...xs), Math.max(...ys), roomH(m.sets));
+    probeT = setTimeout(() => { if (mode !== 'live' || drag) { probeSoon(m, poly, sky); return; } try { takeProbe(lo, hi); } catch { /* sem reflexos da sala: fica como estava */ } }, 260);
+  }
+  function takeProbe(lo, hi) {
+    probeRT ||= new THREE.WebGLCubeRenderTarget(192, { type: THREE.HalfFloatType, generateMipmaps: false }); probeCam ||= new THREE.CubeCamera(0.03, 60, probeRT); pmrem ||= new THREE.PMREMGenerator(renderer);
+    const at = new THREE.Vector3().addVectors(lo, hi).multiplyScalar(0.5); at.y = Math.min(1.35, hi.y * 0.52); const ray = new THREE.Raycaster(); // se o meio calha dentro de um móvel, sobe
+    void ray; for (const s of model.sets) if (s.piece !== 'parede' && s.z1 > at.y && Math.hypot(s.x - at.x, s.y - at.z) < Math.max(s.w, s.d) / 2 + 0.1) at.y = Math.min(hi.y - 0.25, Math.max(at.y, s.z1 + 0.2));
+    const back = []; const hide = (o) => { if (o.visible) { o.visible = false; back.push(() => { o.visible = true; }); } }; for (const [k, o] of objs) { if (/^(bc|grid|fr|pole|cam|cone|ico)/.test(k)) hide(o); for (const g of o.userData?.ghost || []) { const a = g.opacity, w = g.depthWrite; g.opacity = 1; g.depthWrite = true; back.push(() => { g.opacity = a; g.depthWrite = w; }); } if (o.userData?.fade && !o.visible) { o.visible = true; back.push(() => { o.visible = false; }); } } hide(giz);
+    const e0 = scene.environment, k0 = scene.environmentIntensity; scene.environment = lit0.env; scene.environmentIntensity = lit0.k; roomBox.rbOn.value = 0; probeCam.position.copy(at); probeCam.updateMatrixWorld(true); const t = renderer.toneMapping; renderer.toneMapping = THREE.NoToneMapping;
+    try { probeCam.update(renderer, scene); const n = pmrem.fromCubemap(probeRT.texture); probeTex?.dispose(); probeTex = n; scene.environment = n.texture; scene.environmentIntensity = 1; roomBox.rbMin.value.copy(lo); roomBox.rbMax.value.copy(hi); roomBox.rbPos.value.copy(at); roomBox.rbOn.value = 1; } catch (err) { scene.environment = e0; scene.environmentIntensity = k0; throw err; } finally { renderer.toneMapping = t; back.forEach((f) => f()); }
+    draw();
   }
   function draw() { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { if (mode === 'live') { if (edit) { fadeWalls(); cutScan(); } renderer.render(scene, camera); if (edit) placeLabels(); } }); }
   function fadeWalls() {
@@ -479,7 +500,8 @@ export async function create3d(host, { onStatus = () => {}, edit = false, onPick
     // fontes grandes redondas e sem os rebatedores de mentira: no render a luz ressalta mesmo
     for (const o of objs.values()) { if (o.userData?.fake) o.visible = false; if (o.isRectAreaLight && o.userData.circ) { o.isCircular = true; o.intensity = o.userData.I / (o.width * o.height * (Math.PI / 4)); } }
     if (!pt) { pt = new PT.WebGLPathTracer(renderer); pt.renderDelay = 0; pt.minSamples = 1; pt.fadeDuration = 0; pt.bounces = 5; pt.tiles.set(2, 2); pt.filterGlossyFactor = 0.5; }
-    if (workEnv) scene.environment = null; // a luz de trabalho não entra no render
+    clearTimeout(probeT); if (workEnv || probeTex) scene.environment = null; // nem a luz de trabalho nem os reflexos por alto entram no render
+    glass(true);
     pt.setScene(scene, camera);
     const t0 = performance.now();
     const step = () => {
@@ -491,8 +513,10 @@ export async function create3d(host, { onStatus = () => {}, edit = false, onPick
     };
     ptRaf = requestAnimationFrame(step);
   }
+  // o vidro transparente é a fingir ao vivo e a sério no render
+  const glass = (on) => { for (const o of objs.values()) o.traverse?.((c) => { const q = c.material; if (!q?.userData?.tr) return; q.transmission = on ? q.userData.tr : 0; q.opacity = on ? 1 : 0.22; q.transparent = !on; q.needsUpdate = true; }); };
   function stopRender(changed) {
-    cancelAnimationFrame(ptRaf); if (mode !== 'render') return; mode = 'live'; if (workEnv) scene.environment = studio;
+    cancelAnimationFrame(ptRaf); if (mode !== 'render') return; mode = 'live'; glass(false); if (probeTex) { scene.environment = probeTex.texture; scene.environmentIntensity = 1; } else if (workEnv) scene.environment = studio;
     if (edit) { for (const o of objs.values()) if (o.userData.hid) { o.visible = true; delete o.userData.hid; } giz.visible = true; labelsBox.hidden = false; }
     for (const o of objs.values()) { if (o.userData?.fake) o.visible = true; if (o.isRectAreaLight && o.userData.circ) { o.isCircular = false; o.intensity = o.userData.I / (o.width * o.height); } }
     onStatus({ mode: 'live', changed: !!changed });
@@ -530,6 +554,6 @@ export async function create3d(host, { onStatus = () => {}, edit = false, onPick
     get rendering() { return mode === 'render'; },
     setTarget(n) { target = n; },
     save(name) { const a = document.createElement('a'); a.href = renderer.domElement.toDataURL('image/png'); a.download = `${(name || 'vista-3d').replace(/[^\w-]+/g, '-')}.png`; a.click(); },
-    destroy() { layer?.then((l) => l.dispose()).catch(() => {}); cancelAnimationFrame(syncRaf); controls?.dispose(); window.removeEventListener('pointerdown', onKeyDragClick, true); window.removeEventListener('pointermove', onDragMove); window.removeEventListener('pointerup', onDragUp); cancelAnimationFrame(raf); cancelAnimationFrame(ptRaf); ro.disconnect(); pt?.dispose?.(); studio?.dispose(); renderer.dispose(); renderer.domElement.remove(); },
+    destroy() { clearTimeout(probeT); probeTex?.dispose(); probeRT?.dispose(); pmrem?.dispose(); layer?.then((l) => l.dispose()).catch(() => {}); cancelAnimationFrame(syncRaf); controls?.dispose(); window.removeEventListener('pointerdown', onKeyDragClick, true); window.removeEventListener('pointermove', onDragMove); window.removeEventListener('pointerup', onDragUp); cancelAnimationFrame(raf); cancelAnimationFrame(ptRaf); ro.disconnect(); pt?.dispose?.(); studio?.dispose(); renderer.dispose(); renderer.domElement.remove(); },
   };
 }

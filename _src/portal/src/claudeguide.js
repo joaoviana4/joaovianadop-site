@@ -8,12 +8,13 @@ const asks = (p) => [
   ['Saber em que ponto está', [`O que falta fazer no projeto ${p}?`, `Que tarefas do projeto ${p} têm prazo esta semana?`]],
   ['Pôr ideias e tarefas no sítio', [`Põe estas ideias num board do projeto ${p}: `, `Transforma estas notas da reunião em tarefas do projeto ${p}: `]],
   ['Fazer a maquete de um décor', [`Faz a maquete deste décor no projeto ${p}. Junto as fotos; a porta mede 80 cm de largura.`]],
+  ['Dar forma aos móveis e adereços', [`Na maquete do projeto ${p}, faz com que o candeeiro e a mesa de cabeceira pareçam mesmo o que são. Junto fotos.`]],
 ];
 async function copy(t, b) { try { await navigator.clipboard.writeText(t); const o = b.innerHTML; b.classList.add('ok'); b.innerHTML = `${ICON.check || ''}Copiado`; setTimeout(() => { b.classList.remove('ok'); b.innerHTML = o; }, 1600); } catch { toast('O browser não deixou copiar. Seleciona o texto.'); } }
 
 export function claudeGuide() {
   const p = state.ctx?.project?.name || '(nome do projeto)'; const list = asks(p); const all = list.flatMap((x) => x[1]); let n = 0;
-  const m = modal(`<h2>Usar o Claude no Studio</h2><p class="cg-in">Falas normalmente com o Claude e ele trabalha nos teus projetos: vê o que falta, cria tarefas, arruma ideias nos boards e faz maquetes a partir de fotos.</p>
+  const m = modal(`<h2>Usar o Claude no Studio</h2><p class="cg-in">Falas normalmente com o Claude e ele trabalha nos teus projetos: vê o que falta, cria tarefas, arruma ideias nos boards e faz maquetes e adereços a partir de fotos.</p>
     <ol class="cg-st"><li><div><b>Liga o Studio ao Claude</b><span>Precisas de uma conta no Claude; a grátis chega (deixa ter um conector destes). Abre o botão e confirma.</span><a class="btn primary" href="${esc(installLink)}" target="_blank" rel="noopener">Ligar ao Claude</a>
         <details class="lm-more"><summary>O botão não funcionou?</summary><p class="small muted">No Claude, abre os conectores, escolhe juntar um conector personalizado e cola isto:</p><p class="cg-u"><b>Nome</b> ${NAME}</p><p class="cg-u"><b>Endereço</b> <code>${esc(connectorUrl)}</code></p><button type="button" class="btn ghost sm" data-url>${ICON.copy}Copiar endereço</button><p class="small muted">Se a tua conta do Claude é de uma equipa, quem junta o conector é o responsável dela.</p></details></div></li>
       <li><div><b>Entra com a tua conta do Studio</b><span>O Claude mostra uma janela do Studio. Entra e carrega em Permitir.</span></div></li>
