@@ -2,6 +2,7 @@
 
 Jogo 3D no browser (three.js). O repositório é público, por isso **o jogo e o código-fonte estão aqui cifrados** (AES-256-GCM):
 - `ursamaior/ceu-*.bin`: o jogo (código, modelos, texturas, luz). A página de entrada pede a chave à função `studio.ursamaior_abrir()` (Supabase BlackCat), que só a dá às contas da tabela `studio.ursamaior_acesso`.
+- O jogo vai em várias partes `ceu-*.bin`, porque o alojamento não aceita ficheiros com mais de 25 MiB. Ficheiros em `assets/<pasta>/` ganham uma parte só deles, que desce depois de o jogo abrir; pedem-se com `get('<pasta>/x.bin')` quando fazem falta, nunca no arranque.
 - `_src/ursamaior/fonte.bin`: o código-fonte e os materiais. **Nunca pôr aqui a fonte nem a chave em claro.**
 
 ## Mudar o jogo
