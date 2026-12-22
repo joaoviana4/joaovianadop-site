@@ -11,8 +11,10 @@ Jogo 3D no browser (three.js). O repositório é público, por isso **o jogo e o
 4. `node pack.mjs <chave.txt> <raiz do site>` constrói, cifra e escreve `ursamaior/` e `fonte.bin`.
 5. Testar com `test/acesso.py` (Supabase falso; site em localhost:4176). Commit e push em `main`.
 
+História: motor de cenas em `src/historia.js`; portas, charadas e respostas em `src/memorias.js` (uma memória nova = uma entrada lá + um ficheiro como `src/alentejo.js`); gato em `src/jalapeno.js`; espelho em `src/espelho.js`. Personagens esculpidas por `gato.py`, `fada.py` e `casal.py` (escrevem para `assets/`).
+
 Interações: em `src/main.js`, secção INTERAÇÕES; cada coisa com que se interage é um `add({ id, p, r, label, act })`.
 
 Dar acesso a mais alguém: acrescentar a conta a `studio.ursamaior_acesso`.
 
-Modelos: esqueleto e animações Mixamo (Xbot, exemplos do three.js); sofá © Darmstadt Graphics Group / Wayfair e câmara © UX3D (Khronos glTF Sample Assets; ver as licenças lá). Texturas, luz e som feitos de raiz. Letras Cinzel e Cormorant Garamond (OFL).
+Modelos: esqueleto e animações Mixamo (Xbot, exemplos do three.js); sofá © Darmstadt Graphics Group / Wayfair e câmara © UX3D (Khronos glTF Sample Assets; ver as licenças lá). Personagens, texturas, luz e som feitos de raiz; fala gerada com Kokoro (Apache 2.0). Letras Cinzel e Cormorant Garamond (OFL).
