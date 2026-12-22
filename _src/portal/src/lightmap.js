@@ -142,7 +142,8 @@ export function lightmapTool(main, p, tool, opts = {}) {
     return m;
   };
   const lightInfo = (it) => {
-    const g = G(it.gear_id); const s = g?.specs || {};
+    // luz da casa (candeeiro que já lá está): não é do equipamento, vale pelos lúmenes da lâmpada
+    const g = G(it.gear_id) || (+it.lm > 0 ? { name: it.name || 'Luz da casa', category: 'light', specs: { type: 'Prático', lux1m: +it.lm / 12.57, beam: 360, watts: Math.round(+it.lm / 90) } } : null); const s = g?.specs || {};
     const cct = s.cct ? clamp(+it.cct || s.cct[1], s.cct[0], s.cct[1]) : (+it.cct || +it.temp || 5600);
     const k = effK(cct, it.gel);
     const mod = G(it.mod_id), acc = G(it.acc_id); const m = modImpact(mod), ma = modImpact(acc);
@@ -1061,7 +1062,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
         it[k] = v;
         if (k === 'mat') { if (v) it.col = MATS[v].col; else delete it.mat; } // muda também a cor para a do material (depois ajusta-se)
         if (k === 'piece') { it.w = SET[it.piece][1]; it.h = SET[it.piece][2]; delete it.ht; delete it.base; }
-        if (k === 'gear_id' && it.kind === 'light') { const s = G(v)?.specs; if (s?.cct) it.cct = clamp(+it.cct || s.cct[1], s.cct[0], s.cct[1]); delete it.type; delete it.temp; delete it.model; delete it.beam; }
+        if (k === 'gear_id' && it.kind === 'light') { delete it.lm; const s = G(v)?.specs; if (s?.cct) it.cct = clamp(+it.cct || s.cct[1], s.cct[0], s.cct[1]); delete it.type; delete it.temp; delete it.model; delete it.beam; }
         if (k === 'lens_id') { const fs = lensFocals(G(v)); if (fs?.length && !fs.includes(+it.focal)) it.focal = fs[Math.min(2, fs.length - 1)]; }
         const out = box.querySelector(`[data-out="${k}"]`); if (out) out.textContent = k === 'cct' ? `${v}K` : k === 'spot' || k === 'elev' ? `${v}°` : `${Math.round(v)}%`;
         if (k === 'rgb') box.querySelector('[data-norgb]')?.removeAttribute('hidden');
@@ -1278,7 +1279,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
     return [...u.entries()].map(([id, n]) => ({ g: G(id), n })).filter((x) => x.g).sort((a, b) => a.g.category.localeCompare(b.g.category) || gearName(a.g).localeCompare(gearName(b.g)));
   }
   function foot(lab) {
-    const off = data.items.filter((x) => (x.kind === 'light' || x.kind === 'camera' || x.kind === 'mod' || x.kind === 'stand') && !G(x.gear_id)).length;
+    const off = data.items.filter((x) => (x.kind === 'light' || x.kind === 'camera' || x.kind === 'mod' || x.kind === 'stand') && !G(x.gear_id) && !(x.lm > 0)).length;
     main.querySelector('[data-hint]').innerHTML = off ? `<span>${off} peça${off > 1 ? 's' : ''} fora do equipamento — seleciona e escolhe da lista</span>` : '';
     if (main.querySelector('[data-drawer]').hidden) return; // a legenda, o consumo e o material só se fazem com a gaveta aberta
     const rows = legendRows(lab);

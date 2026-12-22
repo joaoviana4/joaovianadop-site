@@ -19,6 +19,8 @@ export const GUIA_AD = `# Modelar móveis e adereços por partes
 
 Uma peça é uma lista de partes. O objetivo é que se reconheça logo e que a luz bata nela como na verdadeira: proporções certas, arestas um pouco redondas e o material certo contam mais do que o pormenor. 4 a 15 partes chegam quase sempre.
 
+**Antes:** se a pessoa pediu uma sala inteira, o nível de detalhe já está combinado (guia_maquetes).
+
 **1. Olha.** Se houver fotos, diz para ti de que partes a peça é feita, de cima a baixo, e a medida de cada uma. Sem fotos, usa medidas normais: mesa 0.75 de altura; mesa de cabeceira 0.45×0.40×0.55; assento 0.43–0.46; cadeira 0.80–0.95; sofá 0.85 (assento 0.42, fundo 0.90); cama 0.50 até ao colchão; candeeiro de mesa 0.40–0.60; de pé 1.50–1.70; puxador 0.02–0.12.
 
 **2. Eixos da peça (metros).** x = largura, y = fundo, z = para cima, a partir da base da peça. (0, 0) é o centro. A FRENTE é y positivo; as costas ficam em y negativo. x, y de uma parte = centro; z = o ponto mais baixo dela.
@@ -27,6 +29,7 @@ Uma peça é uma lista de partes. O objetivo é que se reconheça logo e que a l
 - caixa: largura, fundo, altura, raio (arestas redondas: madeira 0.003–0.01, colchões e almofadas 0.04–0.10; não pode passar de metade do lado mais fino)
 - cilindro: raio, altura; raioTopo para afunilar; oco: true para abajures e copos (sem tampas); eixo: "x" ou "y" para o deitar
 - esfera: largura, e fundo e altura se for achatada (almofadas, lâmpadas, puxadores)
+- almofada: largura, altura e fundo (a espessura ao meio); fica de pé, usa "roda" para a encostar ou deitar
 - torneado: perfil [[raio, altura], …] de baixo para cima, roda à volta do eixo; curvo: false para arestas vivas. Para jarras, bases de candeeiro, pés torneados, pratos, campânulas
 - tubo: caminho [[x, y, z], …] e raio; curvo: true para dobrar suave; fechado: true para aros. Para pernas, estruturas de metal, cadeiras curvas, fios, puxadores
 - placa: contorno [[a, b], …] e espessura, com raio para as arestas; plano "xz" (de frente: a = x, b = z), "yz" (de lado: a = y, b = z) ou "xy" (vista de cima). Para cabeceiras, braços de sofá, tampos com recortes. O contorno já inclui a altura.
@@ -36,7 +39,7 @@ Em todas: x, y, z, roda [x, y, z] em graus, material, cor, nome.
 
 **5. Materiais.** O material decide como a luz reflete; a cor é a do objeto em luz neutra (desconta a luz da foto). ${Object.entries(MATS).map(([k, v]) => `${k} (${v.l})`).join(', ')}.
 pedra_bruta é para paredes, muros e chão (tem juntas); em peças pequenas usa pedra ou granito.
-aceso: true numa lâmpada ou abajur fá-lo brilhar na imagem. É só o aspeto: a luz que ilumina a cena é a do mapa de luz.
+aceso: true numa lâmpada ou abajur fá-lo brilhar na imagem (ou um número entre 0 e 1: luzinhas de cor 0.5, ecrãs 0.7, para a cor não queimar). É só o aspeto: para iluminar a cena, junta a mesma luz em "luzes" (criar_maquete).
 
 **6. Vê e corrige.** Chama desenhar_adereco e olha para a imagem: reconhece-se? As partes tocam-se? Está virada para a frente? Corrige uma ou duas vezes e só depois por_adereco. Para uma sala inteira, usa "modelos" em criar_maquete (nome → partes) e "modelo" em cada móvel, para as cadeiras iguais partilharem a mesma forma.
 

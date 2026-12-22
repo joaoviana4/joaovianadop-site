@@ -12,7 +12,7 @@ export function setZ(it) {
 export const setCol = (it) => (/^#[0-9a-f]{6}$/i.test(it.col || '') ? it.col : null);
 export function setModel(q) {
   const [z0, z1] = setZ(q);
-  return { id: q.id, piece: q.piece, x: q.x, y: q.y, rot: q.rot || 0, w: +q.w || 1, d: +q.h || 0.2, z0, z1, col: setCol(q), ...(MATS[q.mat] ? { mat: q.mat } : {}), ...(Array.isArray(q.parts) && q.parts.length ? { parts: q.parts, pd: q.pd } : {}), ...(MATS[q.chao] ? { chao: q.chao, chaoCol: /^#[0-9a-f]{6}$/i.test(q.chaoCol || '') ? q.chaoCol : null } : {}) };
+  return { id: q.id, piece: q.piece, x: q.x, y: q.y, rot: q.rot || 0, w: +q.w || 1, d: +q.h || 0.2, z0, z1, col: setCol(q), ...(MATS[q.mat] ? { mat: q.mat } : {}), ...(Array.isArray(q.parts) && q.parts.length ? { parts: q.parts, pd: q.pd } : {}), ...(/^#[0-9a-f]{6}$/i.test(q.teto || '') ? { teto: q.teto } : {}), ...(MATS[q.chao] ? { chao: q.chao, chaoCol: /^#[0-9a-f]{6}$/i.test(q.chaoCol || '') ? q.chaoCol : null } : {}) };
 }
 export const roomH = (sets) => Math.max(0, ...sets.filter((q) => q.piece === 'parede').map((q) => q.z1)) || 2.6;
 // Materiais (o desenho de cada um está em materials3d.js): nome, cor de origem, rugosidade, metal

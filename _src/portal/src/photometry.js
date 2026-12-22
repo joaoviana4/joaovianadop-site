@@ -78,7 +78,7 @@ export function buildScene(items, { info, G }) {
       if (df) { I *= df.T; if (df.d >= 0.5 && area < 0.25) { area = 0.25; shape = { w: 0.5, h: 0.5 }; } }
       I *= (GEL_T[it.gel] ?? 1) * L.level;
       const t = rad(+it.tilt || 0), ct = Math.cos(t);
-      src.push({ id: it.id, kind: 'light', x: it.x, y: it.y, z: it.height == null || it.height === '' ? 2.2 : +it.height, d: [c * ct, sn * ct, Math.sin(t)], I, n: nOf(L.beam), tube: s.type === 'Tubo LED' && !m, axis: [-sn, c, 0], area, cap: area >= 0.15, from: F?.cdS && !m ? 'ficha' : nat.from, shape, cct: L.k || 5600, rgb: s.color === 'rgb' && it.rgb ? it.rgb : null, mod: m?.kind || null, acc: acc?.kind || null, beam: L.beam });
+      src.push({ id: it.id, kind: 'light', ...(it.lm > 0 && !it.gear_id ? { casa: true } : {}), x: it.x, y: it.y, z: it.height == null || it.height === '' ? 2.2 : +it.height, d: [c * ct, sn * ct, Math.sin(t)], I, n: nOf(L.beam), tube: s.type === 'Tubo LED' && !m, axis: [-sn, c, 0], area, cap: area >= 0.15, from: F?.cdS && !m ? 'ficha' : nat.from, shape, cct: L.k || 5600, rgb: s.color === 'rgb' && it.rgb ? it.rgb : null, mod: m?.kind || null, acc: acc?.kind || null, beam: L.beam });
     }
     if (it.kind === 'natural') {
       const lev = clamp(it.intensity == null || it.intensity === '' ? 100 : +it.intensity, 0, 100) / 100;

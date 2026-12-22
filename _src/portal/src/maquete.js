@@ -38,7 +38,7 @@ export function roomItems(s, { id = (i) => `mq${i}`, at = [0, 0] } = {}) {
   for (let i = 0; i < n; i++) {
     if (open.has(i)) continue;
     const { p, u, L, out: o } = wall(i); const e0 = convex(i) ? th : 0, e1 = convex((i + 1) % n) ? th : 0; const m = (L + e1 - e0) / 2;
-    add({ piece: 'parede', x: p[0] + u[0] * m + (o[0] * th) / 2, y: p[1] + u[1] * m + (o[1] * th) / 2, rot: deg(Math.atan2(u[1], u[0])), w: L + e0 + e1, h: th, ht: s.altura, ...(s.cor ? { col: s.cor } : {}), ...(s.material ? { mat: s.material } : {}), ...(i === first && s.chao ? { chao: s.chao, ...(s.corChao ? { chaoCol: s.corChao } : {}) } : {}) });
+    add({ piece: 'parede', x: p[0] + u[0] * m + (o[0] * th) / 2, y: p[1] + u[1] * m + (o[1] * th) / 2, rot: deg(Math.atan2(u[1], u[0])), w: L + e0 + e1, h: th, ht: s.altura, ...(s.cor ? { col: s.cor } : {}), ...(s.material ? { mat: s.material } : {}), ...(i === first && /^#[0-9a-f]{6}$/i.test(s.teto || '') ? { teto: s.teto } : {}), ...(i === first && s.chao ? { chao: s.chao, ...(s.corChao ? { chaoCol: s.corChao } : {}) } : {}) });
   }
   for (const a of s.aberturas || []) {
     const { p, u, out: o } = wall(a.parede);
@@ -48,5 +48,7 @@ export function roomItems(s, { id = (i) => `mq${i}`, at = [0, 0] } = {}) {
     const piece = PIECE_H[m.tipo] && !OPENING.includes(m.tipo) ? m.tipo : 'movel';
     add({ piece, x: m.x, y: m.y, rot: m.rot || 0, w: m.largura, h: m.fundo, ht: r2(m.altura || PIECE_H[piece]), base: r2(m.base || 0), ...(m.nome ? { name: String(m.nome).slice(0, 60) } : {}), ...((q) => (Array.isArray(q) && q.length ? { parts: q, pd: [r2(m.largura), r2(m.fundo), r2(m.altura || PIECE_H[piece])] } : {}))(m.partes || s.modelos?.[m.modelo]), ...(m.cor ? { col: m.cor } : {}), ...(m.material ? { mat: m.material } : {}) });
   }
+  // luzes da casa: as que já lá estão acesas (candeeiros, focos), pelos lúmenes de cada lâmpada
+  (s.luzes || []).forEach((l) => out.push({ id: id(k++), kind: 'light', name: String(l.nome || 'Luz da casa').slice(0, 60), x: r2(l.x + at[0]), y: r2(l.y + at[1]), rot: 90, height: r2(l.z), tilt: 0, intensity: 100, cct: Math.round(l.kelvin || 2900), lm: Math.round(l.lumens || 450), mq: true }));
   return out;
 }

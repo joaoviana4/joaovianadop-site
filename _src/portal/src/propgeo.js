@@ -2,7 +2,7 @@
 // lista e faz a geometria; serve o Studio (3D) e o conector (imagem de controlo), por isso recebe o THREE de quem o chama.
 // Referencial da peça, em metros: x ao longo da largura, y ao longo do fundo (a frente é y positivo), z para cima desde a base
 // da peça; (0, 0) é o centro. A posição de uma parte é o centro em planta e a altura do ponto mais baixo (z).
-export const SHAPES = ['caixa', 'cilindro', 'esfera', 'torneado', 'tubo', 'placa'];
+export const SHAPES = ['caixa', 'cilindro', 'esfera', 'torneado', 'tubo', 'placa', 'almofada'];
 export const MAX_PARTS = 80, MAX_COPIES = 400;
 const fin = (v) => typeof v === 'number' && Number.isFinite(v), r4 = (v) => Math.round(v * 1e4) / 1e4;
 const LIM = 30;
@@ -19,13 +19,14 @@ export function cleanParts(list, mats) {
     if (p.forma === 'caixa') { num('largura', 'w', undefined, 0.001); num('fundo', 'd', undefined, 0.001); num('altura', 'h', undefined, 0.001); num('raio', 'r', 0, 0, 2); }
     if (p.forma === 'cilindro') { num('raio', 'r', undefined, 0.001); num('altura', 'h', undefined, 0.001); if (p.raioTopo != null) { o.rt = 0; num('raioTopo', 'rt', undefined, 0); } if (p.oco) o.o = 1; if (['x', 'y'].includes(p.eixo)) o.e = p.eixo; }
     if (p.forma === 'esfera') { num('largura', 'w', undefined, 0.001); num('fundo', 'd', +p.largura, 0.001); num('altura', 'h', +p.largura, 0.001); }
+    if (p.forma === 'almofada') { num('largura', 'w', undefined, 0.01); num('altura', 'h', undefined, 0.01); num('fundo', 'd', 0.15, 0.005); }
     if (p.forma === 'torneado') { const a = pts('perfil', 2, 2, 60); if (a) { if (a.some((q) => q[0] < 0)) bad('no "perfil", o raio não pode ser negativo.'); o.p = a; } if (p.curvo !== false) o.c = 1; }
     if (p.forma === 'tubo') { const a = pts('caminho', 3, 2, 40); if (a) o.p = a; num('raio', 'r', undefined, 0.0005, 3); if (p.curvo) o.c = 1; if (p.fechado) o.k = 1; }
-    if (p.forma === 'placa') { const a = pts('contorno', 2, 3, 80); if (a) o.p = a; num('espessura', 't', undefined, 0.0005, 5); o.pl = ['xy', 'xz', 'yz'].includes(p.plano) ? p.plano : 'xz'; if (p.curvo) o.c = 1; num('raio', 'r', 0, 0, 0.5); }
+    if (p.forma === 'placa') { const a = pts('contorno', 2, 3, 80); if (a) o.p = a; num('espessura', 't', undefined, 0.0005); o.pl = ['xy', 'xz', 'yz'].includes(p.plano) ? p.plano : 'xz'; if (p.curvo) o.c = 1; num('raio', 'r', 0, 0, 0.5); }
     if (p.roda != null) { if (Array.isArray(p.roda) && p.roda.length === 3 && p.roda.every((v) => fin(+v))) { if (p.roda.some((v) => +v)) o.rot = p.roda.map((v) => r4(+v % 360)); } else bad('"roda" tem de ser [x, y, z] em graus.'); }
     let k = 1; if (p.repete) { const q = Math.round(+p.repete.n); if (!(q >= 2 && q <= 60)) bad('"repete.n" tem de estar entre 2 e 60.'); else { o.n = q; if (+p.repete.volta) { o.a = r4(+p.repete.volta); } else o.s = ['dx', 'dy', 'dz'].map((c) => (fin(+p.repete[c]) ? r4(+p.repete[c]) : 0)); k = q; } }
     if (['x', 'y', 'xy'].includes(p.espelho)) { o.m = p.espelho; k *= p.espelho.length * 2; } copies += k;
-    if (p.material != null) { if (mats[p.material]) o.mat = p.material; else bad(`o material "${p.material}" não existe.`); } if (p.cor != null) { if (/^#[0-9a-f]{6}$/i.test(p.cor)) o.col = p.cor; else bad('"cor" tem de ser #rrggbb.'); } if (p.aceso) o.g = 1; parts.push(o);
+    if (p.material != null) { if (mats[p.material]) o.mat = p.material; else bad(`o material "${p.material}" não existe.`); } if (p.cor != null) { if (/^#[0-9a-f]{6}$/i.test(p.cor)) o.col = p.cor; else bad('"cor" tem de ser #rrggbb.'); } if (p.aceso) o.g = +p.aceso > 0 && +p.aceso < 1 ? r4(+p.aceso) : 1; parts.push(o);
   });
   if (copies > MAX_COPIES) errors.push(`A peça tem ${copies} elementos com as repetições; o máximo é ${MAX_COPIES}.`); return { parts, errors };
 }
@@ -49,10 +50,15 @@ function shape0(T, p) {
     else g = new T.BoxGeometry(p.w, p.h, p.d);
     g.translate(0, p.h / 2, 0);
   } else if (p.f === 'cilindro') { const m = Math.max(p.r, p.rt || 0), s = m < 0.012 ? 12 : m < 0.05 ? 24 : 48; g = new T.CylinderGeometry(p.rt ?? p.r, p.r, p.h, s, 1, !!p.o).toNonIndexed(); around(T, g); if (p.e === 'x') g.rotateZ(-Math.PI / 2).translate(0, m, 0); else if (p.e === 'y') g.rotateX(Math.PI / 2).translate(0, m, 0); else g.translate(0, p.h / 2, 0); }
-  else if (p.f === 'esfera') { g = new T.SphereGeometry(0.5, 36, 24).toNonIndexed(); g.scale(p.w, p.h, p.d); around(T, g); g.translate(0, p.h / 2, 0); }
+  else if (p.f === 'esfera') { g = new T.SphereGeometry(0.5, ...((m) => (m < 0.03 ? [8, 6] : m < 0.08 ? [14, 10] : m < 0.2 ? [22, 14] : [36, 24]))(Math.max(p.w, p.h, p.d))).toNonIndexed(); g.scale(p.w, p.h, p.d); around(T, g); g.translate(0, p.h / 2, 0); }
+  else if (p.f === 'almofada') { // de pé, cheia no meio e com os cantos em bico
+    const N = 12, q = [], pt = (i, j, s) => { const u = (i / N) * 2 - 1, v = (j / N) * 2 - 1, t = ((1 - u * u) * (1 - v * v)) ** 0.42; return [(u * (1 - 0.09 * (1 - v * v) * Math.abs(u)) * p.w) / 2, ((v * (1 - 0.09 * (1 - u * u) * Math.abs(v)) + 1) * p.h) / 2, (s * t * p.d) / 2]; };
+    for (const s of [1, -1]) for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) { const a = pt(i, j, s), b = pt(i + 1, j, s), c = pt(i + 1, j + 1, s), e = pt(i, j + 1, s); q.push(...(s > 0 ? [a, b, c, a, c, e] : [a, c, b, a, e, c])); }
+    g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(q.flat(), 3)); g.setAttribute('uv', new T.Float32BufferAttribute(new Array(q.length * 2).fill(0), 2)); g.computeVertexNormals();
+    const n = g.attributes.normal, by = new Map(), k = (i) => q[i].map((v) => Math.round(v * 1e5)).join(); q.forEach((_, i) => { const o = by.get(k(i)) || by.set(k(i), new T.Vector3()).get(k(i)); o.add(new T.Vector3().fromBufferAttribute(n, i)); }); q.forEach((_, i) => { const o = by.get(k(i)).clone(); if (o.length() < 0.05) o.set(q[i][0], q[i][1] - p.h / 2, 0); o.normalize(); n.setXYZ(i, o.x, o.y, o.z); }); }
   else if (p.f === 'torneado') { let q = p.p.map((v) => new T.Vector2(v[0], v[1])); if (p.c && q.length > 2) q = new T.SplineCurve(q).getPoints(Math.min(120, q.length * 6)).map((v) => new T.Vector2(Math.max(0, v.x), v.y)); if (q[0].y > q[q.length - 1].y) q.reverse(); g = around(T, new T.LatheGeometry(q, 48).toNonIndexed()); }
-  else if (p.f === 'tubo') { const q = p.p.map((v) => new T.Vector3(v[0], v[2], v[1])); let c; if (p.c && q.length > 2) c = new T.CatmullRomCurve3(q, !!p.k); else { c = new T.CurvePath(); const l = p.k ? [...q, q[0]] : q; for (let i = 1; i < l.length; i++) c.add(new T.LineCurve3(l[i - 1], l[i])); } const s = p.c ? Math.min(160, q.length * 12) : (q.length - (p.k ? 0 : 1)) * 8, R = p.r < 0.006 ? 8 : 16; g = new T.TubeGeometry(c, s, p.r, R, !!p.k);
-    if (!p.k) { const parts = [g.toNonIndexed()]; for (const e of [q[0], q[q.length - 1]]) parts.push(new T.SphereGeometry(p.r, R, 8).translate(e.x, e.y, e.z).toNonIndexed()); g = join(T, parts); } }
+  else if (p.f === 'tubo') { const q = p.p.map((v) => new T.Vector3(v[0], v[2], v[1])); let c; if (p.c && q.length > 2) c = new T.CatmullRomCurve3(q, !!p.k); else { c = new T.CurvePath(); const l = p.k ? [...q, q[0]] : q; for (let i = 1; i < l.length; i++) c.add(new T.LineCurve3(l[i - 1], l[i])); } const len = q.reduce((n, v, i) => n + (i ? v.distanceTo(q[i - 1]) : 0), 0), s = p.c ? Math.min(160, q.length * (len / q.length < 0.06 ? 3 : len / q.length < 0.2 ? 6 : 12)) : q.length - (p.k ? 0 : 1), R = p.r < 0.006 ? 6 : p.r < 0.03 ? 10 : 16; g = new T.TubeGeometry(c, s, p.r, R, !!p.k);
+    if (!p.k) { const parts = [g.toNonIndexed()]; for (const e of [q[0], q[q.length - 1]]) parts.push(new T.SphereGeometry(p.r, R, Math.max(4, R / 2)).translate(e.x, e.y, e.z).toNonIndexed()); g = join(T, parts); } }
   else { let q = p.p.map((v) => new T.Vector2(v[0], p.pl === 'xy' ? -v[1] : v[1])); if (p.c) q = new T.SplineCurve([...q, q[0]]).getPoints(q.length * 6).slice(0, -1); if (T.ShapeUtils.area(q) < 0) q.reverse(); const b = Math.min(p.r || 0, p.t / 2 - 1e-4); g = new T.ExtrudeGeometry(new T.Shape(q), { depth: p.t - 2 * Math.max(0, b), curveSegments: 1, bevelEnabled: b > 0.0004, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: 3 }); g.translate(0, 0, -p.t / 2 + Math.max(0, b)); if (p.pl === 'xy') g.rotateX(-Math.PI / 2).translate(0, p.t / 2, 0); else if (p.pl === 'yz') g.rotateY(-Math.PI / 2); }
   return g.index ? g.toNonIndexed() : g;
 }
@@ -68,9 +74,10 @@ export function buildParts(T, parts, scale = [1, 1, 1]) {
     for (let i = 0; i < (p.n || 1); i++) {
       const A = new T.Matrix4(); if (p.a) A.makeRotationY((-i * p.a * D) / (Math.abs(p.a) >= 360 ? p.n : p.n - 1)); else if (p.s) A.makeTranslation(p.s[0] * i, p.s[2] * i, p.s[1] * i); A.multiply(M);
       const ms = p.m === 'xy' ? [[1, 1], [-1, 1], [1, -1], [-1, -1]] : p.m === 'x' ? [[1, 1], [-1, 1]] : p.m === 'y' ? [[1, 1], [1, -1]] : [[1, 1]];
-      for (const [a, b] of ms) { const g = base.clone().applyMatrix4(A); if (a * b < 0) { g.scale(a, 1, b); flip(g); } else if (a < 0) g.rotateY(Math.PI); if (scale.some((v) => v !== 1)) g.applyMatrix4(new T.Matrix4().makeScale(...scale)); const k = `${p.mat || ''}|${p.col || ''}|${p.g || ''}|${p.o || p.f === 'torneado' ? 1 : ''}`; (by.get(k) || by.set(k, { mat: p.mat || null, col: p.col || null, glow: !!p.g, thin: !!(p.o || p.f === 'torneado'), l: [] }).get(k)).l.push(g); }
+      for (const [a, b] of ms) { const g = base.clone().applyMatrix4(A); if (a * b < 0) { g.scale(a, 1, b); flip(g); } else if (a < 0) g.rotateY(Math.PI); if (scale.some((v) => v !== 1)) g.applyMatrix4(new T.Matrix4().makeScale(...scale)); const k = `${p.mat || ''}|${p.col || ''}|${p.g || ''}|${p.o || p.f === 'torneado' ? 1 : ''}`; (by.get(k) || by.set(k, { mat: p.mat || null, col: p.col || null, glow: p.g || 0, thin: !!(p.o || p.f === 'torneado'), l: [] }).get(k)).l.push(g); }
     }
   }
-  return [...by.values()].map(({ l, ...o }) => ({ ...o, geo: join(T, l) }));
+  const safe = (g) => { const n = g.attributes.normal.array; for (let i = 0; i < n.length; i += 3) if (!(n[i] * n[i] + n[i + 1] * n[i + 1] + n[i + 2] * n[i + 2] > 0.01)) { n[i] = 0; n[i + 1] = 1; n[i + 2] = 0; } return g; }; // uma normal a zero dá pontos pretos, que os reflexos espalham pela sala toda
+  return [...by.values()].map(({ l, ...o }) => ({ ...o, geo: safe(join(T, l)) }));
 }
 export function bounds(T, meshes) { const b = new T.Box3(); for (const m of meshes) b.union(new T.Box3().setFromBufferAttribute(m.geo.attributes.position)); return { x: [b.min.x, b.max.x], y: [b.min.z, b.max.z], z: [b.min.y, b.max.y] }; }

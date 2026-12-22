@@ -2,6 +2,7 @@
 // novos dos planos passados nesse décor a vão buscar (decorsala.js no Studio).
 import { solveRoom, compile } from './encaixa.js';
 import { roomItems, checkRoom, area } from '../../../portal/src/maquete.js';
+import { NIVEIS } from '../../../portal/src/niveis.js';
 import { cleanParts } from '../../../portal/src/propgeo.js';
 import { MATS, FLOORS, PIECE_H, inPoly } from '../../../portal/src/setgeo.js';
 
@@ -27,6 +28,8 @@ export const MAQ_TOOLS = [
       cantos: { type: 'array', description: 'Os cantos interiores [x, y], seguidos à volta da sala. A parede i vai do canto i ao seguinte.', items: { type: 'array', items: NUM } }, aberta: { type: 'array', items: { type: 'integer' }, description: 'Índices das paredes que não existem.' },
       aberturas: { type: 'array', items: { type: 'object', properties: { parede: { type: 'integer' }, tipo: { type: 'string', enum: ['janela', 'porta', 'vao'] }, a: { ...NUM, description: 'Distância do canto i ao CENTRO da abertura.' }, largura: NUM, base: { ...NUM, description: 'Altura do peitoril (0 nas portas).' }, altura: NUM, cor: { type: 'string' }, material: { type: 'string', enum: Object.keys(MATS) } }, required: ['parede', 'tipo', 'a', 'largura', 'altura'] } },
       moveis: { type: 'array', items: { type: 'object', properties: { tipo: { type: 'string', enum: TIPOS }, nome: { type: 'string' }, x: { ...NUM, description: 'Centro.' }, y: { ...NUM, description: 'Centro.' }, rot: { type: 'number', description: 'Graus.' }, largura: { ...NUM, description: 'Em x, com rot 0.' }, fundo: { ...NUM, description: 'Em y, com rot 0.' }, base: { ...NUM, description: 'Distância ao chão.' }, altura: NUM, cor: { type: 'string' }, material: { type: 'string', enum: Object.keys(MATS) }, modelo: { type: 'string', description: 'O nome de um dos "modelos", para o móvel ter forma em vez de ser uma caixa.' } }, required: ['x', 'y', 'largura', 'fundo', 'altura'] } },
+      teto: { type: 'string', description: 'Cor do teto, #rrggbb. Só se vê de dentro da sala.' },
+      luzes: { type: 'array', maxItems: 40, description: 'Luzes da casa que estão acesas (candeeiros, focos). Iluminam mesmo a cena. Lâmpada normal: 450 a 1000 lúmenes; quente 2700, neutra 4000.', items: { type: 'object', properties: { nome: { type: 'string' }, x: NUM, y: NUM, z: NUM, lumens: { type: 'number' }, kelvin: { type: 'number' } }, required: ['x', 'y', 'z'] } },
       modelos: { ...PT, description: 'Opcional: formas dos móveis, nome → lista de partes (lê guia_aderecos). Ex.: {"cadeira":[{"forma":"caixa",…}]}' } }, required: ['altura', 'cantos'] } }, required: ['projeto', 'decor', 'sala'] } },
   { name: 'ver_maquete', description: 'Mostra os décors de um projeto e quais têm maquete; com "decor", devolve a descrição da sala, para a corrigir e voltar a mandar a criar_maquete com substituir.', inputSchema: { type: 'object', properties: { projeto: PROJ, decor: { type: 'string' } }, required: ['projeto'] }, annotations: { readOnlyHint: true } },
   { name: 'repor_maquete', description: 'Volta à maquete anterior de um décor, depois de uma substituição (troca as duas; repetir desfaz).', inputSchema: { type: 'object', properties: { projeto: PROJ, decor: { type: 'string' } }, required: ['projeto', 'decor'] } },
@@ -34,7 +37,11 @@ export const MAQ_TOOLS = [
 
 export const GUIA = `# Maquete de uma sala a partir de fotos
 
-**0. Fotos.** Bom: 8 a 15, de sítios diferentes da sala (não só a rodar no mesmo ponto), sem zoom, com cantos, chão e teto. Se só houver 2 ou 3, ou faltar um lado da sala, diz à pessoa o que falta e avisa que sai aproximado. Vê TODAS as fotos antes de começar e faz uma planta mental. Pede 2 ou 3 medidas com fita, em direções diferentes: uma parede comprida E o pé-direito (uma só medida segura mal o resto). Se não as tiver, usa uma medida normalizada (eletrodoméstico de encastrar 0.60 erro 0.01; porta interior 2.02 erro 0.05; bancada 0.90 erro 0.04) e di-lo no fim.
+**Nível de detalhe: pergunta sempre antes de começar.** Diz os três com o tempo e o uso, e espera pela resposta:
+${NIVEIS.map((n) => `- ${n.l}: ${n.faz}. ${n.tempo}, uso ${n.uso}.${n.treinos ? '' : ' (tempo por alto, ainda sem medições)'}`).join('\n')}
+Não consegues ver quanto uso resta na conta da pessoa: diz-lho, e se ela tiver dúvidas sugere o nível abaixo. Se já disse o nível, não perguntes outra vez. No nível máximo faz por partes (sala, móveis grandes, adereços) e guarda cada uma, para não se perder nada se o uso acabar a meio.
+
+**0. Fotos ou vídeo.** Um vídeo serve se conseguires tirar-lhe imagens nítidas.  Bom: 8 a 15, de sítios diferentes da sala (não só a rodar no mesmo ponto), sem zoom, com cantos, chão e teto. Se só houver 2 ou 3, ou faltar um lado da sala, diz à pessoa o que falta e avisa que sai aproximado. Vê TODAS as fotos antes de começar e faz uma planta mental. Pede 2 ou 3 medidas com fita, em direções diferentes: uma parede comprida E o pé-direito (uma só medida segura mal o resto). Se não as tiver, usa uma medida normalizada (eletrodoméstico de encastrar 0.60 erro 0.01; porta interior 2.02 erro 0.05; bancada 0.90 erro 0.04) e di-lo no fim.
 
 **1. Eixos.** Metros. Planta vista de cima: x para a direita, y para BAIXO, z para cima; chão z=0. Origem num canto. Olhando para a parede y=0 de dentro da sala, x cresce para a DIREITA; à direita fica a parede x=X. Confirma isto com uma foto: se trocares, a sala sai em espelho (medir_sala avisa quando as medidas saem com o sinal trocado, mas não apanha todos os casos).
 
@@ -84,6 +91,7 @@ export function lerSala(s, valores = {}) {
     cantos: L(s.cantos, 'cantos', 40).map((p, i) => { if (!Array.isArray(p)) throw new Error(`O canto ${i + 1} tem de ser [x, y].`); return [N(p[0], `canto ${i + 1}, x`), N(p[1], `canto ${i + 1}, y`)]; }), aberta: L(s.aberta, 'aberta', 40).map(Number),
     aberturas: L(s.aberturas, 'aberturas', 60).map((o, i) => { const t = `abertura ${i + 1}`; return { parede: Number(o.parede), tipo: o.tipo, a: N(o.a, `${t}, a`), largura: N(o.largura, `${t}, largura`), base: Math.max(0, N(o.base, `${t}, base`, 0)), altura: N(o.altura, `${t}, altura`), ...cor(o.cor), ...mat(o.material) }; }),
     moveis: L(s.moveis, 'moveis', 200).map((m, i) => { const t = m.nome ? `"${m.nome}"` : `móvel ${i + 1}`; return { tipo: TIPOS.includes(m.tipo) ? m.tipo : 'movel', nome: String(m.nome || '').slice(0, 60), x: N(m.x, `${t}, x`), y: N(m.y, `${t}, y`), rot: N(m.rot, `${t}, rot`, 0) % 360, largura: N(m.largura, `${t}, largura`), fundo: N(m.fundo, `${t}, fundo`), base: Math.max(0, N(m.base, `${t}, base`, 0)), altura: Math.max(0.01, N(m.altura, `${t}, altura`)), ...cor(m.cor), ...mat(m.material), ...(m.modelo ? (s.modelos?.[m.modelo] ? { modelo: String(m.modelo) } : (() => { throw new Error(`${t}: não há nenhum modelo "${m.modelo}".`); })()) : {}) }; }),
+    ...(cor(s.teto).cor ? { teto: s.teto } : {}), ...(s.luzes ? { luzes: L(s.luzes, 'luzes', 40).map((l, i) => { const t = `luz ${i + 1}`; return { nome: String(l.nome || 'Luz da casa').slice(0, 60), x: N(l.x, `${t}, x`), y: N(l.y, `${t}, y`), z: N(l.z, `${t}, z`), lumens: Math.min(20000, Math.max(1, +l.lumens || 450)), kelvin: Math.min(10000, Math.max(1800, +l.kelvin || 2900)) }; }) } : {}),
     ...(s.modelos ? { modelos: Object.fromEntries(Object.entries(s.modelos).slice(0, 40).map(([k, v]) => { const r = cleanParts(v, MATS); if (r.errors.length) throw new Error(`Modelo "${k}": ${r.errors.join(' ')}`); return [k, r.parts]; })) } : {}) };
 }
 export function avisosSala(s) {
@@ -121,7 +129,7 @@ export async function callMaq(name, a, d) {
   const items = seguro(() => roomItems(sala, { id: semId })); let novo = '';
   if (!l) { l = await q(db.from('locations').insert({ project_id: p.id, name: String(a.decor).trim().slice(0, 120), position: locs.length }).select('id, name').single()); novo = ' (décor novo)'; }
   if (b && tem) for (const it of items) { if (it.parts || !it.name) continue; const o = sets(b).find((x) => x.parts && norm(x.name || '') === norm(it.name)); if (o) { it.parts = o.parts; it.pd = o.pd; } } // a forma modelada mantém-se
-  if (b) { const resto = (b.data.items || []).filter((x) => x.kind !== 'set'); await gravar(b, { ...b.data, items: [...items, ...resto], sala, ...(tem ? { anterior: { items: b.data.items, sala: b.data.sala || null } } : {}) }); }
+  if (b) { const resto = (b.data.items || []).filter((x) => x.kind !== 'set' && !x.mq); await gravar(b, { ...b.data, items: [...items, ...resto], sala, ...(tem ? { anterior: { items: b.data.items, sala: b.data.sala || null } } : {}) }); }
   else b = await q(db.from('boards').insert({ project_id: p.id, kind: 'lightmap', title: `Montagem base — ${l.name}`, group_id: (p.departments || []).some((x) => x.id === 'imagem') ? 'imagem' : null, data: { items, location_id: l.id, sala } }).select('id').single());
   return `Maquete de "${l.name}"${novo} em ${p.name}: ${resumo}.\nVer: ${url(b)} (botão 3D)\n${tem ? 'A maquete anterior ficou guardada (repor_maquete). Os mapas de luz já feitos ficam com a sala antiga.\n' : ''}Os mapas de luz novos dos planos e cenas passados neste décor abrem já com a sala; nos que já existiam sem paredes aparece o botão "Trazer a sala do décor".${av}`;
 }

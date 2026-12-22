@@ -146,6 +146,8 @@ export async function create3d(host, { onStatus = () => {}, edit = false, onPick
     const fl = m.sets.find((q) => q.chao); if (poly && fl) {
       keep(`chao:${fl.chao}:${fl.chaoCol || ''}:${poly.flat().map((v) => v.toFixed(2)).join()}`, () => { const g = new THREE.ShapeGeometry(new THREE.Shape(poly.map(([x, y]) => new THREE.Vector2(x, -y)))).rotateX(-Math.PI / 2); g.computeVertexNormals(); const o = new THREE.Mesh(realUV(g, fl.chao), setMaterial(fl.chao, fl.chaoCol, () => mat(0.3))); o.position.y = 0.006; o.receiveShadow = true; o.raycast = () => {}; return o; });
     }
+    // teto: só se vê de dentro (de cima, a sala continua aberta) e não tapa a luz de trabalho
+    const tt = m.sets.find((q) => q.teto); if (poly && tt) keep(`teto:${tt.teto}:${tt.z1}:${poly.flat().map((v) => v.toFixed(2)).join()}`, () => { const g = new THREE.ShapeGeometry(new THREE.Shape(poly.map(([x, y]) => new THREE.Vector2(x, y)))).rotateX(Math.PI / 2); g.computeVertexNormals(); const o = new THREE.Mesh(g, setMaterial('tinta', tt.teto, () => mat(0.7))); realUV(g, 'tinta'); o.position.y = tt.z1 - 0.004; o.receiveShadow = true; o.castShadow = false; o.raycast = () => {}; return o; });
     let si = 0;
     for (const s of m.sets) {
       if (s.piece === 'vao') continue; const hh = s.z1 - s.z0;
@@ -156,14 +158,14 @@ export async function create3d(host, { onStatus = () => {}, edit = false, onPick
       const o = keep(key, () => {
         if (s.piece === 'janela') { const b = new THREE.Mesh(new THREE.BoxGeometry(s.w, hh, Math.min(0.04, s.d)), new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(0.55, 0.7, 0.9, THREE.LinearSRGBColorSpace), roughness: 0.05, transparent: true, opacity: 0.22, depthWrite: false })); b.castShadow = false; b.receiveShadow = false; return b; }
         // peça modelada pelo Claude (propgeo.js): se a pessoa mudar as medidas, estica com elas
-        if (s.parts) try { const g = new THREE.Group(), pd = Array.isArray(s.pd) ? s.pd : [s.w, s.d, hh]; for (const q of buildParts(THREE, s.parts, [s.w / (pd[0] || s.w), hh / (pd[2] || hh), s.d / (pd[1] || s.d)])) { const id = q.mat || s.mat, mt = setMaterial(id, q.col || (q.mat ? null : s.col), () => mat(ALB[s.piece] ?? 0.3)); if (q.thin) mt.side = THREE.DoubleSide; if (q.glow) { mt.emissive.copy(new THREE.Color(q.col || '#ffd9a0')); mt.userData.glow = true; } const b = new THREE.Mesh(curvedUV(q.geo, id), mt); b.position.y = -hh / 2; b.castShadow = !mt.userData.tr && !q.glow; b.receiveShadow = true; g.add(b); } return g; } catch { /* partes estragadas: fica o bloco simples */ }
+        if (s.parts) try { const g = new THREE.Group(), pd = Array.isArray(s.pd) ? s.pd : [s.w, s.d, hh]; for (const q of buildParts(THREE, s.parts, [s.w / (pd[0] || s.w), hh / (pd[2] || hh), s.d / (pd[1] || s.d)])) { const id = q.mat || s.mat, mt = setMaterial(id, q.col || (q.mat ? null : s.col), () => mat(ALB[s.piece] ?? 0.3)); if (q.thin) mt.side = THREE.DoubleSide; if (q.glow) { mt.emissive.copy(new THREE.Color(q.col || '#ffd9a0')); mt.userData.glow = true; mt.userData.glowK = 1.5 * q.glow; } const b = new THREE.Mesh(curvedUV(q.geo, id), mt); b.position.y = -hh / 2; b.castShadow = !mt.userData.tr && !q.glow; b.receiveShadow = true; g.add(b); } return g; } catch { /* partes estragadas: fica o bloco simples */ }
         if (!holes.length) { const b = new THREE.Mesh(shape(Math.max(0.004, s.w - 2 * e), Math.max(0.004, hh - e), Math.max(0.004, (s.piece === 'porta' ? Math.min(0.05, s.d) : s.d) - 2 * e), [0, s.z0 + hh / 2, 0]), paint()); b.castShadow = b.receiveShadow = true; return b; }
         // parede aos bocados: troços cheios entre as janelas, e por baixo (peitoril) e por cima (padieira) de cada uma
         const g = new THREE.Group(); const mt = paint(); const box = (u0, u1, z0, z1) => { if (u1 - u0 < 0.005 || z1 - z0 < 0.005) return; const b = new THREE.Mesh(shape(u1 - u0, z1 - z0, s.d - 2 * e, [(u0 + u1) / 2, s.z0 + (z0 + z1) / 2, 0]), mt); b.position.set((u0 + u1) / 2, (z0 + z1) / 2 - hh / 2, 0); b.castShadow = b.receiveShadow = true; g.add(b); };
         let u = -s.w / 2; for (const [a0, a1, h0, h1] of holes) { box(u, a0, 0, hh); box(a0, a1, 0, Math.min(hh, h0 - s.z0)); box(a0, a1, Math.max(0, h1 - s.z0), hh); u = Math.max(u, a1); } box(u, s.w / 2, 0, hh);
         return g;
       });
-      o.position.copy(P3(s.x, s.y, (s.z0 + s.z1) / 2)); o.rotation.set(0, -rad(s.rot || 0), 0); o.traverse((c2) => { c2.userData.id = s.id; if (c2.material?.userData.glow) c2.material.emissiveIntensity = (m.Ereq / Math.PI) * 2.2; });
+      o.position.copy(P3(s.x, s.y, (s.z0 + s.z1) / 2)); o.rotation.set(0, -rad(s.rot || 0), 0); o.traverse((c2) => { c2.userData.id = s.id; if (c2.material?.userData.glow) c2.material.emissiveIntensity = (m.Ereq / Math.PI) * (c2.material.userData.glowK || 1.5); });
       if (edit && s.piece !== 'janela') {
         const thin = Math.min(s.w, s.d) < 0.12; const on = s.piece === 'parede' ? s : s.piece === 'porta' || thin ? walls.find((q) => { const a = rad(q.rot || 0), dx = s.x - q.x, dy = s.y - q.y; return Math.abs(-dx * Math.sin(a) + dy * Math.cos(a)) < q.d / 2 + 0.14 && Math.abs(dx * Math.cos(a) + dy * Math.sin(a)) < q.w / 2; }) : null;
         o.userData.fade = on ? inward(on) : null;
@@ -240,7 +242,7 @@ export async function create3d(host, { onStatus = () => {}, edit = false, onPick
         const l = keep(`pt:${s.id}`, () => { const p = new THREE.PointLight(0xffffff, 1, 0, 2); p.castShadow = true; p.shadow.mapSize.set(512, 512); p.shadow.bias = -0.002; return p; });
         l.intensity = s.I; l.color.copy(col); l.position.copy(pos); l.radius = sh.sphere ? sh.w / 2 : 0.03;
         const r = sh.sphere ? sh.w / 2 : 0.03;
-        const ball = keep(`pb:${s.id}:${r}`, () => { const b = new THREE.Mesh(new THREE.SphereGeometry(r, 24, 16), new THREE.MeshBasicMaterial({ color: 0xfff2d8, transparent: r > 0.05, opacity: r > 0.05 ? 0.55 : 1 })); b.castShadow = false; return b; }); ball.position.copy(pos);
+        const ball = keep(`pb:${s.id}:${r}`, () => { const b = new THREE.Mesh(new THREE.SphereGeometry(r, 24, 16), new THREE.MeshBasicMaterial({ color: 0xfff2d8, transparent: r > 0.05, opacity: r > 0.05 ? 0.55 : 1 })); b.castShadow = false; return b; }); ball.position.copy(pos); ball.visible = !s.casa; ball.material.color.set(0xfff2d8).multiplyScalar(Math.max(1, m.Ereq)); // na luz da casa já se vê o candeeiro
       } else if ((s.cap || s.tube || s.window) && s.acc !== 'grid' && s.acc !== 'snoot') { // fonte grande: luz de área (luminância = intensidade ÷ área)
         const l = keep(`a:${s.id}:${sh.w}:${sh.h}`, () => { const r = new THREE.RectAreaLight(0xffffff, 1, sh.w, sh.h); r.userData.circ = !!sh.circ; return r; });
         l.userData.I = s.I; l.intensity = s.I / (sh.w * sh.h); l.isCircular = false; l.color.copy(col); look(l);
@@ -354,6 +356,7 @@ export async function create3d(host, { onStatus = () => {}, edit = false, onPick
   const frameEl = edit ? Object.assign(document.createElement('div'), { className: 'v3-frame', hidden: true }) : null; if (frameEl) host.append(frameEl);
   function applyLock() {
     if (!frameEl) return;
+    for (const [k, o] of objs) if (/^(cam|fr):/.test(k)) o.visible = !lock; // a ver pela câmara, as câmaras do mapa não se metem à frente
     if (!lock) { frameEl.hidden = true; if (camera.fov !== 45) { camera.fov = 45; camera.updateProjectionMatrix(); } return; }
     const A = lock.aspect || 16 / 9; let fw, fh;
     if (w / h > A) { fh = h; fw = h * A; camera.fov = lock.fov; } else { fw = w; fh = w / A; camera.fov = (2 * Math.atan(Math.tan(rad(lock.fov / 2)) * (h / fh)) * 180) / Math.PI; }
@@ -385,8 +388,8 @@ export async function create3d(host, { onStatus = () => {}, edit = false, onPick
       if (s.kind !== 'light') continue;
       const pos = P3(s.x, s.y, s.z), dir = new THREE.Vector3(s.d[0], s.d[2], s.d[1]).normalize();
       const pk = keep(`pk:${s.id}`, () => { const c = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), new THREE.MeshBasicMaterial()); c.visible = false; return c; }); pk.position.copy(pos); pk.userData.id = s.id; // só para apanhar o clique
-      const pole = keep(`pole:${s.id}`, () => { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1, 6), mat(0.3)); c.castShadow = false; return c; });
-      pole.scale.y = Math.max(0.05, s.z); pole.position.set(pos.x, s.z / 2, pos.z); pole.userData.id = s.id;
+      if (s.n > 0 || s.tube) { const pole = keep(`pole:${s.id}`, () => { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1, 6), mat(0.3)); c.castShadow = false; return c; });
+      pole.scale.y = Math.max(0.05, s.z); pole.position.set(pos.x, s.z / 2, pos.z); pole.userData.id = s.id; }
       if (s.n > 0 && s.beam < 170) { // feixe até onde chega para o diafragma da câmara
         const reach = Math.min(12, Math.max(0.6, Math.sqrt(s.I / Math.max(1, m.Ereq)))), r = reach * Math.tan(rad(s.beam / 2));
         const cone = keep(`bc:${s.id}:${reach.toFixed(1)}:${r.toFixed(2)}`, () => { const c = new THREE.Mesh(new THREE.ConeGeometry(r, reach, 32, 1, true).translate(0, -reach / 2, 0), new THREE.MeshBasicMaterial({ color: 0xffd9a0, transparent: true, opacity: 0.06, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending })); c.raycast = () => {}; return c; });
@@ -396,12 +399,12 @@ export async function create3d(host, { onStatus = () => {}, edit = false, onPick
     for (const c of m.cams || []) { // câmaras do mapa: corpo e o que enquadram
       const pos = P3(c.x, c.y, c.z), f = dirOf(c.rot, c.tilt);
       const body = keep(`cam:${c.id}`, () => { const g = new THREE.Group(); const b = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.18, 0.3), new THREE.MeshStandardMaterial({ color: 0x1e2ad4, roughness: 0.5 })); b.position.z = -0.12; const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.12, 16).rotateX(Math.PI / 2), mat(0.05)); lens.position.z = 0.08; g.add(b, lens); g.traverse((o) => { o.castShadow = false; }); return g; });
-      body.position.copy(pos); body.lookAt(pos.clone().add(f)); body.traverse((o) => { o.userData.id = c.id; });
+      body.position.copy(pos); body.lookAt(pos.clone().add(f)); body.visible = !lock; body.traverse((o) => { o.userData.id = c.id; });
       const fr = keep(`fr:${c.id}`, () => { const l = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x8a95ff, transparent: true, opacity: 0.85 })); l.raycast = () => {}; return l; });
       const r = new THREE.Vector3().crossVectors(f, new THREE.Vector3(0, 1, 0)).normalize(), u = new THREE.Vector3().crossVectors(r, f).normalize();
       const L = 1.8, tv = Math.tan(rad(c.fov / 2)), th = tv * c.aspect;
       const cor = [[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([a, b]) => pos.clone().addScaledVector(f, L).addScaledVector(r, a * th * L).addScaledVector(u, b * tv * L));
-      const P = []; cor.forEach((q, i) => { P.push(pos, q, q, cor[(i + 1) % 4]); }); fr.geometry.setFromPoints(P);
+      const P = []; cor.forEach((q, i) => { P.push(pos, q, q, cor[(i + 1) % 4]); }); fr.geometry.setFromPoints(P); fr.visible = !lock;
     }
     // pegas da peça escolhida (sempre à vista, por cima de tudo)
     giz.children.slice().forEach((o) => { giz.remove(o); o.geometry?.dispose(); });
