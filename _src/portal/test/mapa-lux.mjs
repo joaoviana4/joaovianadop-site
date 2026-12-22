@@ -81,6 +81,8 @@ const pd = await pg.locator('.lm-props').innerText();
 ok(/No eixo 1580 lx a 1 m/.test(pd.replace(/\u00a0|\u202f/g, ' ')), `com Light Dome II a 30%: ${(pd.match(/No eixo[^\n]*/) || [''])[0]}`);
 
 // 5. exposição de referência: T4 → 270 lx; fica guardada no mapa
+// escolher a luz encolheu o Lux (um painel de cada vez): volta a abrir-se pelo título
+if (await pg.locator('[data-luxp].min').count()) { await pg.click('[data-luxmin]'); await pg.waitForTimeout(300); }
 await pg.selectOption('[data-ex="t"]', '4'); await pg.waitForTimeout(1200);
 ok(/Para T4 a cara precisa de 270 lx/.test(await pg.locator('.lm-lux-req').innerText()), 'T4 → 270 lx na cara');
 await pg.fill('[data-ex="iso"]', '1600'); await pg.waitForTimeout(1200);

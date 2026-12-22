@@ -1983,3 +1983,9 @@ body:has(.lm-full) .toast { bottom: 92px; }
 .cp-pit { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 10px; padding: 7px 10px; border-radius: 10px; border: 1px solid var(--line); background: none; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
 .cp-pit svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; }
 .cp-pit[aria-pressed="true"] { background: color-mix(in srgb, var(--blue) 14%, transparent); border-color: color-mix(in srgb, var(--blue) 45%, transparent); }
+
+/* 3D: a barra de cima numa linha só; os comandos abrem por baixo */
+.lm-3dhelp { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 6px 10px; }
+.lm-3dhelp details[open] { flex: 1 1 100%; } .lm-3dhelp [data-m3s]:empty { display: none; }
+/* a legenda fica por cima da barra de baixo, não em cima dela */
+.lm-full .lm-drawer { bottom: 96px; right: 12px; max-height: 38vh; }

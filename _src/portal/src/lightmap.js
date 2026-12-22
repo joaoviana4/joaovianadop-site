@@ -209,7 +209,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
         inp.addEventListener(inp.tagName === 'SELECT' ? 'change' : 'input', () => { const k = inp.dataset.ex; const v = k === 'wb' && inp.value === 'auto' ? 'auto' : Number(inp.value); if (k !== 'wb' && !(v > 0) && k !== 'nd') return; setExpo(refCamItem(), k, v); drawSvg(); props(); save(); });
       });
       box.querySelector('[data-luxx]').onclick = (e) => { e.stopPropagation(); setLux(false); };
-      const tog = () => { luxMin = !luxMin; luxPanel(); };
+      const tog = () => { if (luxMin) solo('lux'); luxMin = !luxMin; luxPanel(); };
       box.querySelector('[data-luxmin]').onclick = tog;
       box.querySelector('[data-luxmin]').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tog(); } };
     }
@@ -387,7 +387,21 @@ export function lightmapTool(main, p, tool, opts = {}) {
       });
     });
   }
-  function setSunOpen(on) { st.sunOpen = on; const b = main.querySelector('[data-sunb]'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); sunPanel(); sunDial(); }
+  // um painel de cada vez: abrir um fecha os outros (a vista da câmara é a única que pode ficar ao lado). O Lux não se
+  // desliga, porque o mapa de calor serve enquanto se mexe nas luzes: só encolhe para o título.
+  let soloSel = null, soloing = false;
+  function solo(k) {
+    if (soloing) return; soloing = true;
+    if (k !== 'pop' && popKind) closePop();
+    if (k !== 'sun' && st.sunOpen) setSunOpen(false);
+    if (k !== 'layers' && st.layers) { st.layers = false; layersUi(); }
+    if (k !== 'lux' && st.lux && !luxMin) { luxMin = true; luxPanel(); }
+    if (k !== 'vers') main.querySelector('[data-versp]').hidden = true;
+    const dr = main.querySelector('[data-drawer]'); if (k !== 'drawer' && !dr.hidden) { dr.hidden = true; main.querySelector('[data-drawer-t]').classList.remove('on'); }
+    if (k !== 'props' && st.sel) { st.sel = null; soloSel = null; props(); requestDraw(); }
+    soloing = false;
+  }
+  function setSunOpen(on) { if (on) solo('sun'); st.sunOpen = on; const b = main.querySelector('[data-sunb]'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); sunPanel(); sunDial(); }
 
   // ---------- versões ----------
   const vid = () => Math.random().toString(36).slice(2, 9);
@@ -446,6 +460,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
   document.addEventListener('keydown', onTab);
 
   function setLux(on) {
+    if (on) { solo('lux'); luxMin = matchMedia('(max-width: 700px)').matches; }
     st.lux = on;
     const b = main.querySelector('[data-lux]'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
     luxPanel(true); drawSvg();
@@ -646,7 +661,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
     const host = main.querySelector('[data-m3]'); svg.style.display = on ? 'none' : ''; host.hidden = !on;
     main.querySelector('.lm-scale').style.display = on ? 'none' : '';
     if (!on) { pose3 = m3?.pose?.() || pose3; m3?.destroy(); m3 = null; host.innerHTML = ''; drawSvg(); return; }
-    host.innerHTML = `<p class="lm-v3-msg">A preparar o 3D…</p><div class="lm-3dhelp"><div class="row wrap-gap"><select class="lm-3dcam" data-m3cam aria-label="Ver pela câmara"></select><button type="button" class="btn primary sm" data-m3r disabled>Render</button><span class="lm-v3-s" data-m3s>Tempo real (leve)</span><label class="check"><input type="checkbox" data-work ${st.work3d !== false ? 'checked' : ''}> Luz de trabalho</label></div><details><summary>Comandos</summary><span>Botão do meio ou esquerdo: rodar · Shift+meio ou direito: deslocar · Roda: aproximar · <kbd>7</kbd> cima <kbd>1</kbd> frente <kbd>3</kbd> lado <kbd>0</kbd> pela câmara (depois Render = a imagem da câmara)</span><span>Arrasta a peça ou o rótulo para mover · seta azul sobe/desce · anel roda · bola aponta · <kbd>G</kbd> mover <kbd>R</kbd> rodar <kbd>Z</kbd> subir/descer · clique confirma, <kbd>Esc</kbd> cancela</span></details></div>`;
+    host.innerHTML = `<p class="lm-v3-msg">A preparar o 3D…</p><div class="lm-3dhelp"><div class="row wrap-gap"><select class="lm-3dcam" data-m3cam aria-label="Ver pela câmara"></select><button type="button" class="btn primary sm" data-m3r disabled>Render</button><span class="lm-v3-s" data-m3s></span><label class="check"><input type="checkbox" data-work ${st.work3d !== false ? 'checked' : ''}> Luz de trabalho</label></div><details><summary>Comandos</summary><span>Botão do meio ou esquerdo: rodar · Shift+meio ou direito: deslocar · Roda: aproximar · <kbd>7</kbd> cima <kbd>1</kbd> frente <kbd>3</kbd> lado <kbd>0</kbd> pela câmara (depois Render = a imagem da câmara)</span><span>Arrasta a peça ou o rótulo para mover · seta azul sobe/desce · anel roda · bola aponta · <kbd>G</kbd> mover <kbd>R</kbd> rodar <kbd>Z</kbd> subir/descer · clique confirma, <kbd>Esc</kbd> cancela</span></details></div>`;
     host.querySelector('[data-work]').onchange = (e) => { st.work3d = e.target.checked; requestDraw(); };
     const camSel = host.querySelector('[data-m3cam]');
     camSel.onchange = () => { if (camSel.value) m3?.viewCam(camSel.value); camSel.value = ''; };
@@ -659,7 +674,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
         if (q.mode === 'prep') { rb.disabled = true; stx.textContent = 'A preparar o render…'; }
         if (q.mode === 'render') { rb.disabled = false; rb.textContent = 'Parar'; stx.textContent = `Render · ${q.samples} de ${q.target} passagens`; }
         if (q.mode === 'done') { rb.textContent = 'Tempo real'; stx.textContent = `Render pronto · ${q.samples} passagens em ${Math.round(q.secs)} s`; }
-        if (q.mode === 'live') { rb.disabled = false; rb.textContent = 'Render'; stx.textContent = q.changed ? 'Tempo real (mexeste na vista ou no mapa)' : 'Tempo real (leve)'; }
+        if (q.mode === 'live') { rb.disabled = false; rb.textContent = 'Render'; stx.textContent = q.changed ? 'Tempo real (mexeste na vista ou no mapa)' : ''; }
         if (q.mode === 'error') { rb.disabled = false; rb.textContent = 'Render'; stx.textContent = q.msg; }
       },
       onPick: (id) => { st.sel = id || null; const it = id && data.items.find((x) => x.id === id); if (it?.kind === 'camera') st.viewCam = it.id; props(); requestDraw(); },
@@ -788,7 +803,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
   function openPop(kind, btn) {
     const pop = main.querySelector('[data-pop]');
     if (popKind === kind) return closePop();
-    popKind = kind; popQ = '';
+    solo('pop'); popKind = kind; popQ = '';
     main.querySelectorAll('[data-tool]').forEach((b) => b.classList.toggle('on', b === btn));
     const r = btn.getBoundingClientRect(); const host = main.querySelector('.lm-full').getBoundingClientRect();
     pop.style.top = `${Math.max(8, Math.min(r.top - host.top, host.height - 460))}px`;
@@ -962,7 +977,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
   }
   function props() {
     const it = data.items.find((x) => x.id === st.sel); const box = main.querySelector('[data-props]');
-    box.hidden = !it;
+    box.hidden = !it; if ((it?.id || null) !== soloSel) { soloSel = it?.id || null; if (it) solo('props'); }
     if (!it) { box.innerHTML = `<h3 class="h3">Como funciona</h3><ul class="lm-help"><li>Junta luzes, câmaras e frames a partir do <b>Equipamento</b> à esquerda.</li><li>Arrasta para mover; a bolinha azul roda (Shift = livre).</li><li>Setas movem 10 cm (Shift: 50 cm).</li><li><kbd>Delete</kbd> apaga · <kbd>Ctrl</kbd>+<kbd>D</kbd> duplica · <kbd>Ctrl</kbd>+<kbd>Z</kbd> desfaz.</li><li>Roda do rato aproxima; arrastar o fundo move o mapa.</li></ul>`; return; }
     let f = ''; let head = '';
     if (it.kind === 'light') {
@@ -1337,7 +1352,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
 
   main.querySelectorAll('[data-tool]').forEach((b) => b.addEventListener('click', () => openPop(b.dataset.tool, b)));
   main.querySelector('[data-limit]').addEventListener('change', (e) => { data.limit = e.target.checked; main.querySelector('[data-limitlabel]').textContent = data.limit ? 'Só a lista de equipamento' : 'Lista + catálogo geral'; save(); if (popKind) drawPop(); });
-  main.querySelector('[data-drawer-t]').addEventListener('click', (e) => { const d2 = main.querySelector('[data-drawer]'); d2.hidden = !d2.hidden; e.currentTarget.classList.toggle('on', !d2.hidden); if (!d2.hidden) foot(labels()); });
+  main.querySelector('[data-drawer-t]').addEventListener('click', (e) => { const d2 = main.querySelector('[data-drawer]'); if (d2.hidden) solo('drawer'); d2.hidden = !d2.hidden; e.currentTarget.classList.toggle('on', !d2.hidden); if (!d2.hidden) foot(labels()); });
   main.querySelector('[data-opt]')?.addEventListener('click', () => opts.onOptions());
   const popOut = (e) => { if (popKind && !e.target.closest('[data-pop], [data-tool], #modal')) closePop(); };
   document.addEventListener('pointerdown', popOut, true);
@@ -1346,8 +1361,8 @@ export function lightmapTool(main, p, tool, opts = {}) {
   main.querySelector('[data-lux]').addEventListener('click', () => setLux(!st.lux));
   main.querySelector('[data-map3d]').addEventListener('click', () => setMap3d(!st.map3d));
   main.querySelector('[data-sunb]').addEventListener('click', () => setSunOpen(!st.sunOpen));
-  main.querySelector('[data-layers-t]').addEventListener('click', () => { st.layers = !st.layers; try { localStorage.setItem('portal-lm-layers', st.layers ? '1' : ''); } catch { /* nada */ } layersUi(); });
-  main.querySelector('[data-versb]').addEventListener('click', () => { const pop = main.querySelector('[data-versp]'); pop.hidden = !pop.hidden; versUi(); });
+  main.querySelector('[data-layers-t]').addEventListener('click', () => { if (!st.layers) solo('layers'); st.layers = !st.layers; try { localStorage.setItem('portal-lm-layers', st.layers ? '1' : ''); } catch { /* nada */ } layersUi(); });
+  main.querySelector('[data-versb]').addEventListener('click', () => { const pop = main.querySelector('[data-versp]'); if (pop.hidden) solo('vers'); pop.hidden = !pop.hidden; versUi(); });
   main.querySelector('[data-sundial]').addEventListener('click', () => setSunOpen(true));
   main.querySelector('[data-undertog]').addEventListener('click', () => { st.hideUnder = !st.hideUnder; underKey = ''; drawSvg(); });
   // recomeçar: só a câmara do plano e os atores (os escolhidos no plano, ou os da cena); Ctrl+Z volta atrás

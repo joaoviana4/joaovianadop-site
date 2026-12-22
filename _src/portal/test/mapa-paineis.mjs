@@ -58,11 +58,15 @@ const rects = () => pg.evaluate(() => {
 const overlaps = (rs) => { const o = []; for (let i = 0; i < rs.length; i++) for (let j = i + 1; j < rs.length; j++) { const a = rs[i], c = rs[j]; const w = Math.min(a.r, c.r) - Math.max(a.l, c.l), h = Math.min(a.b, c.b) - Math.max(a.t, c.t); if (w > 1 && h > 1) o.push(`${a.name}×${c.name} (${Math.round(w)}×${Math.round(h)})`); } return o; };
 const check = async (label) => { await pg.waitForTimeout(500); const rs = await rects(); const o = overlaps(rs); ok(!o.length, `${label}: ${rs.map((r) => r.name).join(', ')}${o.length ? ' — tapam-se: ' + o.join('; ') + ' ' + JSON.stringify(rs.map((r) => [r.name, Math.round(r.l), Math.round(r.t), Math.round(r.r), Math.round(r.b)])) : ''}`); return rs; };
 
+// um painel de cada vez: abre todos, um a seguir ao outro, e vê quais ficaram
+const abertos = () => pg.evaluate(() => { const v = (q) => { const e = document.querySelector(q); return !!e && !e.hidden && e.getBoundingClientRect().height > 4; }; return [['sol', v('[data-sunp]')], ['lux', v('[data-luxp]') && !document.querySelector('[data-luxp]').classList.contains('min')], ['camadas', v('[data-layers]')], ['peça', v('[data-props]')], ['lista', v('[data-pop]')], ['versões', v('[data-versp]')], ['legenda', v('[data-drawer]')]].filter((x) => x[1]).map((x) => x[0]); });
+const so = async (nome) => { await pg.waitForTimeout(350); const l = await abertos(); ok(l.length === 1 && l[0] === nome, `só fica aberto: ${nome}${l.length === 1 && l[0] === nome ? '' : ' — estavam: ' + l.join(', ')}`); };
+const sol = async () => { if (!(await pg.locator('[data-sunp]').isVisible())) { await pg.click('[data-sunb]'); await pg.waitForSelector('[data-sun-info]', { timeout: 15000 }).catch(() => {}); } };
 const open = async () => {
-  if (!(await pg.locator('[data-sunp]').isVisible())) { await pg.click('[data-sunb]'); await pg.waitForSelector('[data-sun-info]', { timeout: 15000 }).catch(() => {}); }
-  if (!(await pg.locator('[data-luxp]').isVisible())) { await pg.click('[data-lux]'); }
-  if (!(await pg.locator('[data-layers]').isVisible())) { await pg.click('[data-layers-t]'); }
-  await pg.waitForTimeout(400);
+  if (await pg.locator('[data-luxp]').isVisible()) await pg.click('[data-lux]');
+  await pg.click('[data-tool="light"]'); await so('lista'); await pg.click('[data-tool="camera"]'); await so('lista');
+  await sol(); await so('sol'); await pg.click('[data-lux]'); await so('lux'); if (await pg.locator('[data-layers]').isVisible()) await pg.click('[data-layers-t]'); await pg.click('[data-layers-t]'); await so('camadas');
+  await pg.click('[data-drawer-t]'); await so('legenda'); await pg.click('[data-versb]'); await so('versões'); await sol(); await so('sol');
 };
 for (const [w, h] of [[1833, 828], [1440, 900], [1280, 720]]) {
   await pg.setViewportSize({ width: w, height: h }); await pg.waitForTimeout(400);
@@ -70,6 +74,7 @@ for (const [w, h] of [[1833, 828], [1440, 900], [1280, 720]]) {
   // a câmara selecionada (painel da direita) e a vista da câmara aberta
   await pg.evaluate(() => { const c = [...document.querySelectorAll('[data-svg] g[data-id]')].find((g) => g.dataset.id === 'c1'); c?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 0, clientY: 0, pointerId: 1 })); window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1 })); });
   await pg.waitForTimeout(400);
+  await so('peça'); ok(await pg.locator('[data-cv]').isVisible(), 'e a vista da câmara fica ao lado');
   await check(`2D ${w}×${h}`);
   if (w === 1833) await pg.screenshot({ path: `${SHOTS}/paineis-2d.png` });
 }
@@ -85,7 +90,7 @@ await check('3D com os comandos abertos');
 await pg.click('.lm-3dhelp summary');
 // a vista da câmara em 3D (mais larga) e ampliada
 const v3 = pg.locator('[data-cv] [data-cv3d]');
-if (await v3.count()) { await v3.click(); await pg.waitForTimeout(2500); await check('vista da câmara em 3D'); await pg.screenshot({ path: `${SHOTS}/paineis-v3.png` });
+if (await v3.count()) { await v3.click(); await sol(); await pg.waitForTimeout(2500); await check('vista da câmara em 3D'); await pg.screenshot({ path: `${SHOTS}/paineis-v3.png` });
   await pg.click('[data-v3big]'); await pg.waitForTimeout(600); const rs = await check('vista da câmara ampliada');
   ok(!rs.some((r) => r.name.startsWith('esq:')), 'ampliada: a coluna da esquerda sai do caminho');
   await pg.click('[data-v3big]'); await pg.waitForTimeout(600); const rs2 = await rects(); ok(rs2.some((r) => r.name === 'esq:sol'), 'reduzida: a coluna volta');
