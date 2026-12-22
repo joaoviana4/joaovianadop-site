@@ -4,9 +4,9 @@
 // estimado (plano geral… grande plano) para a shotlist.
 // Unidades em metros. Planta: x para a direita, y para baixo; a rotação (graus) é para onde a coisa aponta.
 
+import { setZ, setCol } from './setgeo.js';
 const rad = (d) => (d * Math.PI) / 180;
 const PERSON_H = 1.75;
-export const PIECE_H = { parede: 2.6, porta: 2.1, janela: 2.6, mesa: 0.75, sofa: 0.85, cama: 0.55, cadeira: 0.9, balcao: 1.05, carro: 1.45, barco: 1.2 };
 
 // ---------- movimento ----------
 const pathOf = (it) => [{ x: it.x, y: it.y }, ...(it.path || [])];
@@ -135,7 +135,8 @@ export function camView(cam, items, { G, sensors, labels = {}, W = 380, srcs = n
   // décor: caixas (só as faces viradas para a câmara)
   for (const it of items) {
     if (it.kind !== 'set') continue;
-    const w = +it.w || 1, dpt = +it.h || 0.2, z1 = PIECE_H[it.piece] ?? 1, r = rad(it.rot || 0), c = Math.cos(r), s = Math.sin(r);
+    if (it.piece === 'vao') continue;
+    const w = +it.w || 1, dpt = +it.h || 0.2, [z0, z1] = setZ(it), r = rad(it.rot || 0), c = Math.cos(r), s = Math.sin(r);
     const corner = (u, v) => ({ x: it.x + u * c - v * s, y: it.y + u * s + v * c });
     const base = [corner(-w / 2, -dpt / 2), corner(w / 2, -dpt / 2), corner(w / 2, dpt / 2), corner(-w / 2, dpt / 2)];
     const faces = [];
@@ -143,17 +144,17 @@ export function camView(cam, items, { G, sensors, labels = {}, W = 380, srcs = n
       const a = base[i], b = base[(i + 1) % 4], mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
       const nx = (b.y - a.y), ny = -(b.x - a.x); // normal para fora (cantos em sentido horário no ecrã)
       const vis = nx * (camPos.x - mx) + ny * (camPos.y - my) > 0;
-      if (vis) faces.push({ poly: [[a.x, a.y, 0], [b.x, b.y, 0], [b.x, b.y, z1], [a.x, a.y, z1]], shade: 0.75 + 0.25 * Math.abs(nx / (Math.hypot(nx, ny) || 1)) });
+      if (vis) faces.push({ poly: [[a.x, a.y, z0], [b.x, b.y, z0], [b.x, b.y, z1], [a.x, a.y, z1]], shade: 0.75 + 0.25 * Math.abs(nx / (Math.hypot(nx, ny) || 1)) });
     }
     if (C.hc > z1) faces.push({ poly: base.map((q) => [q.x, q.y, z1]), shade: 1.15 });
     const glass = it.piece === 'janela', door = it.piece === 'porta';
-    const col = glass ? [120, 165, 235] : door ? [92, 80, 70] : it.piece === 'parede' ? [74, 74, 86] : [88, 86, 104];
+    const hex = setCol(it); const col = hex && !glass ? [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) : glass ? [120, 165, 235] : door ? [92, 80, 70] : it.piece === 'parede' ? [74, 74, 86] : [88, 86, 104];
     const svg = faces.map((f) => {
       const cp = clipNear(f.poly.map(([x, y, z]) => toCam(C, x, y, z))); if (cp.length < 3) return '';
       const [r1, g1, b1] = col.map((v) => Math.min(255, Math.round(v * f.shade)));
       return `<polygon points="${pts(cp.map((q) => proj(C, W, H, q)))}" fill="rgb(${r1},${g1},${b1})" fill-opacity="${glass ? 0.55 : 1}" stroke="rgba(0,0,0,.35)" stroke-width="0.6"/>`;
     }).join('');
-    const dc = toCam(C, it.x, it.y, z1 / 2).d;
+    const dc = toCam(C, it.x, it.y, (z0 + z1) / 2).d;
     if (svg) objs.push({ d: dc, svg });
   }
 

@@ -12,7 +12,7 @@ export const png = (w, h, rgb) => { const ihdr = Buffer.alloc(13); ihdr.writeUIn
 const parseVal = (v) => (v === 'null' ? null : v === 'true' ? true : v === 'false' ? false : v);
 function match(row, key, cond) {
   const [op, ...rest] = cond.split('.'); const v = rest.join('.');
-  const x = row[key];
+  const x = key.split(/->>?/).reduce((o, k) => o?.[k], row); // coluna ou campo de um JSON (data->>x)
   if (op === 'eq') return String(x) === v;
   if (op === 'neq') return String(x) !== v;
   if (op === 'is') return v === 'null' ? x == null : x === parseVal(v);

@@ -11,6 +11,7 @@ import { offerActions } from './canvas.js';
 import { geoPanel } from './placegeo.js';
 import { analyzeScriptModal, applyBreakdown, quickBreakdown } from './scriptan.js';
 import { newLightmapData } from './lmdata.js';
+import { newMapFor } from './decorsala.js';
 import { ensureModules } from './modules.js';
 import { quickInfo, heroPhoto } from './quickinfo.js';
 
@@ -317,7 +318,7 @@ export function bindShots(main, p, f, s, shots, urls, base) {
       if (sh.lightmap_id) { location.hash = `${base}/f/${sh.lightmap_id}`; return; }
       const names = (s.character_ids || []).map((id) => f.characters.find((c) => c.id === id)?.name).filter(Boolean);
       const grp = (p.departments || []).find((d) => d.id === 'imagem') ? 'imagem' : null;
-      const { data: tool, error } = await sb.from('boards').insert({ project_id: p.id, kind: 'lightmap', title: `Mapa de luz ${sh.code}`, group_id: grp, data: { ...newLightmapData({ cameraCode: sh.code, people: names }), shot_id: sh.id } }).select().single();
+      const { data: tool, error } = await sb.from('boards').insert({ project_id: p.id, kind: 'lightmap', title: `Mapa de luz ${sh.code}`, group_id: grp, data: { ...(await newMapFor(p.id, { cameraCode: sh.code, people: names }, { sceneId: sh.scene_id })), shot_id: sh.id } }).select().single();
       if (error) return toast(error.message);
       await save(sh.id, { lightmap_id: tool.id });
       location.hash = `${base}/f/${tool.id}`; return;

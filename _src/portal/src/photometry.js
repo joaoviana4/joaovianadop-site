@@ -8,6 +8,7 @@
 // · Exposição pela fórmula da ASC (fc = 25·T²/(ISO·t)): lux = 269·T²/(ISO·t), mais o ND da câmara.
 // Tudo aproximado — serve para planear e comparar, não substitui o fotómetro no décor.
 
+import { setZ } from './setgeo.js';
 import { modImpact, fresnelStops, fab, SURF, fixtureFocus, focusCd, spotAngle } from './modifiers.js';
 
 const rad = (d) => (d * Math.PI) / 180;
@@ -15,7 +16,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const FACE_H = 1.6; // altura da cara (m)
 const ASC = 269;
 const MIN_R = 0.3;
-const WALL_H = { parede: 2.6, porta: 2.1, janela: 2.6 };
+const BLOCKS = new Set(['parede', 'porta', 'janela', 'vao', 'armario', 'estante']); // o que faz sombra na conta da luz
 export const WIN_Z = [0.75, 2.15]; // vão das janelas: peitoril e padieira (m)
 
 // ficha técnica: [marca e modelo, lux a 1 m com a ótica de origem, feixe dessa ótica]
@@ -100,15 +101,15 @@ export function buildScene(items, { info, G }) {
         if (f.d > 0) panel('frame', { T: f.T * f.d });
       }
     }
-    if (it.kind === 'set' && WALL_H[it.piece]) occ.push({ id: it.id, type: 'rect', piece: it.piece, x: it.x, y: it.y, c, s: sn, hw: (+it.w || 1) / 2, hh: (+it.h || 0.2) / 2, zTop: WALL_H[it.piece], t: it.piece === 'janela' ? 0.85 : 0 });
+    if (it.kind === 'set' && BLOCKS.has(it.piece)) occ.push({ id: it.id, type: 'rect', piece: it.piece, x: it.x, y: it.y, c, s: sn, hw: (+it.w || 1) / 2, hh: (+it.h || 0.2) / 2, zTop: it.piece === 'janela' && it.ht == null ? 2.6 : setZ(it)[1], z: setZ(it), t: it.piece === 'janela' ? 0.85 : it.piece === 'vao' ? 1 : 0 });
   }
   // janelas desenhadas por cima de uma parede: a parede fica com um buraco (vidro do peitoril à padieira) em vez de a tapar
   const openings = [];
-  for (const wn of occ.filter((o) => o.piece === 'janela')) {
+  for (const wn of occ.filter((o) => o.piece === 'janela' || o.piece === 'vao')) {
     const wall = occ.find((o) => o.piece === 'parede' && Math.abs(o.c * wn.s - o.s * wn.c) < 0.17 && Math.abs(-(wn.x - o.x) * o.s + (wn.y - o.y) * o.c) < Math.max(0.3, o.hh + wn.hh) && Math.abs((wn.x - o.x) * o.c + (wn.y - o.y) * o.s) < o.hw + 0.05);
-    const op = { x: wn.x, y: wn.y, c: wn.c, s: wn.s, half: wn.hw, z0: WIN_Z[0], z1: WIN_Z[1], t: 0.85 };
+    const op = { x: wn.x, y: wn.y, c: wn.c, s: wn.s, half: wn.hw, z0: wn.z[0], z1: wn.z[1], t: wn.t };
     openings.push(op);
-    if (wall) { (wall.holes ||= []).push({ u: (wn.x - wall.x) * wall.c + (wn.y - wall.y) * wall.s, half: wn.hw, z0: WIN_Z[0], z1: WIN_Z[1], t: 0.85 }); wn.merged = true; }
+    if (wall) { (wall.holes ||= []).push({ u: (wn.x - wall.x) * wall.c + (wn.y - wall.y) * wall.s, half: wn.hw, z0: wn.z[0], z1: wn.z[1], t: wn.t }); wn.merged = true; }
   }
   const scene = { src, occ: occ.filter((o) => !o.merged), bounces, openings };
   // luminância de cada lado de cada rebatedor e frame com tela: o rebatedor devolve a luz para o lado de onde vem (ρ·E/π);

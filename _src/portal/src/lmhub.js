@@ -1,5 +1,6 @@
 import { sb, esc, toast, ICON, signedUrls, modal } from './lib.js';
 import { newLightmapData } from './lmdata.js';
+import { newMapFor } from './decorsala.js';
 
 // Mapas de luz: uma só página no departamento Imagem com os mapas de todos os planos, em vez de uma aba por mapa.
 // Também há o "mapa da cena": um mapa com várias câmaras, em que cada câmara é um plano (lightmap.js).
@@ -15,7 +16,7 @@ export async function openShotLightmap(p, x, base) {
   try { sessionStorage.setItem('lm-focus', x.id); } catch { /* nada */ } // o mapa abre com a câmara deste plano escolhida
   if (x.lightmap_id) { location.hash = `${base}/f/${x.lightmap_id}`; return; }
   const grp = (p.departments || []).find((d) => d.id === 'imagem') ? 'imagem' : null;
-  const { data: tool, error } = await sb.from('boards').insert({ project_id: p.id, kind: 'lightmap', title: `Mapa de luz ${x.code || ''}`.trim(), group_id: grp, data: { ...newLightmapData({ cameraCode: x.code || '' }), shot_id: x.id } }).select().single();
+  const { data: tool, error } = await sb.from('boards').insert({ project_id: p.id, kind: 'lightmap', title: `Mapa de luz ${x.code || ''}`.trim(), group_id: grp, data: { ...(await newMapFor(p.id, { cameraCode: x.code || '' }, { sceneId: x.scene_id })), shot_id: x.id } }).select().single();
   if (error) return toast(error.message);
   await sb.from('shots').update({ lightmap_id: tool.id }).eq('id', x.id);
   location.hash = `${base}/f/${tool.id}`;
@@ -77,7 +78,7 @@ export async function lightmapsPage(main, p, base) {
       const { data: ch } = s.character_ids?.length ? await sb.from('characters').select('id, name').in('id', s.character_ids) : { data: [] };
       const people = (s.character_ids || []).map((id) => (ch || []).find((c) => c.id === id)?.name).filter(Boolean);
       const grp = (p.departments || []).find((d) => d.id === 'imagem') ? 'imagem' : null;
-      const { data: tool, error } = await sb.from('boards').insert({ project_id: p.id, kind: 'lightmap', title: `Mapa da cena ${s.number || ''}`.trim(), group_id: grp, data: { ...newLightmapData({ people }), scene_id: s.id } }).select().single();
+      const { data: tool, error } = await sb.from('boards').insert({ project_id: p.id, kind: 'lightmap', title: `Mapa da cena ${s.number || ''}`.trim(), group_id: grp, data: { ...(await newMapFor(p.id, { people }, { sceneId: s.id })), scene_id: s.id } }).select().single();
       if (error) { b.disabled = false; return toast(error.message); }
       location.hash = `${base}/f/${tool.id}`;
     }));

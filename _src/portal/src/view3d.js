@@ -11,6 +11,9 @@
 // é a mesma cabeça — serve para ver quanta luz a pele devolve, não representa outra pessoa.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { roomH, OPENING, floorPoly, inPoly } from './setgeo.js';
+import { setMaterial, realUV } from './materials3d.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { buildPerson, lookKey } from './people3d.js';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -25,7 +28,6 @@ export const SKIN_LABEL = { clara: 'Clara', media: 'Média', escura: 'Escura' };
 const HEAD_S = 0.045; // unidades do scan → metros
 const EYE_Y = 1.5; // altura dos olhos no scan
 const ALB = { parede: 0.5, porta: 0.22, janela: 0.5, mesa: 0.18, sofa: 0.12, cama: 0.35, cadeira: 0.15, balcao: 0.25, carro: 0.08, barco: 0.3 };
-const SET_H = { parede: 2.6, porta: 2.1, janela: 2.6, mesa: 0.75, sofa: 0.85, cama: 0.55, cadeira: 0.9, balcao: 1.05, carro: 1.45, barco: 1.2 };
 
 // temperatura de cor → RGB linear (Tanner Helland), normalizado à luminância 1, com o balanço de brancos da câmara
 function kRGB(k) {
@@ -49,9 +51,9 @@ export async function create3d(host, { onStatus = () => {}, edit = false, onPick
   let renderer;
   try { renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); } catch { host.innerHTML = '<p class="v3-err">Este navegador não consegue desenhar 3D (WebGL).</p>'; return null; }
   // tempo real leve (para mexer à vontade); o Render (path tracing) é que faz todas as sombras, suaves, e a luz que ressalta
-  renderer.setPixelRatio(Math.min(edit ? 1 : 1.5, window.devicePixelRatio || 1));
+  renderer.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1));
   renderer.toneMapping = THREE.AgXToneMapping;
-  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.shadowMap.autoUpdate = false; // as sombras só se refazem quando a cena muda, não ao rodar a vista
   host.append(renderer.domElement);
   RectAreaLightUniformsLib.init();
   const scene = new THREE.Scene(); scene.background = new THREE.Color(0x050506);
@@ -74,7 +76,7 @@ export async function create3d(host, { onStatus = () => {}, edit = false, onPick
   const seen = new Set();
   const keep = (key, make) => { seen.add(key); let o = objs.get(key); if (!o) { o = make(); objs.set(key, o); world.add(o); if (o.target) world.add(o.target); } return o; };
   const sweep = () => { for (const [k, o] of objs) if (!seen.has(k)) { world.remove(o); if (o.target) world.remove(o.target); o.traverse?.((c) => { if (c.geometry && c.geometry !== headGeo) c.geometry.dispose(); }); o.dispose?.(); o.shadow?.map?.dispose(); objs.delete(k); } seen.clear(); };
-  let skyTex = null, model = null, mode = 'live', pt = null, raf = 0, ptRaf = 0, target = 400, w = 0, h = 0, syncRaf = 0;
+  let studio = null, workEnv = false, skyTex = null, model = null, mode = 'live', pt = null, raf = 0, ptRaf = 0, target = 400, w = 0, h = 0, syncRaf = 0;
 
   function person(p) {
     const H = p.h || 1.75, eye = H * 0.93, g = new THREE.Group();
@@ -96,7 +98,7 @@ export async function create3d(host, { onStatus = () => {}, edit = false, onPick
       buildPerson(p.look).then(({ scene: who, height }) => {
         if (!g.parent) return; // já saiu da cena
         g.children.slice().forEach((c) => { g.remove(c); if (c.geometry && c.geometry !== headGeo) c.geometry.dispose(); });
-        who.scale.setScalar(H / Math.max(0.5, height)); g.add(who); g.traverse((c) => { c.userData.id = p.id; }); g.userData.loading = false;
+        who.scale.setScalar(H / Math.max(0.5, height)); g.add(who); g.traverse((c) => { c.userData.id = p.id; }); g.userData.loading = false; renderer.shadowMap.needsUpdate = true;
         if (mode === 'render') stopRender(true); draw();
       }).catch((err) => { g.userData.loading = false; console.warn('pessoa 3D:', err?.message || err); });
     }
@@ -118,21 +120,35 @@ export async function create3d(host, { onStatus = () => {}, edit = false, onPick
     renderer.toneMappingExposure = Math.PI / Math.max(1e-3, m.Ereq);
     const tint = SKIN[m.skin] || SKIN.clara; skinMat.color.setRGB(tint[0], tint[1], tint[2], THREE.LinearSRGBColorSpace);
     // décor. Uma janela desenhada em cima de uma parede abre-lhe um vão (do peitoril à padieira): o sol e as luzes passam
-    const WZ = [0.75, 2.15];
-    const holesOf = (wl) => { const a = -rad(wl.rot || 0), c = Math.cos(rad(wl.rot || 0)), sn = Math.sin(rad(wl.rot || 0)); void a; return m.sets.filter((q) => q.piece === 'janela' && Math.abs(Math.sin(rad((q.rot || 0) - (wl.rot || 0)))) < 0.17 && Math.abs(-(q.x - wl.x) * sn + (q.y - wl.y) * c) < Math.max(0.3, (wl.d + q.d) / 2) && Math.abs((q.x - wl.x) * c + (q.y - wl.y) * sn) < wl.w / 2 + 0.05).map((q) => { const u = (q.x - wl.x) * c + (q.y - wl.y) * sn; return [Math.max(-wl.w / 2, u - q.w / 2), Math.min(wl.w / 2, u + q.w / 2)]; }).sort((x, y) => x[0] - y[0]); };
+    const holesOf = (wl) => { const a = -rad(wl.rot || 0), c = Math.cos(rad(wl.rot || 0)), sn = Math.sin(rad(wl.rot || 0)); void a; return m.sets.filter((q) => OPENING.includes(q.piece) && Math.abs(Math.sin(rad((q.rot || 0) - (wl.rot || 0)))) < 0.17 && Math.abs(-(q.x - wl.x) * sn + (q.y - wl.y) * c) < Math.max(0.3, (wl.d + q.d) / 2) && Math.abs((q.x - wl.x) * c + (q.y - wl.y) * sn) < wl.w / 2 + 0.05).map((q) => { const u = (q.x - wl.x) * c + (q.y - wl.y) * sn; return [Math.max(-wl.w / 2, u - q.w / 2), Math.min(wl.w / 2, u + q.w / 2), q.z0, q.z1]; }).sort((x, y) => x[0] - y[0]); };
+    const poly = floorPoly(m.sets); const walls = m.sets.filter((q) => q.piece === 'parede');
+    // de que lado da parede fica a sala: vista de fora, a parede (e o que é fino e está nela) quase desaparece
+    const inward = (wl) => { if (!poly) return null; const a = rad(wl.rot || 0), n = [-Math.sin(a), Math.cos(a)], o = wl.d / 2 + 0.15; const A = inPoly(poly, wl.x + n[0] * o, wl.y + n[1] * o), B = inPoly(poly, wl.x - n[0] * o, wl.y - n[1] * o); return A === B ? null : { x: wl.x, y: wl.y, n: A ? n : [-n[0], -n[1]] }; };
+    const fl = m.sets.find((q) => q.chao); if (poly && fl) {
+      keep(`chao:${fl.chao}:${fl.chaoCol || ''}:${poly.flat().map((v) => v.toFixed(2)).join()}`, () => { const g = new THREE.ShapeGeometry(new THREE.Shape(poly.map(([x, y]) => new THREE.Vector2(x, -y)))).rotateX(-Math.PI / 2); g.computeVertexNormals(); const o = new THREE.Mesh(realUV(g, fl.chao), setMaterial(fl.chao, fl.chaoCol, () => mat(0.3))); o.position.y = 0.006; o.receiveShadow = true; o.raycast = () => {}; return o; });
+    }
+    let si = 0;
     for (const s of m.sets) {
-      const hh = SET_H[s.piece] ?? 1; const holes = s.piece === 'parede' ? holesOf(s) : [];
-      const key = `set:${s.id}:${s.w}:${s.d}:${s.piece}:${holes.map((h2) => h2.map((v) => v.toFixed(2)).join('-')).join('|')}`;
+      if (s.piece === 'vao') continue; const hh = s.z1 - s.z0;
+      // faces no mesmo sítio cintilam (o 3D não sabe qual fica à frente): cada peça encolhe um nadinha diferente (até 5 mm)
+      const e = 0.0006 + (si++ % 13) * 0.0003; const holes = s.piece === 'parede' ? holesOf(s) : [];
+      const paint = () => setMaterial(s.mat, s.col, () => mat(ALB[s.piece] ?? 0.3)); const shape = (w1, h1, d1, off) => realUV(new THREE.BoxGeometry(w1, h1, d1), s.mat, off);
+      const key = `set:${s.id}:${s.w}:${s.d}:${hh.toFixed(3)}:${s.col || ''}:${s.mat || ''}:${e.toFixed(4)}:${s.piece}:${holes.map((h2) => h2.map((v) => v.toFixed(2)).join('-')).join('|')}`;
       const o = keep(key, () => {
-        if (s.piece === 'janela') { const b = new THREE.Mesh(new THREE.BoxGeometry(s.w, WZ[1] - WZ[0], Math.min(0.04, s.d)), new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(0.55, 0.7, 0.9, THREE.LinearSRGBColorSpace), roughness: 0.05, transparent: true, opacity: 0.22, depthWrite: false })); b.castShadow = false; b.receiveShadow = false; return b; }
-        if (!holes.length) { const b = new THREE.Mesh(new THREE.BoxGeometry(s.w, hh, s.d), mat(ALB[s.piece] ?? 0.3)); b.castShadow = b.receiveShadow = true; return b; }
+        if (s.piece === 'janela') { const b = new THREE.Mesh(new THREE.BoxGeometry(s.w, hh, Math.min(0.04, s.d)), new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(0.55, 0.7, 0.9, THREE.LinearSRGBColorSpace), roughness: 0.05, transparent: true, opacity: 0.22, depthWrite: false })); b.castShadow = false; b.receiveShadow = false; return b; }
+        if (!holes.length) { const b = new THREE.Mesh(shape(Math.max(0.004, s.w - 2 * e), Math.max(0.004, hh - e), Math.max(0.004, (s.piece === 'porta' ? Math.min(0.05, s.d) : s.d) - 2 * e), [0, s.z0 + hh / 2, 0]), paint()); b.castShadow = b.receiveShadow = true; return b; }
         // parede aos bocados: troços cheios entre as janelas, e por baixo (peitoril) e por cima (padieira) de cada uma
-        const g = new THREE.Group(); const mt = mat(ALB.parede); const box = (u0, u1, z0, z1) => { if (u1 - u0 < 0.005 || z1 - z0 < 0.005) return; const b = new THREE.Mesh(new THREE.BoxGeometry(u1 - u0, z1 - z0, s.d), mt); b.position.set((u0 + u1) / 2, (z0 + z1) / 2 - hh / 2, 0); b.castShadow = b.receiveShadow = true; g.add(b); };
-        let u = -s.w / 2; for (const [a0, a1] of holes) { box(u, a0, 0, hh); box(a0, a1, 0, WZ[0]); box(a0, a1, WZ[1], hh); u = Math.max(u, a1); } box(u, s.w / 2, 0, hh);
+        const g = new THREE.Group(); const mt = paint(); const box = (u0, u1, z0, z1) => { if (u1 - u0 < 0.005 || z1 - z0 < 0.005) return; const b = new THREE.Mesh(shape(u1 - u0, z1 - z0, s.d - 2 * e, [(u0 + u1) / 2, s.z0 + (z0 + z1) / 2, 0]), mt); b.position.set((u0 + u1) / 2, (z0 + z1) / 2 - hh / 2, 0); b.castShadow = b.receiveShadow = true; g.add(b); };
+        let u = -s.w / 2; for (const [a0, a1, h0, h1] of holes) { box(u, a0, 0, hh); box(a0, a1, 0, Math.min(hh, h0 - s.z0)); box(a0, a1, Math.max(0, h1 - s.z0), hh); u = Math.max(u, a1); } box(u, s.w / 2, 0, hh);
         return g;
       });
-      o.position.copy(P3(s.x, s.y, s.piece === 'janela' ? (WZ[0] + WZ[1]) / 2 : hh / 2)); o.rotation.set(0, -rad(s.rot || 0), 0); o.traverse((c2) => { c2.userData.id = s.id; });
-      if (edit && s.piece === 'parede' && !o.userData.ghost) { o.traverse((c2) => { if (c2.isMesh) { c2.material = c2.material.clone(); c2.material.transparent = true; c2.material.opacity = 0.45; c2.material.depthWrite = false; } }); o.userData.ghost = true; }
+      o.position.copy(P3(s.x, s.y, (s.z0 + s.z1) / 2)); o.rotation.set(0, -rad(s.rot || 0), 0); o.traverse((c2) => { c2.userData.id = s.id; });
+      if (edit && s.piece !== 'janela') {
+        const thin = Math.min(s.w, s.d) < 0.12; const on = s.piece === 'parede' ? s : s.piece === 'porta' || thin ? walls.find((q) => { const a = rad(q.rot || 0), dx = s.x - q.x, dy = s.y - q.y; return Math.abs(-dx * Math.sin(a) + dy * Math.cos(a)) < q.d / 2 + 0.14 && Math.abs(dx * Math.cos(a) + dy * Math.sin(a)) < q.w / 2; }) : null;
+        o.userData.fade = on ? inward(on) : null;
+        if ((o.userData.fade || s.piece === 'parede') && !o.userData.ghost) { o.userData.ghost = []; o.traverse((c2) => { if (c2.isMesh) { c2.material = c2.material.clone(); c2.material.transparent = true; o.userData.ghost.push(c2.material); } }); }
+        if (o.userData.ghost && !o.userData.fade) o.userData.ghost.forEach((q) => { q.opacity = s.piece === 'parede' ? 0.45 : 1; q.depthWrite = s.piece !== 'parede'; });
+      }
     }
     // interior (Sol → Interior): teto à altura das paredes, só visto de baixo — o sol só entra pelas janelas
     if (m.indoor) {
@@ -140,14 +156,14 @@ export async function create3d(host, { onStatus = () => {}, edit = false, onPick
       const pts = [...m.sets.filter((q) => q.piece === 'parede').flatMap((q) => { const c = Math.cos(rad(q.rot || 0)), sn = Math.sin(rad(q.rot || 0)); return [[q.x - c * q.w / 2, q.y - sn * q.w / 2], [q.x + c * q.w / 2, q.y + sn * q.w / 2]]; }), ...m.people.map((q) => [q.x, q.y]), ...(m.cams || []).map((q) => [q.x, q.y]), ...m.src.filter((q) => q.kind === 'light').map((q) => [q.x, q.y])];
       if (!pts.length) pts.push([0, 0]);
       const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]); const x0 = Math.min(...xs) - 1.5, x1 = Math.max(...xs) + 1.5, y0 = Math.min(...ys) - 1.5, y1 = Math.max(...ys) + 1.5;
-      const bk = `${x0.toFixed(1)}:${x1.toFixed(1)}:${y0.toFixed(1)}:${y1.toFixed(1)}`;
+      const RH = roomH(m.sets); const bk = `${RH.toFixed(2)}:${x0.toFixed(1)}:${x1.toFixed(1)}:${y0.toFixed(1)}:${y1.toFixed(1)}`;
       const ce = keep(`ceil:${bk}`, () => { const pl = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, y1 - y0).rotateX(Math.PI / 2), mat(0.7)); pl.castShadow = true; pl.receiveShadow = true; pl.raycast = () => {}; return pl; });
-      ce.position.copy(P3((x0 + x1) / 2, (y0 + y1) / 2, 2.6));
+      ce.position.copy(P3((x0 + x1) / 2, (y0 + y1) / 2, RH));
       // e fecha a sala à volta (onde não há parede desenhada o sol entrava por baixo do teto): paredes simples, quase
       // invisíveis no mapa 3D
       const encl = keep(`encl:${bk}:${edit ? 1 : 0}`, () => {
         const g = new THREE.Group(); const mt = mat(0.5); if (edit) { mt.transparent = true; mt.opacity = 0.12; mt.depthWrite = false; }
-        const side = (cx, cy, len, rotY) => { const b = new THREE.Mesh(new THREE.BoxGeometry(len, 2.6, 0.05), mt); b.position.copy(P3(cx, cy, 1.3)); b.rotation.y = rotY; b.castShadow = true; b.receiveShadow = true; b.raycast = () => {}; g.add(b); };
+        const side = (cx, cy, len, rotY) => { const b = new THREE.Mesh(new THREE.BoxGeometry(len, RH, 0.05), mt); b.position.copy(P3(cx, cy, RH / 2)); b.rotation.y = rotY; b.castShadow = true; b.receiveShadow = true; b.raycast = () => {}; g.add(b); };
         side((x0 + x1) / 2, y0, x1 - x0, 0); side((x0 + x1) / 2, y1, x1 - x0, 0); side(x0, (y0 + y1) / 2, y1 - y0, Math.PI / 2); side(x1, (y0 + y1) / 2, y1 - y0, Math.PI / 2);
         return g;
       });
@@ -239,19 +255,25 @@ export async function create3d(host, { onStatus = () => {}, edit = false, onPick
       }
     }
     // céu: ambiente vindo de cima (radiância = E / π)
-    if (sky) {
+    workEnv = false; if (sky) {
       if (!skyTex) { skyTex = new GradTex(); }
       const c = lightColor(sky, wb); skyTex.topColor.copy(c); skyTex.bottomColor.setRGB(0.12, 0.12, 0.12, THREE.LinearSRGBColorSpace); skyTex.update();
       scene.environment = skyTex; scene.environmentIntensity = sky.E / Math.PI;
+    } else if (edit && m.work !== false) { // luz de trabalho: um estúdio neutro à volta, para os materiais brilharem
+      if (!studio) { const pg = new THREE.PMREMGenerator(renderer); studio = pg.fromScene(new RoomEnvironment(), 0.04).texture; pg.dispose(); }
+      scene.environment = studio; scene.environmentIntensity = m.Ereq * 0.11; workEnv = true;
     } else { scene.environment = null; }
     if (edit) editExtras(m);
     sweep();
     // no tempo real só fazem sombra as luzes que mais contam (cada sombra é mais uma passagem de desenho)
-    const casters = [...objs.values()].filter((o) => (o.isSpotLight || o.isPointLight || o.isDirectionalLight) && o.visible).sort((a, b) => b.intensity - a.intensity);
+    const casters = [...objs.values()].filter((o) => (o.isSpotLight || o.isPointLight || o.isDirectionalLight) && o.visible && !o.userData.work).sort((a, b) => b.intensity - a.intensity);
     casters.forEach((l, i) => { const on = i < (edit ? 2 : 3); if (l.castShadow !== on) l.castShadow = on; if (l.isSpotLight && l.shadow.mapSize.x !== (edit ? 512 : 1024)) { l.shadow.mapSize.set(edit ? 512 : 1024, edit ? 512 : 1024); l.shadow.map?.dispose(); l.shadow.map = null; } });
-    draw();
+    renderer.shadowMap.needsUpdate = true; draw();
   }
-  function draw() { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { if (mode === 'live') { renderer.render(scene, camera); if (edit) placeLabels(); } }); }
+  function draw() { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { if (mode === 'live') { if (edit) fadeWalls(); renderer.render(scene, camera); if (edit) placeLabels(); } }); }
+  function fadeWalls() {
+    for (const o of objs.values()) { const f = o.userData.fade; if (!f) continue; const t = Math.max(0, Math.min(1, ((camera.position.x - f.x) * f.n[0] + (camera.position.z - f.y) * f.n[1] + 0.4) / 1.4)); const v = 0.1 + 0.9 * t * t * (3 - 2 * t); o.userData.ghost.forEach((q) => { q.opacity = v; q.depthWrite = v > 0.6; }); }
+  }
   function size() {
     const r = host.getBoundingClientRect(); const aspect = model?.cam?.aspect || 16 / 9;
     w = Math.max(160, Math.round(r.width)); h = edit ? Math.max(160, Math.round(r.height)) : Math.round(w / aspect);
@@ -315,8 +337,10 @@ export async function create3d(host, { onStatus = () => {}, edit = false, onPick
     controls.update(); draw();
   }
   function editExtras(m) {
-    const wl = keep('work', () => new THREE.HemisphereLight(0xffffff, 0x303038, 1)); wl.intensity = m.work === false ? 0 : m.Ereq * 0.45; // luz de trabalho: ver tudo, ~1 stop abaixo
-    keep('grid', () => { const g = new THREE.GridHelper(60, 60, 0x40404e, 0x24242c); g.position.y = 0.003; g.raycast = () => {}; return g; });
+    const wl = keep('work', () => new THREE.HemisphereLight(0xffffff, 0x303038, 1)); wl.intensity = m.work === false ? 0 : m.Ereq * 0.24; // luz de trabalho: ver tudo, ~1 stop abaixo
+    const wd = keep('workdir', () => { const d = new THREE.DirectionalLight(0xffffff, 1); d.userData.work = true; d.castShadow = true; d.shadow.mapSize.set(2048, 2048); Object.assign(d.shadow.camera, { left: -9, right: 9, top: 9, bottom: -9, near: 0.5, far: 60 }); d.shadow.bias = -0.0005; d.shadow.normalBias = 0.03; d.shadow.radius = 4; return d; });
+    const wc = m.sets[0] ? P3(m.sets.reduce((a, q) => a + q.x, 0) / m.sets.length, m.sets.reduce((a, q) => a + q.y, 0) / m.sets.length, 0) : new THREE.Vector3(); wd.intensity = m.work === false ? 0 : m.Ereq * 0.3; wd.target.position.copy(wc); wd.position.copy(wc).add(new THREE.Vector3(5, 22, 8));
+    keep('grid', () => { const g = new THREE.GridHelper(60, 60, 0x40404e, 0x24242c); g.position.y = 0.002; g.material.transparent = true; g.material.opacity = 0.45; g.raycast = () => {}; return g; });
     for (const [k, o] of objs) { const id = /^(sb|ab|pb|bd|pt|a|sp):/.test(k) ? k.split(':')[1] : null; if (id && o.userData.id !== id) o.traverse((c) => { c.userData.id = id; }); }
     for (const s of m.src) {
       if (s.kind !== 'light') continue;
@@ -377,11 +401,13 @@ export async function create3d(host, { onStatus = () => {}, edit = false, onPick
     const rc = rayAt(e);
     const gh = model?.sel && rc.intersectObjects(giz.children, true).find((x) => x.object.userData.handle);
     if (gh) { startDrag(gh.object.userData.handle, model.sel.id, e); e.stopPropagation(); return; }
-    const hit = rc.intersectObjects(pickables(), true).find((x) => findId(x.object));
+    const hits = rc.intersectObjects(pickables(), true).filter((x) => findId(x.object)); const hit = hits.find((x) => !(x.object.material?.opacity < 0.5 && x.object.material.visible)) || hits[0];
+    // décor: o primeiro clique escolhe e só depois se arrasta — senão, numa sala, rodar a vista mexia nos móveis e nas paredes
+    if (hit && model.items.find((x) => x.id === findId(hit.object))?.kind === 'set' && findId(hit.object) !== model.sel?.id) { downAt = { x: e.clientX, y: e.clientY, id: findId(hit.object) }; window.addEventListener('pointerup', onEmptyUp, { once: true }); return; }
     if (hit) { const id = findId(hit.object); onPick(id); startDrag('move', id, e, hit.point); e.stopPropagation(); return; }
     downAt = { x: e.clientX, y: e.clientY }; window.addEventListener('pointerup', onEmptyUp, { once: true });
   }
-  function onEmptyUp(e) { if (downAt && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) < 4) onPick(null); downAt = null; }
+  function onEmptyUp(e) { if (downAt && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) < 4) onPick(downAt.id || null); downAt = null; }
   function itemOf(id) { return model?.items?.find((x) => x.id === id); }
   function startDrag(kind, id, e, point, key = false) {
     const it = itemOf(id); if (!it) return;
@@ -435,6 +461,7 @@ export async function create3d(host, { onStatus = () => {}, edit = false, onPick
     // fontes grandes redondas e sem os rebatedores de mentira: no render a luz ressalta mesmo
     for (const o of objs.values()) { if (o.userData?.fake) o.visible = false; if (o.isRectAreaLight && o.userData.circ) { o.isCircular = true; o.intensity = o.userData.I / (o.width * o.height * (Math.PI / 4)); } }
     if (!pt) { pt = new PT.WebGLPathTracer(renderer); pt.renderDelay = 0; pt.minSamples = 1; pt.fadeDuration = 0; pt.bounces = 5; pt.tiles.set(2, 2); pt.filterGlossyFactor = 0.5; }
+    if (workEnv) scene.environment = null; // a luz de trabalho não entra no render
     pt.setScene(scene, camera);
     const t0 = performance.now();
     const step = () => {
@@ -447,7 +474,7 @@ export async function create3d(host, { onStatus = () => {}, edit = false, onPick
     ptRaf = requestAnimationFrame(step);
   }
   function stopRender(changed) {
-    cancelAnimationFrame(ptRaf); if (mode !== 'render') return; mode = 'live';
+    cancelAnimationFrame(ptRaf); if (mode !== 'render') return; mode = 'live'; if (workEnv) scene.environment = studio;
     if (edit) { for (const o of objs.values()) if (o.userData.hid) { o.visible = true; delete o.userData.hid; } giz.visible = true; labelsBox.hidden = false; }
     for (const o of objs.values()) { if (o.userData?.fake) o.visible = true; if (o.isRectAreaLight && o.userData.circ) { o.isCircular = false; o.intensity = o.userData.I / (o.width * o.height); } }
     onStatus({ mode: 'live', changed: !!changed });
@@ -485,6 +512,6 @@ export async function create3d(host, { onStatus = () => {}, edit = false, onPick
     get rendering() { return mode === 'render'; },
     setTarget(n) { target = n; },
     save(name) { const a = document.createElement('a'); a.href = renderer.domElement.toDataURL('image/png'); a.download = `${(name || 'vista-3d').replace(/[^\w-]+/g, '-')}.png`; a.click(); },
-    destroy() { cancelAnimationFrame(syncRaf); controls?.dispose(); window.removeEventListener('pointerdown', onKeyDragClick, true); window.removeEventListener('pointermove', onDragMove); window.removeEventListener('pointerup', onDragUp); cancelAnimationFrame(raf); cancelAnimationFrame(ptRaf); ro.disconnect(); pt?.dispose?.(); renderer.dispose(); renderer.domElement.remove(); },
+    destroy() { cancelAnimationFrame(syncRaf); controls?.dispose(); window.removeEventListener('pointerdown', onKeyDragClick, true); window.removeEventListener('pointermove', onDragMove); window.removeEventListener('pointerup', onDragUp); cancelAnimationFrame(raf); cancelAnimationFrame(ptRaf); ro.disconnect(); pt?.dispose?.(); studio?.dispose(); renderer.dispose(); renderer.domElement.remove(); },
   };
 }

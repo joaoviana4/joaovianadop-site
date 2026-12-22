@@ -3,6 +3,7 @@
 // O conector usa o token dessa pessoa: as regras de acesso (RLS) do Studio aplicam-se tal e qual,
 // por isso só vê e muda os projetos onde a pessoa está. Não há ferramentas para apagar.
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
+import { MAQ_TOOLS, callMaq } from './maquetes.js';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type SupabaseClient = any;
 
@@ -36,6 +37,7 @@ const TOOLS = [
   { name: 'atualizar_tarefa', description: 'Muda uma tarefa existente (estado, título, prazo, pessoas, tema ou notas). Só marca uma tarefa como feita se a pessoa o pedir. Não apaga tarefas.', inputSchema: { type: 'object', properties: { tarefa_id: { type: 'string' }, estado: { type: 'string', description: '"por fazer", "em curso" ou "feita".' }, titulo: { type: 'string' }, prazo: { type: 'string', description: 'AAAA-MM-DD, ou vazio para tirar o prazo.' }, responsavel: { type: 'string', description: 'Quem faz: nome ou email, vários separados por vírgula, "toda a equipa", ou vazio para ninguém.' }, tema: { type: 'string', description: 'Mover para outra coluna do quadro de temas.' }, notas: { type: 'string' } }, required: ['tarefa_id'] } },
   { name: 'adicionar_ao_board', description: 'Acrescenta cartões a um board (como no Milanote): títulos, notas, listas e links. Ficam arrumados em grelha por baixo do que já lá está. Se o board não existir e "criar_board" for verdadeiro, cria um novo (na etapa Brainstorm se o projeto a tiver). Não apaga nem muda cartões existentes.', inputSchema: { type: 'object', properties: { projeto: P, board: { type: 'string', description: 'O nome ou id do board (ex.: "Ideias").' }, criar_board: { type: 'boolean' }, cartoes: { type: 'array', maxItems: MAX_ITEMS, items: { type: 'object', properties: { tipo: { type: 'string', enum: ['titulo', 'nota', 'lista', 'link'] }, titulo: { type: 'string' }, texto: { type: 'string' }, itens: { type: 'array', items: { type: 'string' } }, url: { type: 'string' } }, required: ['tipo'] } } }, required: ['projeto', 'board', 'cartoes'] } },
   { name: 'preparar_brainstorm', description: 'Liga a etapa Brainstorm num projeto (antes da pré-produção) e cria o board "Ideias" e o quadro "Questões a resolver" com os temas Urgente, Personagem, Orçamento, Estrutura e Logística, se ainda não existirem.', inputSchema: { type: 'object', properties: { projeto: P }, required: ['projeto'] } },
+  ...MAQ_TOOLS,
 ];
 
 const INSTRUCTIONS = `Conector do PØRTAL Studio (gestão de projetos de cinema e vídeo da produtora). Escreve sempre em português de Portugal.
@@ -43,6 +45,7 @@ const INSTRUCTIONS = `Conector do PØRTAL Studio (gestão de projetos de cinema 
 - Para passar um board do Milanote (ou um PDF) para o Studio: ideias, referências e textos vão para um board com adicionar_ao_board; perguntas e coisas por resolver vão para criar_tarefas com o tema certo.
 - Mantém o texto da pessoa tal como está; não reescrevas as frases dela.
 - Antes de criar mais de ~10 coisas de uma vez, mostra o plano e pede confirmação.
+- Fotos de um sítio para fazer uma maquete, um 3D ou a planta de um décor: lê primeiro guia_maquetes, mede com medir_sala e só depois criar_maquete.
 - Não marques tarefas como feitas sem a pessoa pedir. Não há forma de apagar nada por aqui: isso faz-se no Studio.`;
 
 // ---------- ajudas ----------
@@ -257,6 +260,7 @@ async function call(db: SupabaseClient, me: string, name: string, a: any): Promi
       return made.length ? `Pronto em ${p.name}: ${made.join(', ')}.` : `${p.name} já tinha o Brainstorm preparado.`;
     }
   }
+  const m = await callMaq(name, a || {}, { db, q, findProject, norm, Fail }); if (m != null) return m;
   throw new Fail(`Ferramenta desconhecida: ${name}`);
 }
 
