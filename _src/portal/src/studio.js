@@ -97,6 +97,8 @@ async function boot() {
   idle(() => { import('./board.js').catch(() => {}); });
 }
 window.addEventListener('hashchange', () => { if (!state.user) return; warmRoute(); route(); });
+// o guia do Claude abre de qualquer barra de cima
+document.addEventListener('click', async (e) => { if (e.target.closest?.('[data-claude]')) (await import('./claudeguide.js')).claudeGuide(); });
 // ficheiros largados num sítio que não os aceita: o browser não abre a imagem por cima do Studio (perdia-se a página)
 {
   const files = (e) => [...(e.dataTransfer?.types || [])].includes('Files') && !e.target.closest?.('input[type="file"]');
@@ -162,6 +164,7 @@ function header(active) {
   return `<header class="topbar">
     <div class="topbar-l">
       <a href="#/" class="brand" aria-label="byGrain Studio, início">${LOGO('studio')}</a>
+      ${IS_STUDIO ? `<button type="button" class="cg-b" data-claude title="Como usar o Claude no Studio">${ICON.guide}<span>Claude</span></button>` : ''}
       <nav aria-label="Principal" class="nav">
         ${link('#/', 'Início', 'home')}
         ${c ? `<span class="nav-sep" aria-hidden="true">/</span><a href="#/c/${c.id}" class="nav-a nav-comm" ${active === 'comm' ? 'aria-current="page"' : ''}>${isLogo(c.logo_path) ? commMark(c, 'nav-logo') : `<i style="background:${esc(c.color)}"></i>`}${esc(c.name)}</a>
@@ -1728,7 +1731,7 @@ async function lightmapView(p, tool) {
   app.innerHTML = `<div class="pv lmv">
     <div class="lmv-stage" data-main></div>
     <div class="pv-top">
-      <a class="pv-mark" href="${base}" aria-label="Voltar à visão geral do projeto" title="Visão geral do projeto">${LOGO('studio')}</a><button type="button" class="pv-menu" data-side aria-label="Abrir as páginas do projeto" title="Páginas do projeto">${ICON.list}</button>
+      <a class="pv-mark" href="${base}" aria-label="Voltar à visão geral do projeto" title="Visão geral do projeto">${LOGO('studio')}</a><button type="button" class="pv-menu cg-p" data-claude aria-label="Como usar o Claude no Studio" title="Como usar o Claude no Studio">${ICON.guide}</button><button type="button" class="pv-menu" data-side aria-label="Abrir as páginas do projeto" title="Páginas do projeto">${ICON.list}</button>
       <nav class="crumbs" aria-label="Caminho"><a href="${base}">${esc(p.name)}</a><span>/</span><a href="${base}/mapas">Mapas de luz</a><span>/</span><span aria-current="page">${esc(tool.title)}</span></nav>
     </div>
     <div class="pv-edge" data-edge aria-hidden="true"></div>
@@ -1775,7 +1778,7 @@ async function boardView(projectId, boardId) {
   app.innerHTML = `<div class="pv">
     <div class="pv-board"></div>
     <div class="pv-top">
-      <a class="pv-mark" href="${base}" aria-label="Voltar à visão geral do projeto" title="Visão geral do projeto">${LOGO('studio')}</a><button type="button" class="pv-menu" data-side aria-label="Abrir as páginas do projeto" title="Páginas do projeto">${ICON.list}</button>
+      <a class="pv-mark" href="${base}" aria-label="Voltar à visão geral do projeto" title="Visão geral do projeto">${LOGO('studio')}</a><button type="button" class="pv-menu cg-p" data-claude aria-label="Como usar o Claude no Studio" title="Como usar o Claude no Studio">${ICON.guide}</button><button type="button" class="pv-menu" data-side aria-label="Abrir as páginas do projeto" title="Páginas do projeto">${ICON.list}</button>
       <nav class="crumbs" aria-label="Caminho">
         <a href="${base}">${esc(p.name)}</a>
         ${chain.map((c, i) => `<span>/</span>${i === chain.length - 1 ? `<span aria-current="page">${esc(c.title)}</span>` : `<a href="${base}/${c.kind === 'estrutura' ? 'f' : 'b'}/${c.id}">${esc(c.title)}</a>`}`).join('')}
