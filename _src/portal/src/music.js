@@ -465,7 +465,7 @@ async function entityPage(main, p, f, kind, id, base, cleanup) {
     ${isPlace ? '<div data-lgrp></div>' : ''}
     ${isPlace ? await placePhotos(e) : ''}
     ${isPlace ? '<section class="panel bp-wrap" data-mb hidden></section>' : ''}
-    ${isPlace ? `<section class="panel" data-lmsec hidden><div class="row between"><h2 class="h3">Mapas de luz</h2><button type="button" class="btn ghost sm" data-newlm>${ICON.plus} Mapa de luz</button></div><div data-lms></div></section>` : ''}
+    ${isPlace ? `<section class="panel" data-lmsec hidden></section>` : ''}
     ${isPlace ? '<section class="panel dp-props" data-dprops hidden></section>' : ''}
     ${isPlace ? `<section class="panel geo-panel" data-geo ${e.info?.near ? '' : 'hidden'}></section>` : ''}`;
   bindSceneNums(main, sl, { title: `Onde aparece ${e.name}` });
@@ -477,25 +477,13 @@ async function entityPage(main, p, f, kind, id, base, cleanup) {
     const offer = () => offerActions(main, main.querySelector('[data-acts]'), [
       ...(!(e.photos || []).length ? [{ label: 'Fotos', icon: ICON.image, title: 'Juntar fotos do décor', run: () => main.querySelector('[data-addph]').click() }] : []),
       ...(!e.info?.moodboard_id ? [{ label: 'Moodboard', icon: ICON.board, title: 'Criar o moodboard deste décor (aparece aqui na página)', run: async () => { const bid = await createMoodboard(p, { table: 'locations', row: e, key: 'location_id' }); if (!bid) return; Object.assign(info, { moodboard_id: bid }); await moodboardView(main.querySelector('[data-mb]'), p, { row: e, base, after: () => offer() }); main.querySelector('[data-mb]').scrollIntoView({ behavior: 'smooth', block: 'center' }); offer(); } }] : []),
-      ...(!lmCount ? [{ label: 'Mapa de luz', icon: ICON.bulb, title: 'Criar um mapa de luz para este décor', run: () => main.querySelector('[data-newlm]').click() }] : []),
+      ...(!lmCount ? [{ label: '3D do décor', icon: ICON.home, title: 'Abrir um scan do telemóvel ou fazer a maquete deste décor', run: () => main.querySelector('[data-add3d]')?.click() }, { label: 'Mapa de luz', icon: ICON.bulb, title: 'Criar um mapa de luz para este décor', run: () => main.querySelector('[data-newlm]')?.click() }] : []),
       ...(main.querySelector('[data-geo]').hidden ? [{ label: 'Perto daqui', icon: ICON.search, title: 'Hospital, polícia, bombeiros e horas do sol', run: () => { const g = main.querySelector('[data-geo]'); g.hidden = false; geoPanel(g, p, e); g.scrollIntoView({ behavior: 'smooth', block: 'center' }); offer(); } }] : []),
     ]);
     let lmCount = 0;
     offer();
     // mapas de luz deste décor: só aparecem quando há algum
-    sb.from('boards').select('id, title').eq('project_id', p.id).eq('kind', 'lightmap').eq('data->>location_id', e.id).then(({ data }) => {
-      const box = main.querySelector('[data-lms]'); if (!box) return;
-      lmCount = (data || []).length; main.querySelector('[data-lmsec]').hidden = !lmCount;
-      box.innerHTML = lmCount ? `<ul class="links">${data.map((b) => `<li><a href="${base}/f/${b.id}">${ICON.bulb} ${esc(b.title)}</a></li>`).join('')}</ul>` : '';
-      offer();
-    });
-    main.querySelector('[data-newlm]').addEventListener('click', async () => {
-      const grp = (p.departments || []).find((d) => d.id === 'imagem') ? 'imagem' : null;
-      const { newLightmapData } = await import('./lmdata.js');
-      const { data: tool, error } = await sb.from('boards').insert({ project_id: p.id, kind: 'lightmap', title: `Montagem base — ${e.name}`, group_id: grp, data: { ...newLightmapData(), location_id: e.id } }).select().single();
-      if (error) return toast(error.message);
-      location.hash = `${base}/f/${tool.id}`;
-    });
+    import('./decor3d.js').then(({ decor3d }) => decor3d(main.querySelector('[data-lmsec]'), p, e, base, (n) => { lmCount = n; offer(); }));
     moodboardView(main.querySelector('[data-mb]'), p, { row: e, base, after: () => offer() }).then((h) => h && cleanup(() => h.destroy()));
   } else offerActions(main, main.querySelector('[data-acts]'), []);
   if (isPlace) bindPlacePhotos(main, p, e, redrawPage); else bindPhoto(main, p, 'characters', e, redrawPage);

@@ -1,0 +1,32 @@
+// Teste: mexer na câmara a partir da imagem dela (roda, arrastar, Shift), prender a câmara à vista no 3D, trancar o décor e guardar o PNG. Sala inventada.
+import fs from 'node:fs';
+import { launch, UID } from './mock.mjs';
+import { roomItems } from '../src/maquete.js';
+const B = 'http://localhost:4176/studio/', SHOTS = process.env.SHOTS || '/tmp';
+const ok = (c, m) => { console.log((c ? '✓ ' : '✗ ') + m); if (!c) process.exitCode = 1; };
+const P = 'f0000000-0000-4000-8000-000000000001', LM = 'b0000000-0000-4000-8000-0000000000c1', now = new Date().toISOString();
+const SC = 'c0000000-0000-4000-8000-000000000001', LO = 'c0000000-0000-4000-8000-000000000002', SH = 'c0000000-0000-4000-8000-000000000003';
+const teste = { nome: 'Sala', altura: 2.7, espessura: 0.15, cantos: [[0, 0], [4, 0], [4, 3], [0, 3]], aberturas: [{ parede: 0, tipo: 'janela', a: 2, largura: 1.4, base: 0.9, altura: 1.2 }, { parede: 2, tipo: 'vao', a: 1, largura: 0.9, base: 0, altura: 2.1 }], moveis: [{ tipo: 'mesa', nome: 'Mesa grande', x: 2, y: 1.5, largura: 1.6, fundo: 0.8, altura: 0.75, cor: '#aa7744' }, { tipo: 'movel', nome: 'Prateleira', x: 0.15, y: 1.5, rot: 90, largura: 1, fundo: 0.3, base: 1.5, altura: 0.05 }] };
+const sala = process.env.SALA ? JSON.parse(fs.readFileSync(process.env.SALA)) : teste;
+const cams = process.env.CAMS ? JSON.parse(fs.readFileSync(process.env.CAMS)) : [];
+const items = [...roomItems(sala, { id: (i) => `mq${i}` }), ...cams];
+const proj = { id: P, community_id: null, name: 'Curta de teste', kind: 'ficcao', status: 'active', stage: 'pre', is_central: false, departments: [{ id: 'imagem', name: 'Imagem', color: '#4F7BFF' }], created_by: UID, created_at: now, updated_at: now, lead_ids: [], layouts: {}, modules: { list: ['cenas', 'decors', 'storyboard'], removed: [] } };
+const db = { profiles: [{ id: UID, display_name: 'Ana Teste', role: 'admin', color: '#1E2AD4', prefs: {} }], projects: [proj], project_members: [], tasks: [], tool_folders: [], push_subscriptions: [], calendar_feeds: [], gear: [], scenes: [{ id: SC, project_id: P, number: '1', heading: 'INT. COZINHA - NOITE', int_ext: 'INT', time_of_day: 'NOITE', location_id: LO, location_ids: [], character_ids: [], extra_ids: [], position: 0 }], locations: [{ id: LO, project_id: P, name: 'Cozinha', info: {}, photos: [], position: 0 }], shots: [{ id: SH, project_id: P, scene_id: SC, code: '1.1', framing: '', movement: '', lens: '', description: '', images: [], position: 0, lightmap_id: null }], characters: [],
+  boards: [{ id: LM, project_id: P, kind: 'lightmap', title: 'Maquete', group_id: 'imagem', data: { items, location_id: LO }, position: 0, parent_id: null, created_at: now, updated_at: now }] };
+const rpc = { project_boot: (a, d) => ({ project: d.projects[0], fin: null, grant: false, nScripts: 1, canEdit: true, tl: null, folders: [], boards: d.boards.map((b) => ({ id: b.id, kind: b.kind, title: b.title, position: 0, group_id: 'imagem', parent_id: null })) }) };
+const { b, page, errs } = await launch(db, { rpc, args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist'] });
+
+db.boards[0].data.items.push({ id: 'cam1', kind: 'camera', focal: 24, code: '1.1', x: 2, y: 2.6, height: 1.5, rot: -90, tilt: 0 }); db.boards[0].data.items.push({ id: 'pes', kind: 'person', x: 2, y: 0.8, rot: 90, name: 'Ana' }); db.scenes[0].location_id = LO; db.boards[0].title = 'Montagem base — COZINHA';
+const dec = `${B}#/p/${P}/decors/${LO}`;
+const pg = await page(`${B}#/p/${P}/f/${LM}`); await pg.setViewportSize({ width: 1500, height: 950 }); await pg.waitForSelector('[data-svg] [data-id="cam1"]', { timeout: 20000 });
+const cam = () => db.boards[0].data.items.find((x) => x.id === 'cam1'), n0 = db.boards[0].data.items.length;
+await pg.locator('[data-dlock]').click(); await pg.waitForTimeout(500); ok(await pg.locator('[data-decor]').count() === 1 && await pg.locator('[data-svg] text', { hasText: 'Mesa grande' }).count() === 0, 'trancado: a planta mostra só paredes e volumes'); await pg.screenshot({ path: `${SHOTS}/trancado.png` });
+await pg.evaluate(() => { const r = document.querySelector('[data-svg] [data-id="cam1"]').getBoundingClientRect(); const o = { bubbles: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, pointerId: 1 }; document.querySelector('[data-svg] [data-id="cam1"]').dispatchEvent(new PointerEvent('pointerdown', o)); window.dispatchEvent(new PointerEvent('pointerup', o)); });
+await pg.waitForSelector('[data-cv3d]'); await pg.click('[data-cv3d]'); await pg.waitForSelector('.lm-v3 canvas', { timeout: 60000 }); await pg.waitForTimeout(6000); const bx = await pg.locator('.lm-v3').boundingBox(), cx = bx.x + bx.width / 2, cy = bx.y + bx.height / 2;
+await pg.mouse.move(cx, cy); await pg.mouse.wheel(0, -200); await pg.waitForTimeout(3500); ok(cam().y < 2.5 && Math.abs(cam().x - 2) < 0.01, `a roda anda para a frente (y ${cam().y})`);
+const y1 = cam().y; await pg.mouse.down(); await pg.mouse.move(cx - 60, cy, { steps: 3 }); await pg.mouse.up(); await pg.waitForTimeout(3500); ok(cam().x > 2.1 && Math.abs(cam().y - y1) < 0.01 && cam().rot === -90, `arrastar anda para o lado (x ${cam().x})`);
+await pg.keyboard.down('Shift'); await pg.mouse.move(cx, cy); await pg.mouse.down(); await pg.mouse.move(cx - 50, cy, { steps: 3 }); await pg.mouse.up(); await pg.keyboard.up('Shift'); await pg.waitForTimeout(3500); ok(cam().rot > -89, `com Shift, vira (rot ${cam().rot})`);
+const [dl] = await Promise.all([pg.waitForEvent('download', { timeout: 30000 }), pg.click('[data-v3png]')]); const f = fs.readFileSync(await dl.path()); ok(f.length > 5000 && f.readUInt32BE(0) === 0x89504e47 && /\.png$/.test(dl.suggestedFilename()), `o PNG é uma imagem inteira (${dl.suggestedFilename()}, ${(f.length / 1024) | 0} KB)`);
+await pg.click('[data-map3d]'); await pg.waitForSelector('.lm-3dmap canvas', { timeout: 60000 }); await pg.waitForTimeout(9000); await pg.check('[data-camlock]'); await pg.waitForTimeout(1500); const a = { ...cam() }; const h = await pg.locator('.lm-3dmap').boundingBox(); await pg.mouse.move(h.x + h.width * 0.55, h.y + h.height * 0.6); await pg.mouse.wheel(0, 240); await pg.waitForTimeout(6000); ok(Math.hypot(cam().x - a.x, cam().y - a.y) > 0.05, `no 3D grande, presa à vista, a câmara do mapa acompanha (${cam().x}, ${cam().y})`);
+ok(db.boards[0].data.items.length === n0 && db.boards[0].data.dlock === true, 'nada do décor se mexeu'); ok(errs.length === 0, 'sem erros na página' + (errs.length ? ': ' + JSON.stringify(errs.slice(0, 3)) : ''));
+await b.close();

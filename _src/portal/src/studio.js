@@ -1,12 +1,12 @@
 import './style.css';
 import { settleSaves, navStart, daysUntil, runLeave, avImg, taskPeople, isMyTask, whoChips, waitForNetwork, storedSession } from './lib.js';
-import { loadHidden, hideProject, unhideProject } from './lib.js';
+import { loadHidden, hideProject, unhideProject, clearReadCache } from './lib.js';
 import { loadComms, commById, setCtx, CID, isPlatformAdmin, PERMS } from './lib.js';
 import { activityButton, bindActivity, activityPage } from './activity.js';
 import { hostNextModal, popover, freshReload, reloadForUpdate, IS_STUDIO, sb, BUCKET, state, esc, $, loadProfile, isStaff, isAdmin, toast, modal, confirmBox, ICON, LOGO, KINDS, ROLES, phaseOf, greeting, initials, signedUrls, knownUrl, uploadImage, callFn, authPw, MIN_PW, fmtDate, dueInfo, todayISO, registerSW, isInstalled, installApp, BASE, PROJECT_COLS, hasPerm, leadsOf } from './lib.js';
 import { renderAuth } from './auth.js';
 import { visField, bindVis, readVis } from './vis.js';
-import { onWrite, setWriteGuard } from './undo.js';
+import { onWrite, forgetAll, setWriteGuard } from './undo.js';
 import { applyHero, heroEditor, heroTitle } from './herobanner.js';
 import { aheadNotice, bindAhead, aheadOf, stageOptions, projectStrip, bindStrip, phaseBar, bindPhaseBar, shows, modKey, toolKey, selPhase, setSelPhase, phaseLabel, phasesOf, setToolPhase, stagesOn, stagesMenu } from './phases.js';
 import { projectSearch } from './psearch.js';
@@ -121,6 +121,22 @@ window.addEventListener('portal-stale', () => {
   if (a?.matches?.('input, textarea, select, [contenteditable="true"]') || document.querySelector('#modal.open, .pm-tpop, .dragging, .resizing')) return;
   const y = window.scrollY; route().then(() => requestAnimationFrame(() => window.scrollTo(0, y)));
 });
+// outra pessoa mudou alguma coisa deste projeto: a página volta a ler e desenha-se sozinha, sem mexer no que se está a
+// fazer (a escrever, a arrastar ou com uma janela aberta, espera). Os boards e as ferramentas tratam disto por dentro
+let remT = 0, remSince = 0, touched = 0, hidAt = 0;
+['input', 'pointerdown', 'keydown', 'wheel'].forEach((k) => document.addEventListener(k, () => { touched = Date.now(); }, { capture: true, passive: true }));
+const ownLive = () => /^#\/?(p\/[^/]+|c\/[^/]+\/central)\/(b|f)\//.test(location.hash);
+function remoteSoon(wait = 350) {
+  if (!state.user || !state.ctx?.project || ownLive()) return; remSince ||= Date.now(); clearTimeout(remT);
+  remT = setTimeout(() => {
+    if (!state.user || ownLive()) { remSince = 0; return; }
+    const a = document.activeElement; if (Date.now() - touched < 900 || a?.matches?.('input:not([type=checkbox]):not([type=radio]), textarea, select, [contenteditable="true"]') || document.querySelector('#modal.open, .pm-tpop, .po, .dragging, .resizing')) { remoteSoon(1000); return; }
+    remSince = 0; const y = window.scrollY; Promise.resolve(route()).then(() => requestAnimationFrame(() => window.scrollTo(0, y)));
+  }, wait);
+}
+window.addEventListener('portal-remote', ({ detail: d }) => { if (d.t === 'tool_folders') projCache.clear(); if (['activity', 'activity_seen', 'project_pins', 'push_subscriptions'].includes(d.t) || (d.m === 'PATCH' && ['boards', 'board_items'].includes(d.t))) return; remoteSoon(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { hidAt = Date.now(); return; } if (hidAt && Date.now() - hidAt > 20000) { clearReadCache(); forgetAll(); remoteSoon(100); } });
+window.addEventListener('hashchange', () => { clearTimeout(remT); remSince = 0; });
 async function route() {
   routedAt = Date.now();
   // antes de mudar de página: envia o que ainda estava por guardar e espera que chegue à base de dados,

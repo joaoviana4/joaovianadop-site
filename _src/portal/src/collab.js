@@ -158,9 +158,12 @@ export function collabDoc({ table = 'boards', column = 'data', id, at = null, ge
       serial(check);
     })
     .subscribe();
+  // aviso direto de quem gravou (chega antes do Realtime)
+  const onRem = ({ detail: d }) => { if (!dead && d.t === table && (!d.id || d.id === String(id))) serial(check); };
+  window.addEventListener('portal-remote', onRem);
   const onVis = () => { if (document.visibilityState === 'visible' && !dead) serial(check); };
   document.addEventListener('visibilitychange', onVis);
-  const destroy = () => { if (dead) return; dead = true; clearTimeout(waitT); sb.removeChannel(ch); document.removeEventListener('visibilitychange', onVis); document.removeEventListener('input', onInput, true); };
+  const destroy = () => { if (dead) return; dead = true; clearTimeout(waitT); sb.removeChannel(ch); document.removeEventListener('visibilitychange', onVis); window.removeEventListener('portal-remote', onRem); document.removeEventListener('input', onInput, true); };
   // a página foi trocada (mudou-se de ferramenta): desliga sozinho
   const mo = root ? new MutationObserver(() => { if (!root.isConnected) { mo.disconnect(); destroy(); } }) : null;
   mo?.observe(document.body, { childList: true, subtree: true });

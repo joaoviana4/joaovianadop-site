@@ -17,6 +17,10 @@ const tiled = (cols, rows, shift, j, grout, vary) => { const f = cells(cols, row
 const DRAW = {
   madeira: [1.4, 0.5, () => { const a = noise(3, 46), b = noise(5, 150), c = noise(2, 7); return (x, y) => 0.98 - a(x, y) * 0.15 - b(x, y) * 0.07 - c(x, y) * 0.1; }, true],
   soalho: [2.4, 0.72, () => { const f = tiled(2, 6, 0.5, [0.6, 1.2], 0.35, 0.22), a = noise(4, 90); return (x, y) => { const v = f(x, y); return v < 0.4 ? v : v - a(x, y) * 0.18; }; }, true],
+  // tacos de 6 × 24 cm em espinha, com os bicos alinhados com as paredes
+  espinha: [1.36, 1.36, () => { const M = 16, t = Array.from({ length: 4 * M }, () => 1 - rnd() * 0.3), a = noise(4, 60), b = noise(9, 9), md = (v, m) => ((v % m) + m) % m; return (x, y) => { const u = ((x + y) / N) * M, v = ((x - y) / N) * M + M, i = Math.floor(u), j = Math.floor(v), k = md(i - j, 8), h = k < 4, l = h ? k + u - i : md(j - i, 8) - 1 + v - j, w = h ? v - j : u - i, id = h ? md(j, M) + (md(i - k - j, 2 * M) ? M : 0) : 2 * M + md(i, M); if (w < 0.022 || w > 0.978 || Math.min(md(l, 4), 4 - md(l, 4)) < 0.022) return 0.5; return t[id] - a(l * 60 + id * 37, w * 90 + id * 53) * 0.2 - b(x, y) * 0.06; }; }],
+  // tinta esponjada: manchas largas e suaves, umas mais claras outras mais carregadas
+  estuque: [2.6, 2.6, () => { const a = noise(9, 9), b = noise(21, 21), c = noise(48, 48), d = noise(120, 120); return (x, y) => { const v = a(x, y) * 0.5 + b(x + 60, y) * 0.32 + c(x, y + 30) * 0.18; const q = Math.max(0, Math.min(1, (v - 0.36) / 0.3)); return 0.99 - q * q * (3 - 2 * q) * 0.09 - d(x, y) * 0.02; }; }],
   azulejo: [0.4, 0.3, () => tiled(2, 4, 0.5, [2.2, 2.9], 0.66, 0.1)],
   ceramica: [1.98, 1.98, () => tiled(6, 6, 0, [1.4, 1.4], 0.62, 0.14)],
   tijolo: [0.5, 0.32, () => { const f = tiled(2, 4, 0.5, [5, 7], 1, 0.4), n = noise(60, 60); return (x, y) => { const v = f(x, y); return v === 1 ? 0.95 : v * 0.8 - n(x, y) * 0.12; }; }],
@@ -61,7 +65,7 @@ function relief(id) {
 export function setMaterial(id, col, fallback) {
   const m = MATS[id]; if (!m) { const q = fallback(); if (col) q.color.set(col); return q; } const c = new THREE.Color(col || m.col), rl = relief(id);
   const q = new THREE.MeshPhysicalMaterial({ color: c, map: texture(id), roughness: m.r, metalness: m.m || 0, ...(rl ? { normalMap: rl[0], roughnessMap: rl[1] } : {}), ...(m.cc ? { clearcoat: m.cc[0], clearcoatRoughness: m.cc[1] } : {}), ...(m.sh ? { sheen: m.sh, sheenRoughness: 0.5, sheenColor: c.clone().lerp(new THREE.Color(1, 1, 1), 0.35) } : {}) });
-  if (m.tr) Object.assign(q, { transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false }); q.userData.tr = m.tr || 0; return reflectRoom(q);
+  if (m.tr) Object.assign(q, { transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false }); q.userData.tr = m.tr || 0; q.userData.id = id; return reflectRoom(q);
 }
 // UV em metros reais, contínuo entre os troços da mesma parede (off = centro do troço)
 export function realUV(geo, id, off = [0, 0, 0]) {

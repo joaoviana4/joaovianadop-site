@@ -15,6 +15,10 @@ let paused = 0; let toastFn = () => {}; let origFrom = null;
 const cache = new Map(); const CACHE_MAX = 5000;
 const listeners = new Set();
 export const onWrite = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
+// outra pessoa gravou (presence.js), ou voltou-se à janela depois de um bocado: o que estava em memória já não serve
+const SHARED = ['projects', 'project_members', 'project_budgets', 'boards', 'scripts', 'scenes', 'characters', 'locations', 'shots', 'shot_groups', 'props', 'prop_bundles'];
+export const forgetAll = () => SHARED.forEach((t) => listeners.forEach((f) => { try { f(t); } catch { /* nada */ } }));
+globalThis.window?.addEventListener('portal-remote', ({ detail: d }) => listeners.forEach((f) => { try { f(d.t); } catch { /* nada */ } }));
 // Escritas na mesma linha vão por ordem (uma de cada vez): uma gravação mais antiga nunca chega depois de uma mais nova.
 // Também se sabe quantas estão a caminho, para não sair da página nem fechar a janela a meio.
 const chains = new Map(); const inflight = new Set();

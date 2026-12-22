@@ -5,7 +5,7 @@
 // parecido. As fotos não saem do computador; o resultado (deformação e textura) guarda-se só neste browser.
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { loadMesh, loadImage } from './facephoto.js';
+import { loadMesh, loadImage, dropMesh, limit } from './facephoto.js';
 
 const NP = 468, OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109];
 const KEEP = [70, 63, 105, 66, 107, 55, 65, 52, 53, 46, 300, 293, 334, 296, 336, 285, 295, 282, 283, 276, 2, 98, 327, 97, 326, 1, 4, 129, 358, 33, 133, 159, 145, 263, 362, 386, 374, 130, 359, 23, 253, 27, 257]; // olhos, sobrancelhas, narinas
@@ -19,7 +19,9 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 // ---------- leitura de uma imagem ----------
 export async function read(canvas) {
-  const fm = await loadMesh(); const lm = await new Promise((res) => { fm.reset(); fm.onResults((r) => res(r.multiFaceLandmarks?.[0] || null)); fm.send({ image: canvas }); }); if (!lm) return null;
+  const go = async () => { const fm = await loadMesh(); return limit(new Promise((res, no) => { fm.reset(); fm.onResults((r) => res(r.multiFaceLandmarks?.[0] || null)); fm.send({ image: canvas }).catch(no); }), 15000, 'parado'); };
+  // parou a meio (quase sempre a placa gráfica ocupada com um 3D pesado): fecha-se o 3D da página, começa-se um leitor novo e tenta-se outra vez
+  const lm = await go().catch(async () => { dropMesh(); window.dispatchEvent(new CustomEvent('portal-3d-pausa', { detail: true })); await new Promise((r) => setTimeout(r, 600)); return go().catch(() => { dropMesh(); throw new Error('O leitor de caras não respondeu. Fecha outros separadores com 3D aberto, recarrega a página e tenta outra vez.'); }); }); if (!lm) return null;
   const w = canvas.width, h = canvas.height; return lm.slice(0, NP).map((p) => [p.x * w, p.y * h, p.z * w]);
 }
 const P3 = (q) => [q[0], -q[1], -q[2]]; // direita, cima, para quem vê
@@ -43,7 +45,7 @@ function facing(P) { const n = P.map(() => [0, 0, 0]); for (const [a, b, c] of t
 // ---------- a pessoa base: os mesmos pontos em cima da malha ----------
 const isSkin = (o) => o.isMesh && o.material?.name === 'Skin';
 const part = (o) => o.material?.name || '';
-let R0 = null; function lab() { if (!R0) { const c = document.createElement('canvas'); c.width = c.height = 640; R0 = new THREE.WebGLRenderer({ canvas: c, antialias: true, preserveDrawingBuffer: true }); R0.setSize(640, 640, false); } return R0; }
+let R0 = null; function lab() { if (R0?.getContext().isContextLost()) { R0.dispose(); R0 = null; } if (!R0) { const c = document.createElement('canvas'); c.width = c.height = 640; R0 = new THREE.WebGLRenderer({ canvas: c, antialias: true, preserveDrawingBuffer: true }); R0.setSize(640, 640, false); } return R0; }
 export function headOf(scene) { scene.updateMatrixWorld(true); let h = null; scene.traverse((o) => { if (o.isBone && /^head$/i.test(o.name)) h = o; }); return h.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.02, 0.02)); }
 function shoot(scene, c, R) { // fotografa a base com a cara na posição R (direita, cima, frente)
   const r = lab(); const S = new THREE.Scene(); S.background = new THREE.Color(0x8a8a8a); const g = new THREE.Group(); g.matrixAutoUpdate = false; g.matrix.set(R[0][0], R[0][1], R[0][2], 0, R[1][0], R[1][1], R[1][2], 0, R[2][0], R[2][1], R[2][2], 0, 0, 0, 0, 1); g.matrix.multiply(new THREE.Matrix4().makeTranslation(-c.x, -c.y, -c.z)); S.add(g); g.add(scene);
@@ -97,8 +99,19 @@ export async function buildScan(photos, scene, onStep = () => {}) {
     d = d.map((q, i) => q.map((v, k) => clamp(v + (D[i][3] ? D[i][k] / D[i][3] : 0), -0.02, 0.02)));
     for (const E of EYES) for (const k of [1, 2]) { const m = E.reduce((q, i) => q + d[i][k], 0) / E.length; E.forEach((i) => { d[i][k] = m; }); }
   }
+  // recorte da pessoa: o que está atrás dela nunca passa para a pele (sem o recorte, fica só a regra da cor)
+  onStep('A separar a cara do fundo…'); for (const p of ok) { if (p.cut === undefined) p.cut = await cutOut(p).catch(() => null); }
   onStep('A montar a pele…'); const tex = bake(ok, base); const scan = { v: 1, pts: base.B.map((p, i) => (p ? [...p, ...d[i]].map((v) => Math.round(v * 1e5) / 1e5) : null)).filter(Boolean), tex: tex.canvas, tint: tex.tint };
   return scan;
+}
+
+// distância segura à silhueta: 1 dentro da pessoa, 0 no fundo e na borda
+async function cutOut(p) {
+  const seg = await limit(loadSeg(), 30000, 'recorte'), W = p.cv.width, H = p.cv.height, k = Math.min(1, 512 / Math.max(W, H)), w = Math.max(8, Math.round(W * k)), h = Math.max(8, Math.round(H * k)); const m = await limit(new Promise((res, no) => { seg.onResults((r) => res(r.segmentationMask)); seg.send({ image: p.cv }).catch(no); }), 15000, 'recorte');
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(m, 0, 0, w, h); const d = g.getImageData(0, 0, w, h).data, M = new Float32Array(w * h); let inn = 0; for (let i = 0; i < w * h; i++) { M[i] = d[i * 4 + 3] > 150 ? 1 : 0; }
+  for (const i of SKINP) if (p.lm[i] && M[Math.min(h - 1, Math.round(p.lm[i][1] * k)) * w + Math.min(w - 1, Math.round(p.lm[i][0] * k))]) inn++; if (inn < SKINP.length * 0.6) return null; // recorte que falhou a cara
+  const r = Math.max(2, Math.round(p.size * k * 0.035)); for (const [dx, dy, n, l] of [[1, 0, h, w], [0, 1, w, h]]) for (let a = 0; a < n; a++) { const o = []; for (let b = 0; b < l; b++) o.push(M[dx ? a * w + b : b * w + a]); let s = 0; const q = [0]; for (const v of o) q.push(s += v); for (let b = 0; b < l; b++) { const i0 = Math.max(0, b - r), i1 = Math.min(l, b + r + 1); M[dx ? a * w + b : b * w + a] = clamp(((q[i1] - q[i0]) / (i1 - i0) - 0.72) / 0.26, 0, 1); } }
+  return (x, y) => M[clamp(Math.round(y * k), 0, h - 1) * w + clamp(Math.round(x * k), 0, w - 1)];
 }
 
 const srgb = (v) => v; // as contas de cor são feitas em sRGB: é só para misturar tons parecidos
@@ -112,15 +125,16 @@ function bake(ps, base) {
   // na testa, têmporas e faces (fora dos olhos, sobrancelhas e nariz) o que é muito mais escuro do que a pele, ou de outra cor, é cabelo: não conta.
   // Do nível da boca para baixo não se aplica, por causa da barba
   const Bq = base.B; const edge = Bq.map((b) => { if (!b || !Bq[61]) return 0; if (b[1] < Bq[61][1]) return 0; let m = 9; for (const i of KEEP) if (Bq[i]) m = Math.min(m, Math.hypot(b[0] - Bq[i][0], b[1] - Bq[i][1], b[2] - Bq[i][2])); return clamp((m - 0.004) / 0.008, 0, 1); });
+  const eyes = Bq.map((b) => { if (!b) return 0; let m = 9; for (const E of EYES) for (const i of E) if (Bq[i]) m = Math.min(m, Math.hypot(b[0] - Bq[i][0], b[1] - Bq[i][1], b[2] - Bq[i][2])); return m < 0.012 ? 1 : 0; }); // a íris pode ser verde ou azul
   const ref = skinOf(best, px[ps.indexOf(best)]) || [180, 140, 120];
   ps.forEach((p, n) => {
-    const q = px[n]; const s = skinOf(p, q) || ref; const gain = ref.map((v, k) => clamp(v / Math.max(8, s[k]), 0.5, 2)); const wv = p.F.map((f) => Math.max(0, f - 0.3) ** 2 + 1e-6);
+    const q = px[n]; const s = skinOf(p, q) || ref; const gain = ref.map((v, k) => clamp(v / Math.max(8, s[k]), 0.5, 2)); const wv = p.F.map((f) => Math.max(0, f - 0.36) ** 2 + 1e-6);
     for (const [a, b, c] of tris()) {
       const A = U[a], B = U[b], C = U[c]; if (!A || !B || !C) continue; const den = (B[1] - C[1]) * (A[0] - C[0]) + (C[0] - B[0]) * (A[1] - C[1]); if (Math.abs(den) < 1e-6) continue; if (Math.max(Math.hypot(A[0] - B[0], A[1] - B[1]), Math.hypot(C[0] - B[0], C[1] - B[1])) > S * 0.09) continue;
       const la = p.lm[a], lb = p.lm[b], lc = p.lm[c]; const ea = oval.has(a) ? 0 : 1, eb = oval.has(b) ? 0 : 1, ec = oval.has(c) ? 0 : 1;
       for (let y = Math.max(y0, Math.floor(Math.min(A[1], B[1], C[1]))); y <= Math.min(y1 - 1, Math.ceil(Math.max(A[1], B[1], C[1]))); y++) for (let x = Math.max(x0, Math.floor(Math.min(A[0], B[0], C[0]))); x <= Math.min(x1 - 1, Math.ceil(Math.max(A[0], B[0], C[0]))); x++) {
         const u = ((B[1] - C[1]) * (x - C[0]) + (C[0] - B[0]) * (y - C[1])) / den, v = ((C[1] - A[1]) * (x - C[0]) + (A[0] - C[0]) * (y - C[1])) / den, t = 1 - u - v; if (u < -0.002 || v < -0.002 || t < -0.002) continue;
-        let wt = u * wv[a] + v * wv[b] + t * wv[c]; if (!(wt > 0)) continue; const col = samp(q, u * la[0] + v * lb[0] + t * lc[0], u * la[1] + v * lb[1] + t * lc[1]); const ed = u * edge[a] + v * edge[b] + t * edge[c]; if (ed > 0.02) { const L1 = Math.max(1, 0.3 * col[0] * gain[0] + 0.59 * col[1] * gain[1] + 0.11 * col[2] * gain[2]), L0 = 0.3 * ref[0] + 0.59 * ref[1] + 0.11 * ref[2]; const ch = Math.abs((col[0] * gain[0]) / L1 - ref[0] / L0) + Math.abs((col[2] * gain[2]) / L1 - ref[2] / L0); const sk = clamp((L1 / L0 - 0.5) / 0.22, 0, 1) * clamp((0.75 - ch) / 0.3, 0, 1); wt *= 1 - Math.min(1, ed * 2) * (1 - sk); if (wt < 1e-7) continue; }
+        let wt = u * wv[a] + v * wv[b] + t * wv[c]; if (!(wt > 0)) continue; const X = u * la[0] + v * lb[0] + t * lc[0], Y = u * la[1] + v * lb[1] + t * lc[1]; if (p.cut) { wt *= p.cut(X, Y) ** 2; if (wt < 1e-7) continue; } const col = samp(q, X, Y); if (!(eyes[a] || eyes[b] || eyes[c])) { const R = col[0] * gain[0], K = Math.max(col[1] * gain[1], col[2] * gain[2]) - 6; if (K > R) { wt *= clamp(1 - (K - R) / 14, 0, 1); if (wt < 1e-7) continue; } } const ed = u * edge[a] + v * edge[b] + t * edge[c]; if (ed > 0.02) { const L1 = Math.max(1, 0.3 * col[0] * gain[0] + 0.59 * col[1] * gain[1] + 0.11 * col[2] * gain[2]), L0 = 0.3 * ref[0] + 0.59 * ref[1] + 0.11 * ref[2]; const ch = Math.abs((col[0] * gain[0]) / L1 - ref[0] / L0) + Math.abs((col[2] * gain[2]) / L1 - ref[2] / L0); const sk = clamp((L1 / L0 - 0.5) / 0.22, 0, 1) * clamp((0.75 - ch) / 0.3, 0, 1); wt *= 1 - Math.min(1, ed * 2) * (1 - sk); if (wt < 1e-7) continue; }
         const o = ((y - y0) * w + x - x0) * 5; for (let k = 0; k < 3; k++) acc[o + k] += wt * srgb(col[k]) * gain[k]; acc[o + 3] += wt; acc[o + 4] = Math.max(acc[o + 4], u * ea + v * eb + t * ec);
       }
     }

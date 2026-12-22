@@ -11,7 +11,7 @@ const rad = (d) => (d * Math.PI) / 180;
 export async function decorSets(projectId, locId) {
   if (!locId) return [];
   const { data } = await sb.from('boards').select('id, data, updated_at').eq('project_id', projectId).eq('kind', 'lightmap').eq('data->>location_id', locId);
-  const maps = (data || []).filter((b) => b.data?.location_id === locId && !b.data?.shot_id); const best = maps.map((b) => (b.data?.items || []).filter((x) => x.kind === 'set')).sort((a, b) => b.length - a.length)[0] || [];
+  const maps = (data || []).filter((b) => b.data?.location_id === locId && !b.data?.shot_id); const best = maps.map((b) => (b.data?.items || []).filter((x) => x.kind === 'set' || (x.kind === 'light' && x.lm && !x.gear_id))).sort((a, b) => b.length - a.length)[0] || [];
   const out = best.map((x) => ({ ...x, id: uid(), mq: true })); out.scan = maps.find((b) => b.data?.scan?.path)?.data.scan || null; return out; // o scan vai com a sala, para os mapas dos planos
 }
 export async function sceneDecor(sceneId) {
@@ -24,7 +24,7 @@ export async function sceneDecor(sceneId) {
 function freeSpots(sets) {
   const walls = sets.filter((s) => s.piece === 'parede').map((s) => { const c = Math.cos(rad(s.rot || 0)) * s.w / 2, n = Math.sin(rad(s.rot || 0)) * s.w / 2; return [s.x - c, s.y - n, s.x + c, s.y + n]; });
   if (walls.length < 3) return null;
-  const solid = sets.filter((s) => !['tapete', 'vao'].includes(s.piece) && setZ(s)[0] < 1.8);
+  const solid = sets.filter((s) => s.kind === 'set' && !['tapete', 'vao'].includes(s.piece) && setZ(s)[0] < 1.8);
   const dist = (x, y) => Math.min(...solid.map((s) => { const a = rad(s.rot || 0), dx = x - s.x, dy = y - s.y; const u = Math.abs(dx * Math.cos(a) + dy * Math.sin(a)) - s.w / 2, v = Math.abs(-dx * Math.sin(a) + dy * Math.cos(a)) - s.h / 2; return Math.max(u, v) < 0 ? -1 : Math.hypot(Math.max(0, u), Math.max(0, v)); }));
   const inside = (x, y) => walls.filter(([x0, y0, x1, y1]) => (y0 > y) !== (y1 > y) && x < x0 + ((y - y0) * (x1 - x0)) / (y1 - y0)).length % 2 === 1;
   const xs = walls.flatMap((q) => [q[0], q[2]]), ys = walls.flatMap((q) => [q[1], q[3]]); const out = [];

@@ -1,8 +1,9 @@
 import { setModel, setZ, setCol, MATS, FLOORS } from './setgeo.js';
 import { collabDoc } from './collab.js';
-import { sb, esc, toast, modal, confirmBox, ICON, signedUrl } from './lib.js';
+import { savePng, sb, esc, toast, modal, confirmBox, ICON, signedUrl } from './lib.js';
 import { newLightmapData } from './lmdata.js';
 import { decorSets, sceneDecor, withRoom } from './decorsala.js';
+import { takeFlag, createBase } from './decor3d.js';
 import { loadGear, addGearModal, gearName, specLine, lensFocals, MOD_KINDS, FABRICS, CATALOG, loadCatalog } from './gear.js';
 import { makeHistory, bindUndoKeys } from './tablekit.js';
 import { camView, pathLen, schedule, stateAt, SPEED_LABEL, lensInfo } from './blocking.js';
@@ -74,8 +75,41 @@ export function lightmapTool(main, p, tool, opts = {}) {
   let saveT;
   // várias pessoas no mesmo mapa de luz: as mudanças juntam-se (collab.js)
   const cdoc = collabDoc({ id: tool.id, at: tool.updated_at || null, get: () => data, redraw: () => draw(), root: main });
-  const save = () => { clearTimeout(saveT); saveT = setTimeout(() => cdoc.write(), 500); syncSoon(); };
+  const save = () => { clearTimeout(saveT); saveT = setTimeout(() => cdoc.write(), 500); syncSoon(); roomToDecor(); };
+  // sala ou scan feitos no mapa de um plano: se o décor da cena ainda não tem 3D, fica lá guardado também
+  let r2d = 0;
+  function roomToDecor() {
+    if (!data.shot_id || r2d < 0 || document.body.classList.contains('readonly') || !(data.scan?.path || data.items.filter((x) => x.piece === 'parede').length >= 3)) return; clearTimeout(r2d);
+    r2d = setTimeout(async () => {
+      r2d = -1; const { data: sh } = await sb.from('shots').select('scene_id').eq('id', data.shot_id).maybeSingle(); const lid = data.location_id || (await sceneDecor(sh?.scene_id)); if (!lid) return;
+      const has = await decorSets(p.id, lid); if (has.length || has.scan) return;
+      const { data: loc } = await sb.from('locations').select('id, name').eq('id', lid).maybeSingle(); if (!loc) return;
+      const items = data.items.filter((x) => x.kind === 'set' || (x.kind === 'light' && x.lm && !x.gear_id)).map((x) => ({ ...JSON.parse(JSON.stringify(x)), mq: true }));
+      const { error } = await createBase(p, loc, { items, ...(data.scan ? { scan: { ...data.scan } } : {}) }); if (!error) toast(`O 3D ficou guardado também no décor ${loc.name}.`, 5000);
+    }, 4000);
+  }
+  // miniatura do 3D para a página do décor: guarda-se quando a sala mudou, sem mexer em mais nada
+  const roomKey = () => { let h = 7; for (const c of JSON.stringify([data.scan?.path || '', data.items.filter((x) => x.kind === 'set' || x.kind === 'light').map((x) => [x.piece, x.x, x.y, x.w, x.h, x.rot, x.color, x.on])])) h = (h * 31 + c.charCodeAt(0)) | 0; return h; };
+  function keepThumb() {
+    if (!data.location_id || !m3?.thumb || st.v3 || document.body.classList.contains('readonly')) return; const k = roomKey(); if (data.pv3 && data.pv3k === k) return;
+    try { const t = m3.thumb(); if (t && t.length > 2500 && t.length < 90000) { data.pv3 = t; data.pv3k = k; cdoc.write({ auto: true }); } } catch { /* sem imagem */ }
+  }
   const G = (id) => gear.find((g) => g.id === id);
+  // décor trancado: nada dele se escolhe nem se mexe, e a planta mostra só paredes e volumes. As maquetes já nascem trancadas
+  const isDecor = (it) => it?.kind === 'set' || (it?.kind === 'light' && +it.lm > 0 && !it.gear_id);
+  const locked = () => data.dlock ?? data.items.filter((x) => x.kind === 'set' && x.mq).length >= 12;
+  let simple = { k: '', svg: '' };
+  function simpleDecor(shown) {
+    const S = shown.filter((x) => x.kind === 'set'), k = S.map((s) => [s.id, s.x, s.y, s.rot, s.w, s.h, s.piece]).join(); if (k === simple.k) return simple.svg; const box = (s, a) => `<rect x="${-s.w / 2}" y="${-s.h / 2}" width="${s.w}" height="${s.h}" transform="translate(${s.x} ${s.y}) rotate(${s.rot || 0})" ${a}/>`;
+    const wall = S.filter((s) => s.piece === 'parede'), open = S.filter((s) => ['janela', 'porta', 'vao'].includes(s.piece)), big = S.filter((s) => !wall.includes(s) && !open.includes(s) && s.w * s.h >= 0.09 && Math.min(s.w, s.h) >= 0.16 && (setZ(s)[0] < 0.7 || s.w * s.h > 0.5) && setZ(s)[0] < 1.9 && setZ(s)[1] > 0.25).sort((a, b) => b.w * b.h - a.w * a.h);
+    // o que está em cima de outra peça maior não conta: só interessa o volume
+    const kept = []; for (const s of big) if (!kept.some((q) => { const a = ((q.rot || 0) * Math.PI) / 180, dx = s.x - q.x, dy = s.y - q.y; return Math.abs(dx * Math.cos(a) + dy * Math.sin(a)) < q.w / 2 && Math.abs(-dx * Math.sin(a) + dy * Math.cos(a)) < q.h / 2; })) kept.push(s);
+    simple = { k, svg: `<g data-decor pointer-events="none">${kept.map((s) => box(s, 'rx="0.05" fill="#2b2b36" stroke="#4a4a58" stroke-width="0.015"')).join('')}${wall.map((s) => box(s, 'fill="#8f8f9c"')).join('')}${open.map((s) => box(s, `fill="${s.piece === 'janela' ? '#9fc3e6' : '#101017'}" stroke="#8f8f9c" stroke-width="0.02"`)).join('')}</g>` }; return simple.svg;
+  }
+  const houseLamp = (it) => `<g pointer-events="none"><circle cx="${it.x}" cy="${it.y}" r="0.09" fill="#ffd9a0" fill-opacity="${it.off || it.intensity === 0 ? 0.25 : 0.75}"/><circle cx="${it.x}" cy="${it.y}" r="0.17" fill="none" stroke="#ffd9a0" stroke-opacity="0.35" stroke-width="0.015"/></g>`;
+  function dlockUi() {
+    const b = main.querySelector('[data-dlock]'); if (!b) return; const L = locked(); b.hidden = !data.items.some(isDecor); b.classList.toggle('on', L); b.setAttribute('aria-pressed', String(L)); const k = String(L); if (b.dataset.k !== k) { b.dataset.k = k; b.innerHTML = `${L ? ICON.lock : ICON.unlock}<span class="lm-abl">Décor</span>`; b.title = L ? 'Décor trancado: não se mexe nem se escolhe, e a planta mostra só paredes e volumes. Carrega para destrancar' : 'Trancar o décor: nada dele se mexe e a planta fica limpa'; }
+  }
   const hist = makeHistory({ get: () => data.items, set: (v) => { data.items = v; if (!data.items.some((x) => x.id === st.sel)) st.sel = null; }, after: () => { draw(); save(); }, notify: (m) => toast(m) });
 
   if (data.limit == null) data.limit = true;
@@ -94,6 +128,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
         ${PRO ? '' : '<!-- a lista/catálogo, PNG e o resto estão em Mais -->'}<label class="lm-limit" ${PRO ? '' : 'hidden'} title="Ligado: só o que está na lista de equipamento. Desligado: também o catálogo geral, e o que juntares entra sozinho na lista."><input type="checkbox" data-limit ${data.limit ? 'checked' : ''}><span class="lm-sw"></span><span data-limitlabel>${data.limit ? 'Só a lista de equipamento' : 'Lista + catálogo geral'}</span></label>
         <button type="button" class="lm-ab" data-undo title="Desfazer (Ctrl+Z)" aria-label="Desfazer">↶</button>
         <button type="button" ${PRO ? '' : 'hidden'} class="lm-ab${st.lux ? ' on' : ''}" data-lux aria-pressed="${st.lux}" title="Lux na cara de cada pessoa, diafragma e mapa de calor"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 16a7 7 0 0 1 14 0z"/><path d="M12 9v3M4 20h16"/></svg><span class="lm-abl">Lux</span></button>
+        <button type="button" class="lm-ab lm-dlock" data-dlock hidden></button>
         <button type="button" class="lm-ab" data-map3d aria-pressed="false" title="Ver e mexer no mapa em 3D (subir, descer, rodar e apontar as luzes)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg><span class="lm-abl">3D</span></button>
         <button type="button" class="lm-ab${data.sun?.lat ? ' has' : ''}" data-sunb aria-pressed="false" title="Onde e quando: o sol no décor à hora de filmar"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg><span class="lm-abl">Sol</span></button>
         <button type="button" class="lm-ab" data-fit title="Ver tudo">${ICON.fit}</button>
@@ -240,6 +275,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
   }
   function restoreView() {
     const S = savedView; const { w, h } = size();
+    const F = takeFlag(tool.id); if (F) setTimeout(() => { if (F === 'scan') scanMenu(); else if ((F === '3d') !== !!st.map3d) setMap3d(F === '3d'); }, 60);
     if (!S || !w) { fit(); return; }
     st.view = { k: S.k, x: w / 2 - S.cx * S.k, y: h / 2 - S.cy * S.k }; st.hideUnder = !!S.hu;
     if (S.vc && !st.viewCam && data.items.some((x) => x.id === S.vc && x.kind === 'camera')) st.viewCam = S.vc;
@@ -613,6 +649,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
     const defs = [];
     const scene = sceneOf(shown); scn = scene; const cam = refCam(shown);
     readings = st.lux || !PRO ? Object.fromEntries(shown.filter((x) => x.kind === 'person').map((q) => [q.id, reading(q, scene, cam)])) : null;
+    dlockUi(); if (locked() && isDecor(data.items.find((x) => x.id === st.sel))) { st.sel = null; props(); }
     if (st.map3d) {
       m3?.update(modelEdit(shown, scene, cam));
       const cs = main.querySelector('[data-m3cam]'); const camOpts = `<option value="">📷 Ver pela câmara…</option>${shown.filter((x) => x.kind === 'camera').map((c) => `<option value="${c.id}">${esc(lab[c.id] || 'Câmara')}</option>`).join('')}`;
@@ -627,7 +664,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
       if (key !== heatKey) { heat = heatImage(scene, { ...hb, cells: coarse ? 2500 : 9000, cam, camZ: cam ? camZ(cam) : 1.5, Ereq: luxFor(+ex.t, ex) }); heatKey = key; }
       heatSvg = `<image href="${heat.url}" x="${heat.x}" y="${heat.y}" width="${heat.w}" height="${heat.h}" preserveAspectRatio="none" pointer-events="none"/>`;
     }
-    const body = underSvg() + sunPatchSvg(shown) + heatSvg + pathsSvg() + items.map((it) => itemSvg(it, lab[it.id], it.id === st.sel, defs)).join('');
+    const body = underSvg() + sunPatchSvg(shown) + heatSvg + pathsSvg() + (locked() ? simpleDecor(shown) + items.map((it) => (it.kind === 'set' ? '' : isDecor(it) ? houseLamp(it) : itemSvg(it, lab[it.id], it.id === st.sel, defs))).join('') : items.map((it) => itemSvg(it, lab[it.id], it.id === st.sel, defs)).join(''));
     svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
     svg.innerHTML = `<defs><pattern id="lmgrid-${tool.id}" width="${v.k}" height="${v.k}" patternUnits="userSpaceOnUse" x="${v.x}" y="${v.y}"><path d="M ${v.k} 0 L 0 0 0 ${v.k}" fill="none" stroke="rgba(244,241,232,0.08)" stroke-width="1"/></pattern>${defs.join('')}</defs>
       <rect width="${w}" height="${h}" fill="#101017"/><rect width="${w}" height="${h}" fill="url(#lmgrid-${tool.id})"/>
@@ -686,16 +723,27 @@ export function lightmapTool(main, p, tool, opts = {}) {
     const cams = shown.filter((x) => x.kind === 'camera').map((c) => { const li = lensInfo(c, G, SENSORS); return { id: c.id, x: c.x, y: c.y, z: camZ(c), rot: c.rot || 0, tilt: +c.tilt || 0, fov: (2 * Math.atan(li.tv) * 180) / Math.PI, aspect: li.aspect }; });
     const items = shown.filter((x) => ['light', 'camera', 'person', 'set', 'mod'].includes(x.kind)).map((x) => ({ id: x.id, kind: x.kind, x: x.x, y: x.y, z: x.kind === 'light' ? (x.height == null || x.height === '' ? 2.2 : +x.height) : x.kind === 'camera' ? camZ(x) : 0, rot: x.rot || 0, tilt: +x.tilt || 0, size: x.kind === 'set' ? Math.max(+x.w || 1, +x.h || 0.2) / 2 : 0.6 }));
     const sc = scanModel(); if (sc && st.scanShow === 'scan') base.sets = base.sets.filter((q) => !shown.find((x) => x.id === q.id)?.mq);
-    return { ...base, ...(sc ? { scan: sc } : {}), cams, camId: cam?.id || null, items, sel: items.find((x) => x.id === st.sel) || null, labels: labels(), work: st.work3d !== false };
+    return { ...base, ...(sc ? { scan: sc } : {}), cams, camId: cam?.id || null, items, sel: items.find((x) => x.id === st.sel) || null, labels: labels(), work: st.work3d !== false, locked: locked() };
   }
-  function setMap3d(on) {
+  // o 3D ficou sem placa gráfica (pesou demais, ou há muitos abertos): à primeira reabre sozinho em modo leve; depois pergunta
+  let lost3 = 0;
+  function lost3d(msg) {
+    if (!st.map3d) return; const auto = !msg && lost3++ === 0; if (auto) toast('O 3D pesou demais para a placa gráfica. Estou a reabri-lo em modo leve.', 5000);
+    pose3 = m3?.pose?.() || pose3; m3?.destroy(); m3 = null; const host = main.querySelector('[data-m3]'); host.innerHTML = `<div class="lm-v3-lost"><p>${auto ? 'A reabrir o 3D em modo leve…' : esc(msg || 'O 3D voltou a pesar demais para a placa gráfica.')}</p>${auto ? '' : '<div class="row"><button type="button" class="btn primary" data-re="1">Abrir em modo leve</button><button type="button" class="btn ghost" data-re="">Abrir normal</button></div><p class="small">Se continuar, fecha outros separadores com 3D aberto.</p>'}</div>`;
+    host.querySelectorAll('[data-re]').forEach((b) => { b.onclick = () => setMap3d(true, !!b.dataset.re); }); if (auto) setTimeout(() => { if (st.map3d && !m3) setMap3d(true, true); }, 1500);
+  }
+  // outra coisa precisa da placa gráfica (ler as fotos de um ator): o 3D fecha e volta a abrir no fim
+  let paused3 = false; const onPausa = ({ detail: d }) => { if (!main.isConnected) { window.removeEventListener('portal-3d-pausa', onPausa); return; } if (d && st.map3d && m3) { pose3 = m3.pose?.() || pose3; m3.destroy(); m3 = null; paused3 = true; main.querySelector('[data-m3]').innerHTML = '<p class="lm-v3-msg">3D em pausa…</p>'; } else if (!d && paused3) { paused3 = false; if (st.map3d) setMap3d(true); } };
+  window.addEventListener('portal-3d-pausa', onPausa);
+  function setMap3d(on, lite = false) {
     st.map3d = on; main.querySelector('.lm-full')?.classList.toggle('m3', on); const b = main.querySelector('[data-map3d]'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
     const host = main.querySelector('[data-m3]'); svg.style.display = on ? 'none' : ''; host.hidden = !on;
     main.querySelector('.lm-scale').style.display = on ? 'none' : '';
-    if (!on) { pose3 = m3?.pose?.() || pose3; m3?.destroy(); m3 = null; host.innerHTML = ''; drawSvg(); return; }
-    host.innerHTML = `<p class="lm-v3-msg">A preparar o 3D…</p><div class="lm-3dhelp"><div class="row wrap-gap"><select class="lm-3dcam" data-m3cam aria-label="Ver pela câmara"></select><select class="lm-3dcam" data-m3scan aria-label="O que se vê do décor" hidden><option value="maq">Maquete</option><option value="scan">Scan</option><option value="both">Os dois</option></select><button type="button" class="btn primary sm" data-m3r disabled>Render</button><span class="lm-v3-s" data-m3s></span><label class="check"><input type="checkbox" data-work ${st.work3d !== false ? 'checked' : ''}> Luz de trabalho</label></div><details><summary>Comandos</summary><span>Botão do meio ou esquerdo: rodar · Shift+meio ou direito: deslocar · Roda: aproximar · <kbd>7</kbd> cima <kbd>1</kbd> frente <kbd>3</kbd> lado <kbd>0</kbd> pela câmara (depois Render = a imagem da câmara)</span><span>Arrasta a peça ou o rótulo para mover · seta azul sobe/desce · anel roda · bola aponta · <kbd>G</kbd> mover <kbd>R</kbd> rodar <kbd>Z</kbd> subir/descer · clique confirma, <kbd>Esc</kbd> cancela</span></details></div>`;
+    if (!on) { keepThumb(); pose3 = m3?.pose?.() || pose3; m3?.destroy(); m3 = null; host.innerHTML = ''; drawSvg(); return; }
+    host.innerHTML = `<p class="lm-v3-msg">A preparar o 3D…</p><div class="lm-3dhelp"><div class="row wrap-gap"><select class="lm-3dcam" data-m3cam aria-label="Ver pela câmara"></select><select class="lm-3dcam" data-m3scan aria-label="O que se vê do décor" hidden><option value="maq">Maquete</option><option value="scan">Scan</option><option value="both">Os dois</option></select><button type="button" class="btn primary sm" data-m3r disabled>Render</button><span class="lm-v3-s" data-m3s></span><label class="check"><input type="checkbox" data-work ${st.work3d !== false ? 'checked' : ''}> Luz de trabalho</label><label class="check" title="Vês pela câmara e, ao mexeres na vista, mexes na câmara do mapa"><input type="checkbox" data-camlock> Mexer na câmara</label></div><details><summary>Comandos</summary><span>Botão do meio ou esquerdo: rodar · Shift+meio ou direito: deslocar · Roda: aproximar · <kbd>7</kbd> cima <kbd>1</kbd> frente <kbd>3</kbd> lado <kbd>0</kbd> pela câmara (depois Render = a imagem da câmara)</span><span>Arrasta a peça ou o rótulo para mover · seta azul sobe/desce · anel roda · bola aponta · <kbd>G</kbd> mover <kbd>R</kbd> rodar <kbd>Z</kbd> subir/descer · clique confirma, <kbd>Esc</kbd> cancela</span></details></div>`;
     host.querySelector('[data-work]').onchange = (e) => { st.work3d = e.target.checked; requestDraw(); };
     const camSel = host.querySelector('[data-m3cam]');
+    const cl = host.querySelector('[data-camlock]'); cl.onchange = () => { if (!data.items.some((x) => x.kind === 'camera')) { cl.checked = false; toast('Põe primeiro uma câmara no mapa.'); return; } m3?.lockCam(cl.checked); };
     camSel.onchange = () => { if (camSel.value) m3?.viewCam(camSel.value); camSel.value = ''; };
     host.querySelector('.lm-3dhelp').addEventListener('pointerdown', (e) => e.stopPropagation(), true);
     const rb = host.querySelector('[data-m3r]'), stx = host.querySelector('[data-m3s]');
@@ -703,8 +751,9 @@ export function lightmapTool(main, p, tool, opts = {}) {
     rb.onclick = () => { if (st.scanShow && st.scanShow !== 'maq') { st.scanShow = 'maq'; scanUi(); drawSvg(); toast('O render usa a maquete: o scan já traz a luz do dia em que foi feito.'); setTimeout(() => m3?.render(), 250); } else m3?.render(); };
     host.querySelector('[data-m3scan]').onchange = (e) => { st.scanShow = e.target.value; drawSvg(); }; if (data.scan?.path && !st.scanShow) st.scanShow = 'scan'; scanUi();
     import('./view3d.js').then((mod) => mod.create3d(host, {
-      edit: true,
+      edit: true, lite,
       onStatus: (q) => {
+        if (q.mode === 'lost') { lost3d(); return; }
         if (q.mode === 'prep') { rb.disabled = true; stx.textContent = 'A preparar o render…'; }
         if (q.mode === 'render') { rb.disabled = false; rb.textContent = 'Parar'; stx.textContent = `Render · ${q.samples} de ${q.target} passagens`; }
         if (q.mode === 'done') { rb.textContent = 'Tempo real'; stx.textContent = `Render pronto · ${q.samples} passagens em ${Math.round(q.secs)} s`; }
@@ -723,8 +772,8 @@ export function lightmapTool(main, p, tool, opts = {}) {
       },
       onEnd: (id, moved) => { if (m3snap || moved) { save(); props(); } m3snap = null; },
       onView: () => keepView(),
-    })).then((ctl) => { if (!st.map3d) { ctl?.destroy(); return; } host.querySelector('.lm-v3-msg')?.remove(); m3 = ctl; if (ctl) { ctl.setTarget(matchMedia('(max-width: 700px)').matches ? 120 : 300); rb.disabled = false; } drawSvg(); if (ctl && pose3) ctl.setPose(pose3); })
-      .catch((err) => { host.querySelector('.lm-v3-msg').textContent = `Não deu para abrir o 3D (${err.message || err}).`; });
+    })).then((ctl) => { if (!st.map3d) { ctl?.destroy(); return; } host.querySelector('.lm-v3-msg')?.remove(); m3 = ctl; if (ctl) { ctl.setTarget(matchMedia('(max-width: 700px)').matches ? 120 : 300); rb.disabled = false; } drawSvg(); if (ctl && pose3) ctl.setPose(pose3); if (ctl) setTimeout(() => { if (m3 === ctl) keepThumb(); }, 9000); })
+      .catch((err) => lost3d(`Não deu para abrir o 3D: ${err.message || err}.`));
   }
 
   // ---------- vista 3D (view3d.js, carrega à parte: three.js só vem quando se abre) ----------
@@ -764,7 +813,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
       box.querySelector('[data-v3big]').onclick = () => { box.classList.toggle('big'); };
       box.querySelector('[data-v3skin]').onchange = (e) => { v3opt.skin = e.target.value; drawView(); };
       box.querySelectorAll('[data-v3c]').forEach((sel) => { sel.onchange = () => { const c = data.items.find((x) => x.id === st.viewCam); if (!c) return; const k = sel.dataset.v3c; hist.push('exposição'); setExpo(c, k, k === 'wb' && sel.value === 'auto' ? 'auto' : Number(sel.value)); draw(); save(); }; });
-      box.querySelector('[data-v3png]').onclick = () => v3?.save(`${tool.title} ${lab[cam.id] || ''}`);
+      box.querySelector('[data-v3png]').onclick = () => v3?.save(`${tool.title} ${lab[cam.id] || ''}`).then((ok) => { if (!ok) toast('A imagem saiu vazia: a placa gráfica largou o 3D. Volta a fazer o Render e guarda outra vez.', 6000); });
       const rb = box.querySelector('[data-v3r]'), stx = box.querySelector('[data-v3s]');
       rb.onclick = () => v3?.render();
       const onStatus = (q) => {
@@ -775,6 +824,16 @@ export function lightmapTool(main, p, tool, opts = {}) {
         if (q.mode === 'error') { rb.textContent = 'Render'; rb.disabled = false; stx.textContent = q.msg; }
       };
       const host = box.querySelector('[data-v3]');
+      // mexer na câmara a partir da imagem: roda = frente e trás, arrastar = lados e altura, Shift (ou botão direito) = virar
+      const camIt = () => data.items.find((x) => x.id === st.viewCam && x.kind === 'camera'); let snapd = false, endT = 0, raf3 = 0; const r2 = (q) => Math.round(q * 1000) / 1000;
+      const go = (fn) => { const c = camIt(); if (!c) return; if (!snapd) { hist.push('mexer na câmara'); snapd = true; } fn(c); if (!raf3) raf3 = requestAnimationFrame(() => { raf3 = 0; draw(); }); clearTimeout(endT); endT = setTimeout(() => { snapd = false; save(); props(); }, 450); };
+      host.classList.add('lm-v3-mv'); host.title = 'Roda: frente e trás · Arrastar: lados e altura · Shift + arrastar: virar'; host.addEventListener('contextmenu', (e) => e.preventDefault());
+      host.addEventListener('wheel', (e) => { e.preventDefault(); e.stopPropagation(); go((c) => { const a = ((c.rot || 0) * Math.PI) / 180, k = Math.max(-0.3, Math.min(0.3, -e.deltaY * (e.deltaMode ? 0.03 : 0.0012))) * (e.altKey ? 0.25 : 1); c.x = r2(c.x + Math.cos(a) * k); c.y = r2(c.y + Math.sin(a) * k); }); }, { passive: false });
+      host.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('button') || !camIt()) return; e.preventDefault(); e.stopPropagation(); let X = e.clientX, Y = e.clientY; const right = e.button === 2; try { host.setPointerCapture(e.pointerId); } catch { /* sem captura */ }
+        const mv = (q) => { const dx = q.clientX - X, dy = q.clientY - Y; X = q.clientX; Y = q.clientY; if (!dx && !dy) return; go((c) => { const W = host.clientWidth || 300, fov = lensInfo(c, G, SENSORS).hfov || 40; if (q.shiftKey || right) { c.rot = r2((((c.rot || 0) - (dx / W) * fov + 540) % 360) - 180); c.tilt = r2(Math.max(-85, Math.min(85, (+c.tilt || 0) + (dy / W) * fov))); if (c.aim) delete c.aim; } else { const a = ((c.rot || 0) * Math.PI) / 180, k = (2 * Math.tan((fov * Math.PI) / 360) * 2.2) / W; c.x = r2(c.x + Math.sin(a) * dx * k); c.y = r2(c.y - Math.cos(a) * dx * k); c.height = Math.round(Math.max(0.05, Math.min(9, camZ(c) + dy * k)) * 100) / 100; } }); };
+        const up = () => { host.removeEventListener('pointermove', mv); host.removeEventListener('pointerup', up); host.removeEventListener('pointercancel', up); }; host.addEventListener('pointermove', mv); host.addEventListener('pointerup', up); host.addEventListener('pointercancel', up);
+      });
       import('./view3d.js').then((mod) => mod.create3d(host, { onStatus })).then((ctl) => {
         host.querySelector('.lm-v3-msg')?.remove(); v3 = ctl; if (!ctl) return;
         ctl.setTarget(matchMedia('(max-width: 700px)').matches ? 120 : 400);
@@ -1367,6 +1426,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
   main.querySelector('[data-undo]').addEventListener('click', () => hist.undo());
   main.querySelector('[data-fit]').addEventListener('click', fit);
   main.querySelector('[data-lux]').addEventListener('click', () => setLux(!st.lux));
+  main.querySelector('[data-dlock]').addEventListener('click', () => { data.dlock = !locked(); if (data.dlock) st.sel = null; draw(); props(); save(); });
   main.querySelector('[data-map3d]').addEventListener('click', () => setMap3d(!st.map3d));
   main.querySelector('[data-actorsb]')?.addEventListener('click', () => { moreMenu(false); actorsModal(p, { chars, onChange: reloadActors }); });
   main.querySelector('[data-scanb]')?.addEventListener('click', () => { moreMenu(false); scanMenu(); });
@@ -1518,7 +1578,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
     const lf = main.querySelector('[data-left]'); if (lf) panelMo.observe(lf, { ...A, subtree: true });
     [main.querySelector('[data-sunp]'), main.querySelector('[data-layers]'), main.querySelector('[data-luxp]')].forEach((el) => el && panelMo.observe(el, { childList: true })); }
   fitPanels();
-  return { destroy() { panelRo.disconnect(); panelMo.disconnect(); cancelAnimationFrame(fitRaf); document.removeEventListener('keydown', onTab); document.body.classList.remove('lm-clean'); close3d(); m3?.destroy(); cancelAnimationFrame(rafA); clearTimeout(syncT); ro.disconnect(); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); document.removeEventListener('visibilitychange', onVis); document.removeEventListener('pointerdown', popOut, true); } };
+  return { destroy() { window.removeEventListener('portal-3d-pausa', onPausa); panelRo.disconnect(); panelMo.disconnect(); cancelAnimationFrame(fitRaf); document.removeEventListener('keydown', onTab); document.body.classList.remove('lm-clean'); close3d(); m3?.destroy(); cancelAnimationFrame(rafA); clearTimeout(syncT); ro.disconnect(); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); document.removeEventListener('visibilitychange', onVis); document.removeEventListener('pointerdown', popOut, true); } };
 }
 
 async function svgPng(svg, scale = 2) {
@@ -1532,8 +1592,7 @@ async function svgPng(svg, scale = 2) {
   return cv.toDataURL('image/png');
 }
 async function exportPng(svg, title) {
-  const url = await svgPng(svg, 2);
-  const a = document.createElement('a'); a.href = url; a.download = `${(title || 'mapa-de-luz').replace(/[^\w\-]+/g, '-')}.png`; a.click();
+  const url = await svgPng(svg, 2); if (!(await savePng(await (await fetch(url)).blob(), title || 'mapa-de-luz'))) toast('Não consegui criar a imagem. Tenta outra vez.');
 }
 
 // PDF: o mapa, a legenda das luzes e câmaras, o material e o consumo — pronto para mandar ao gaffer

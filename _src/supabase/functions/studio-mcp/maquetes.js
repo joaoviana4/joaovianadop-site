@@ -55,6 +55,7 @@ Não consegues ver quanto uso resta na conta da pessoa: diz-lho, e se ela tiver 
 - cantos interiores, seguidos; recortes e pilares nos cantos são só mais cantos.
 - Uma bancada = um móvel (corpo, lacado) + outro fino por cima (tampo, 0.04, madeira/pedra). Armários de cima: base 1.4–1.5. Frentes de forno ou máquina: móvel fino (0.02) encostado à frente. Azulejo de parede: móvel de 0.012 com material azulejo. Candeeiros de teto: base = altura a que estão.
 - Mede ou marca os móveis grandes; os pequenos podem ir a olho. Ignora pessoas e tralha.
+- Não ponhas câmaras no mapa: os ângulos das fotos ou do vídeo servem só para medir. A pessoa põe as câmaras dela.
 - Móveis que contam para a imagem (os que a câmara vê de perto, candeeiros, camas, cadeiras) ficam muito melhor modelados por partes: lê guia_aderecos. Os outros podem ficar em blocos.
 - cor (#rrggbb) e material pelas fotos, descontando a cor da luz. Materiais: ${Object.entries(MATS).map(([k, v]) => `${k} (${v.l})`).join(', ')}. Tipos de móvel: ${TIPOS.join(', ')}.
 

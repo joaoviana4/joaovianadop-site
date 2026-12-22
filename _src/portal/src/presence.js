@@ -1,4 +1,4 @@
-import { sb, state, esc, initials, ICON, avImg } from './lib.js';
+import { sb, state, esc, initials, ICON, avImg, clearReadCache } from './lib.js';
 
 // Quem está onde, em tempo real (Supabase Realtime Presence), por projeto.
 // · Páginas e ferramentas: várias pessoas ao mesmo tempo (as mudanças juntam-se: collab.js); aparece quem está.
@@ -43,9 +43,17 @@ export function joinProject(pid) {
   room = { pid, ch, me: meBase(), subs: new Set(), ready: false };
   const r = room;
   ch.on('presence', { event: 'sync' }, emit)
+    .on('broadcast', { event: 'mudou' }, ({ payload }) => { if (payload?.t) { clearReadCache(); window.dispatchEvent(new CustomEvent('portal-remote', { detail: payload })); } })
     .subscribe(async (status) => { if (status === 'SUBSCRIBED' && room === r) { r.ready = true; await ch.track(r.me); emit(); } });
   return room;
 }
+// o que se grava aqui avisa logo as outras pessoas do projeto: vai só o nome do que mudou, nunca o conteúdo (cada uma vai
+// buscá-lo com as suas permissões)
+const told = new Map();
+window.addEventListener('portal-wrote', ({ detail: d }) => {
+  if (!room?.ready || others().length === 0) return; const k = `${d.t}|${d.id || ''}|${d.m}`, r = room; if (told.has(k)) return;
+  told.set(k, setTimeout(() => { told.delete(k); if (room === r) r.ch.send({ type: 'broadcast', event: 'mudou', payload: d }).catch(() => {}); }, 250));
+});
 export function leaveProject() {
   if (!room) return;
   try { room.ch.untrack(); sb.removeChannel(room.ch); } catch { /* nada */ }

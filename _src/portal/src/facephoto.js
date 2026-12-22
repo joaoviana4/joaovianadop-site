@@ -96,9 +96,13 @@ export function loadMesh() {
     s.onload = go; s.onerror = () => rej(new Error('Não foi possível carregar o MediaPipe (sem rede?).'));
     document.head.appendChild(s);
   });
+  meshP = limit(meshP, 40000, 'O leitor de caras não arrancou.');
   meshP.catch(() => { meshP = null; });
   return meshP;
 }
+// nada fica pendurado para sempre: se a placa gráfica se foi abaixo, o leitor deixa de responder sem dar erro
+export const limit = (p, ms, msg) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error(msg)), ms); })]).finally(() => clearTimeout(t)); };
+export const dropMesh = () => { const p = meshP; meshP = null; p?.then((fm) => fm.close?.()).catch(() => {}); };
 export const loadImage = (file) => new Promise((res, rej) => { const u = URL.createObjectURL(file); const im = new Image(); im.onload = () => res(im); im.onerror = () => { URL.revokeObjectURL(u); rej(new Error('Esta imagem não abre. Usa um JPG ou PNG.')); }; im.src = u; });
 
 // foto → { canvas, lm, fp, words, warn } ou { error }
@@ -108,7 +112,7 @@ export async function analyzePhoto(file, kind = 'f') {
   const canvas = document.createElement('canvas'); canvas.width = Math.round(im.naturalWidth * k); canvas.height = Math.round(im.naturalHeight * k);
   canvas.getContext('2d').drawImage(im, 0, 0, canvas.width, canvas.height); URL.revokeObjectURL(im.src);
   const fm = await loadMesh();
-  const lm = await new Promise((res) => { fm.reset(); fm.onResults((r) => res(r.multiFaceLandmarks?.[0]?.map((p) => [p.x, p.y, p.z]) || null)); fm.send({ image: canvas }); });
+  const lm = await limit(new Promise((res, no) => { fm.reset(); fm.onResults((r) => res(r.multiFaceLandmarks?.[0]?.map((p) => [p.x, p.y, p.z]) || null)); fm.send({ image: canvas }).catch(no); }), 20000, 'O leitor de caras não respondeu.');
   if (!lm) return { canvas, error: 'Não encontrei uma cara nesta foto. Usa uma foto de frente, com a cara inteira à vista e boa luz.' };
   const r = faceFeatures(lm, canvas.width, canvas.height);
   const warn = [];

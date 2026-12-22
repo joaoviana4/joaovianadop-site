@@ -71,7 +71,12 @@ function cachedFetch(input, init = {}) {
   const url = typeof input === 'string' ? input : input.url;
   const method = (init.method || (typeof input === 'string' ? 'GET' : input.method) || 'GET').toUpperCase();
   if (!url.includes('/rest/v1/')) return fetch(input, init);
-  if (method !== 'GET' && method !== 'HEAD') { clearReadCache(); return fetch(input, init); }
+  if (method !== 'GET' && method !== 'HEAD') {
+    clearReadCache(); const u = url.match(/\/rest\/v1\/(\w+)(?:\?(.*))?$/), r = fetch(input, init);
+    // gravou-se: avisa-se quem está no mesmo projeto (presence.js), para ver logo sem recarregar
+    if (u) r.then((x) => { if (x.ok) window.dispatchEvent(new CustomEvent('portal-wrote', { detail: { t: u[1], m: method, id: (u[2] || '').match(/(?:^|&)id=eq\.([\w-]+)/)?.[1] || null } })); }, () => {});
+    return r;
+  }
   const h = new Headers(init.headers || (typeof input === 'string' ? undefined : input.headers));
   // leituras feitas por dentro de uma gravação (valores antigos para o desfazer) não contam como leituras da página
   const nowait = h.has('x-portal-nowait'); if (nowait) { h.delete('x-portal-nowait'); init = { ...init, headers: h }; }
@@ -606,6 +611,7 @@ export const ICON = {
   car: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16v-4l2-5h12l2 5v4"/><rect x="3" y="12" width="18" height="5" rx="1.5"/><circle cx="7.5" cy="17.5" r="1.5"/><circle cx="16.5" cy="17.5" r="1.5"/></svg>',
   columns: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="7" height="16" rx="2"/><rect x="13.5" y="4" width="7" height="10" rx="2"/></svg>',
   calendar: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>',
+  unlock: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.5-2"/></svg>',
   lock: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
   music: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>',
   question: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14"/><path d="M12 17.5v.01"/></svg>',
@@ -752,4 +758,10 @@ export function waitForNetwork(root, retry, { mobile = false, passive = false } 
   t = setTimeout(again, Math.min(30000, 3000 * 2 ** netTries++)); // 3 s, 6 s, 12 s… até 30 s
   // "Tentar agora" (acima) recarrega a página: começa do zero, sem esperar pelo intervalo da biblioteca de sessões
   return stop;
+}
+
+// guarda uma imagem PNG no computador; devolve false se o ficheiro não for uma imagem inteira
+export async function savePng(blob, name) {
+  if (!blob || blob.size < 200) return false; const h = new Uint8Array(await blob.slice(0, 8).arrayBuffer()); if (h[0] !== 0x89 || h[1] !== 0x50 || h[2] !== 0x4e || h[3] !== 0x47) return false;
+  const u = URL.createObjectURL(blob), a = document.createElement('a'); a.href = u; a.download = `${name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '') || 'imagem'}.png`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); return true;
 }
