@@ -20,6 +20,7 @@ input{width:100%;font:inherit;font-size:20px;color:#f4ead2;background:#0d1426;bo
 button{font:inherit;font-size:21px;color:#12100a;background:#dcb469;border:0;padding:13px 34px;cursor:pointer;margin-top:4px}button:hover{background:#edc980}button:focus-visible{outline:2px solid #f4ead2;outline-offset:3px}button:disabled{opacity:.6;cursor:default}
 #erro{font-size:19px;color:#ffb59a;margin:0 0 18px;line-height:1.35}.nota{font-size:18px;color:#a9a08c;margin:20px 0 0}.st{font-size:21px;color:#cfc4aa}
 #barra{height:2px;background:#2a3047;margin-top:16px}#barra i{display:block;height:100%;background:#dcb469;transform:scaleX(0);transform-origin:left;transition:transform .25s}
+#falha p{margin:0 0 18px;line-height:1.4}#fq{color:#f2e4c4;font-size:25px}#falha #ft{font-size:15px;opacity:.6;margin:22px 0 0;user-select:text;overflow-wrap:anywhere}
 @media(max-width:760px){#entrada{grid-template-columns:1fr;align-content:center;gap:34px}#ceu{max-width:300px}}
 </style>
 </head>
@@ -30,11 +31,12 @@ button{font:inherit;font-size:21px;color:#12100a;background:#dcb469;border:0;pad
 <h1>Ursa Maior</h1>
 <p class="st" id="espera" role="status">Um momento…</p>
 <form id="form" hidden><p id="erro" role="alert" hidden></p><label for="quem">Email ou utilizador</label><input id="quem" autocomplete="username" autocapitalize="none" spellcheck="false" required><label for="pw">Palavra-passe</label><input id="pw" type="password" autocomplete="current-password" required><button id="ir" type="submit">Entrar</button><p class="nota">É a mesma conta do PØRTAL Studio.</p></form>
+<div class="st" id="falha" role="alert" hidden><p id="fq"></p><p id="fp"></p><button id="outra" type="button">Tentar outra vez</button><p id="ft"></p></div>
 <div class="st" id="carrega" role="status" hidden><span id="msg">A acender as velas</span><div id="barra"><i></i></div></div>
 </div>
 </main>
 <div id="jogo"></div>
 <noscript>Esta página precisa de JavaScript.</noscript>
-<script type="module" src="/ursamaior/entrar-35e3355047.js"></script>
+<script type="module" src="/ursamaior/entrar-50fbffaa78.js"></script>
 </body>
 </html>
