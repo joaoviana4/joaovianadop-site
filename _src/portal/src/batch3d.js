@@ -2,6 +2,7 @@
 // material, com a cor em cada vértice. As peças verdadeiras continuam lá (para escolher, mexer e para o Render), mas noutra
 // camada, que a câmara não vê. Quando uma peça muda, os blocos desfazem-se logo e voltam a fazer-se quando se pára.
 import * as THREE from 'three';
+import { solid, faded } from './materials3d.js';
 
 export const HID = 7; // camada das peças que estão dentro de um bloco
 const M = new THREE.Matrix4(), N = new THREE.Matrix3(), v = new THREE.Vector3();
@@ -28,7 +29,7 @@ export function makeBatches(objs, reclone) {
     if (px && !tiny && px.material.emissive.getHex() === 0) rough.push({ geo: px.geometry, mat: M.copy(px.matrix).premultiply(o.matrixWorld).clone(), col: px.material.color });
   }
   for (const { l, m, cast, f } of by.values()) {
-    const q = reclone(m); q.color.setRGB(1, 1, 1); if (q.sheenColor) q.sheenColor.setRGB(0.62, 0.61, 0.6); q.vertexColors = true; q.transparent = !!f; const b = new THREE.Mesh(merge(l), q); b.castShadow = cast; b.receiveShadow = true; b.frustumCulled = false; b.raycast = () => {}; b.userData.fade = f || null; root.add(b);
+    const q = reclone(m); q.color.setRGB(1, 1, 1); if (q.sheenColor) q.sheenColor.setRGB(0.62, 0.61, 0.6); q.vertexColors = true; if (f) faded(q); else solid(q); const b = new THREE.Mesh(merge(l), q); b.castShadow = cast; b.receiveShadow = true; b.frustumCulled = false; b.raycast = () => {}; b.userData.fade = f || null; root.add(b);
   }
   // versão grosseira de tudo, numa só peça: é a que as sondas da luz indireta veem
   let coarse = null; if (rough.length) { coarse = new THREE.Mesh(merge(rough, false), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })); coarse.visible = false; coarse.frustumCulled = false; coarse.raycast = () => {}; coarse.castShadow = false; root.add(coarse); }

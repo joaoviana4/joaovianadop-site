@@ -62,10 +62,13 @@ function relief(id) {
   for (let y = 0, o = 0; y < N; y++) for (let x = 0; x < N; x++, o += 4) { const dx = ((H(x + 1, y) - H(x - 1, y)) / sp) * k / ((2 * W) / N), dy = ((H(x, y + 1) - H(x, y - 1)) / sp) * k / ((2 * V) / N); const l = Math.hypot(dx, dy, 1); a.data[o] = (0.5 - (0.5 * dx) / l) * 255; a.data[o + 1] = (0.5 + (0.5 * dy) / l) * 255; a.data[o + 2] = (0.5 + 0.5 / l) * 255; a.data[o + 3] = 255; const q = 1 - 0.28 * ((H(x, y) - lo) / sp); r.data[o] = r.data[o + 1] = r.data[o + 2] = q * 255; r.data[o + 3] = 255; }
   gn.putImageData(a, 0, 0); gr.putImageData(r, 0, 0); const t = [cn, cr].map((c) => { const q = new THREE.CanvasTexture(c); q.wrapS = q.wrapT = THREE.RepeatWrapping; q.anisotropy = 8; return q; }); bumps.set(id, t); return t;
 }
+// opaca, mas com a mesma versão do material que as paredes que se esbatem usam (menos versões para o browser preparar)
+export const solid = (q) => Object.assign(q, { transparent: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor });
+export const faded = (q) => Object.assign(q, { transparent: true, blending: THREE.NormalBlending });
 export function setMaterial(id, col, fallback) {
   const m = MATS[id]; if (!m) { const q = fallback(); if (col) q.color.set(col); return q; } const c = new THREE.Color(col || m.col), rl = relief(id);
   const q = new THREE.MeshPhysicalMaterial({ color: c, map: texture(id), roughness: m.r, metalness: m.m || 0, ...(rl ? { normalMap: rl[0], roughnessMap: rl[1] } : {}), ...(m.cc ? { clearcoat: m.cc[0], clearcoatRoughness: m.cc[1] } : {}), ...(m.sh ? { sheen: m.sh, sheenRoughness: 0.5, sheenColor: c.clone().lerp(new THREE.Color(1, 1, 1), 0.35) } : {}) });
-  if (m.tr) Object.assign(q, { transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false }); q.userData.tr = m.tr || 0; q.userData.id = id; return reflectRoom(q);
+  if (m.tr) Object.assign(q, { transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false }); else solid(q); q.userData.tr = m.tr || 0; q.userData.id = id; return reflectRoom(q);
 }
 // UV em metros reais, contínuo entre os troços da mesma parede (off = centro do troço)
 export function realUV(geo, id, off = [0, 0, 0]) {

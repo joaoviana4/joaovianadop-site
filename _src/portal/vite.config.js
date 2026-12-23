@@ -56,6 +56,13 @@ const COLOR = [
   [new RegExp(NV + '#0a0a10\\b', 'gi'), 'var(--deep)'], [new RegExp(NV + '#101017\\b', 'gi'), 'var(--deep2)'], [new RegExp(NV + '#(22222c|24242D)\\b', 'gi'), 'var(--panel3)'],
 ];
 
+// three.js: ao preparar os materiais de antemão (compileAsync), conta também as grelhas de luz indireta; sem isto preparava
+// uma versão que nunca se usa e o 3D voltava a parar ao desenhar
+function threeCompile() {
+  const A = 'targetScene.traverseVisible( function ( object ) {\n\n\t\t\t\tif ( object.isLight && object.layers.test( camera.layers ) ) {';
+  return { name: 'three-compile-grids', enforce: 'pre', transform(code, id) { if (!/three\/build\/three\.module\.js/.test(id)) return null; if (!code.includes(A)) throw new Error('three mudou: rever threeCompile no vite.config.js'); return { code: code.replace(A, A.replace('if (', 'if ( object.isLightProbeGrid ) currentRenderState.pushLight( object );\n\n\t\t\t\tif (')), map: null }; } };
+}
+
 function studioFlavor() {
   const root = __dirname;
   return {
@@ -99,7 +106,7 @@ export default defineConfig(({ mode }) => {
   return {
     base: studio ? '/studio/' : '/bygrain/',
     publicDir: studio ? false : 'public',
-    plugins: studio ? [studioFlavor()] : [],
+    plugins: studio ? [threeCompile(), studioFlavor()] : [threeCompile()],
     build: {
       outDir: resolve(__dirname, studio ? '../../studio' : '../../bygrain'),
       emptyOutDir: true,

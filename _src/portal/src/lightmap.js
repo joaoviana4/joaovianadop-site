@@ -753,7 +753,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
     import('./view3d.js').then((mod) => mod.create3d(host, {
       edit: true, lite,
       onStatus: (q) => {
-        if (q.mode === 'lost') { lost3d(); return; }
+        if (q.mode === 'lost') { lost3d(); return; } if (q.mode === 'pronto') { host.querySelector('.lm-v3-msg')?.remove(); return; }
         if (q.mode === 'prep') { rb.disabled = true; stx.textContent = 'A preparar o render…'; }
         if (q.mode === 'render') { rb.disabled = false; rb.textContent = 'Parar'; stx.textContent = `Render · ${q.samples} de ${q.target} passagens`; }
         if (q.mode === 'done') { rb.textContent = 'Tempo real'; stx.textContent = `Render pronto · ${q.samples} passagens em ${Math.round(q.secs)} s`; }
@@ -772,7 +772,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
       },
       onEnd: (id, moved) => { if (m3snap || moved) { save(); props(); } m3snap = null; },
       onView: () => keepView(),
-    })).then((ctl) => { if (!st.map3d) { ctl?.destroy(); return; } host.querySelector('.lm-v3-msg')?.remove(); m3 = ctl; if (ctl) { ctl.setTarget(matchMedia('(max-width: 700px)').matches ? 120 : 300); rb.disabled = false; } drawSvg(); if (ctl && pose3) ctl.setPose(pose3); if (ctl) setTimeout(() => { if (m3 === ctl) keepThumb(); }, 9000); })
+    })).then((ctl) => { if (!st.map3d) { ctl?.destroy(); return; } setTimeout(() => host.querySelector('.lm-v3-msg.wait')?.remove(), 30000); m3 = ctl; if (ctl) { ctl.setTarget(matchMedia('(max-width: 700px)').matches ? 120 : 300); rb.disabled = false; } drawSvg(); if (ctl && pose3) ctl.setPose(pose3); if (ctl && host.querySelector('[data-camlock]')?.checked) ctl.lockCam(true); if (ctl) setTimeout(() => { if (m3 === ctl) keepThumb(); }, 9000); })
       .catch((err) => lost3d(`Não deu para abrir o 3D: ${err.message || err}.`));
   }
 
@@ -817,6 +817,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
       const rb = box.querySelector('[data-v3r]'), stx = box.querySelector('[data-v3s]');
       rb.onclick = () => v3?.render();
       const onStatus = (q) => {
+        if (q.mode === 'pronto') { box.querySelector('.lm-v3-msg')?.remove(); return; }
         if (q.mode === 'prep') { rb.textContent = 'Render'; rb.disabled = true; stx.textContent = 'A preparar o render…'; }
         if (q.mode === 'render') { rb.textContent = 'Parar'; rb.disabled = false; stx.textContent = `Render · ${q.samples} de ${q.target} passagens`; }
         if (q.mode === 'done') { rb.textContent = 'Tempo real'; stx.textContent = `Render pronto · ${q.samples} passagens em ${Math.round(q.secs)} s`; }
@@ -835,7 +836,7 @@ export function lightmapTool(main, p, tool, opts = {}) {
         const up = () => { host.removeEventListener('pointermove', mv); host.removeEventListener('pointerup', up); host.removeEventListener('pointercancel', up); }; host.addEventListener('pointermove', mv); host.addEventListener('pointerup', up); host.addEventListener('pointercancel', up);
       });
       import('./view3d.js').then((mod) => mod.create3d(host, { onStatus })).then((ctl) => {
-        host.querySelector('.lm-v3-msg')?.remove(); v3 = ctl; if (!ctl) return;
+        setTimeout(() => host.querySelector('.lm-v3-msg.wait')?.remove(), 30000); v3 = ctl; if (!ctl) return;
         ctl.setTarget(matchMedia('(max-width: 700px)').matches ? 120 : 400);
         rb.disabled = false; drawView();
       }).catch((err) => { host.innerHTML = `<p class="lm-v3-msg">Não deu para abrir o 3D (${esc(err.message || err)}).</p>`; });
