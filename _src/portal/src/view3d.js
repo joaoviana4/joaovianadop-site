@@ -13,7 +13,7 @@ import * as THREE from 'three';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { roomH, OPENING, floorPoly, inPoly } from './setgeo.js';
-import { setMaterial, realUV, curvedUV, reflectRoom, roomBox, faded } from './materials3d.js';
+import { setMaterial, realUV, curvedUV, reflectRoom, roomBox, faded, throughCol, leaky, clothCap } from './materials3d.js';
 import { buildParts } from './propgeo.js';
 import { makeBatches, partsId, HID } from './batch3d.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -199,8 +199,8 @@ export async function create3d(host, { onStatus = () => {}, edit = false, lite =
       const o = keep(key, () => {
         if (s.piece === 'janela') { const b = new THREE.Mesh(new THREE.BoxGeometry(s.w, hh, Math.min(0.04, s.d)), new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(0.55, 0.7, 0.9, THREE.LinearSRGBColorSpace), roughness: 0.05, transparent: true, opacity: 0.22, depthWrite: false })); b.castShadow = false; b.receiveShadow = false; return b; }
         // peça modelada pelo Claude (propgeo.js): se a pessoa mudar as medidas, estica com elas
-        if (s.parts) try { const g = new THREE.Group(), pd = Array.isArray(s.pd) ? s.pd : [s.w, s.d, hh]; for (const q of buildParts(THREE, s.parts, [s.w / (pd[0] || s.w), hh / (pd[2] || hh), s.d / (pd[1] || s.d)])) { const id = q.mat || s.mat, mt = setMaterial(id, q.col || (q.mat ? null : s.col), () => mat(ALB[s.piece] ?? 0.3)); if (q.thin) mt.side = THREE.DoubleSide; if (q.glow) { mt.emissive.copy(new THREE.Color(q.col || '#ffd9a0')); mt.userData.glow = true; mt.userData.glowK = 1.5 * q.glow; } const b = new THREE.Mesh(curvedUV(q.geo, id), mt); b.position.y = -hh / 2; b.castShadow = !mt.userData.tr && !q.glow; b.receiveShadow = true; g.add(b); } return g; } catch { /* partes estragadas: fica o bloco simples */ }
-        if (!holes.length) { const b = new THREE.Mesh(shape(Math.max(0.004, s.w - 2 * e), Math.max(0.004, hh - e), Math.max(0.004, (s.piece === 'porta' ? Math.min(0.05, s.d) : s.d) - 2 * e), [0, s.z0 + hh / 2, 0]), paint()); b.castShadow = b.receiveShadow = true; return b; }
+        if (s.parts) try { const g = new THREE.Group(), pd = Array.isArray(s.pd) ? s.pd : [s.w, s.d, hh]; for (const q of buildParts(THREE, s.parts, [s.w / (pd[0] || s.w), hh / (pd[2] || hh), s.d / (pd[1] || s.d)])) { const id = q.mat || s.mat, mt = setMaterial(id, q.col || (q.mat ? null : s.col), () => mat(ALB[s.piece] ?? 0.3)); if (q.thin) mt.side = THREE.DoubleSide; if (q.glow) { mt.emissive.copy(new THREE.Color(q.col || '#ffd9a0')); mt.userData.glow = true; mt.userData.glowK = 1.5 * q.glow; } const b = new THREE.Mesh(curvedUV(q.geo, id), mt); b.position.y = -hh / 2; b.castShadow = !mt.userData.tr && !q.glow; b.receiveShadow = true; if (mt.userData.df?.d > 0.1) leaky(b, mt.userData.df.T * mt.userData.df.d); g.add(b); } return g; } catch { /* partes estragadas: fica o bloco simples */ }
+        if (!holes.length) { const b = new THREE.Mesh(shape(Math.max(0.004, s.w - 2 * e), Math.max(0.004, hh - e), Math.max(0.004, (s.piece === 'porta' ? Math.min(0.05, s.d) : s.d) - 2 * e), [0, s.z0 + hh / 2, 0]), paint()); b.castShadow = b.receiveShadow = true; const df = b.material.userData?.df; if (df?.d > 0.1) leaky(b, df.T * df.d); return b; }
         // parede aos bocados: troços cheios entre as janelas, e por baixo (peitoril) e por cima (padieira) de cada uma
         const g = new THREE.Group(); const mt = paint(); const box = (u0, u1, z0, z1) => { if (u1 - u0 < 0.005 || z1 - z0 < 0.005) return; const b = new THREE.Mesh(shape(u1 - u0, z1 - z0, s.d - 2 * e, [(u0 + u1) / 2, s.z0 + (z0 + z1) / 2, 0]), mt); b.position.set((u0 + u1) / 2, (z0 + z1) / 2 - hh / 2, 0); b.castShadow = b.receiveShadow = true; g.add(b); };
         let u = -s.w / 2; for (const [a0, a1, h0, h1] of holes) { box(u, a0, 0, hh); box(a0, a1, 0, Math.min(hh, h0 - s.z0)); box(a0, a1, Math.max(0, h1 - s.z0), hh); u = Math.max(u, a1); } box(u, s.w / 2, 0, hh);
@@ -258,7 +258,18 @@ export async function create3d(host, { onStatus = () => {}, edit = false, lite =
       o.position.copy(P3(md.x, md.y, 1.6)); o.rotation.set(0, Math.PI / 2 - rad(md.rot || 0), 0); o.userData.id = md.id;
     }
     // rebatedores e telas: no tempo real entram como fontes suaves (no render a luz ressalta e atravessa sozinha)
+    curtains(m, wb, poly);
+    const byGi = poly && !lite && !(m.src.some((q) => q.kind === 'sky') && !tt);
     for (const b of m.bounces) {
+      if (b.kind === 'cortina') { // no Render (e no modo leve) cada pano conta como fontes suaves; com luz indireta, ao vivo, é a própria cortina que ilumina a sala
+        if (!b.tint) continue; const nc = lite ? 1 : Math.min(4, Math.ceil(b.w / 0.9)), nr = lite ? 1 : 2, { nx, ny, by } = b.field, off = b.dp / 2 + 0.012;
+        for (const side of [0, 1]) { if (!(b.L[side] > 0.01)) continue; const n = side ? -1 : 1; for (let q = 0; q < nc; q++) for (let r = 0; r < nr; r++) {
+          let e = 0, k = 0; for (let j = Math.floor((r * ny) / nr); j < ((r + 1) * ny) / nr; j++) for (let i = Math.floor((q * nx) / nc); i < ((q + 1) * nx) / nc; i++) { k++; for (const v of by.values()) e += v[side ? 0 : 1][j * nx + i]; }
+          const W = b.w / nc, H = b.h / nr, l = keep(`cl:${b.id}:${side}:${q}:${r}:${W.toFixed(3)}:${H.toFixed(3)}`, () => { const a = new THREE.RectAreaLight(0xffffff, 1, W, H); a.userData.cort = true; return a; });
+          l.intensity = ((e / k) * b.T) / Math.PI; l.color.setRGB(b.tint[0], b.tint[1], b.tint[2], THREE.LinearSRGBColorSpace); const u = ((q + 0.5) / nc - 0.5) * b.w, c = P3(b.x + b.u[0] * u + b.nrm[0] * off * n, b.y + b.u[1] * u + b.nrm[1] * off * n, b.z0 + ((r + 0.5) / nr) * b.h);
+          l.position.copy(c); l.lookAt(c.clone().add(new THREE.Vector3(b.nrm[0] * n, 0, b.nrm[1] * n))); l.userData.live = !byGi; l.visible = mode === 'render' || !byGi;
+        } } continue;
+      }
       [0, 1].forEach((side) => {
         if (!(b.L[side] > 0.01)) return;
         const bw = b.w || Math.sqrt(b.A), bh = b.h || Math.sqrt(b.A), n = side ? -1 : 1;
@@ -339,7 +350,7 @@ export async function create3d(host, { onStatus = () => {}, edit = false, lite =
     if (poly && !lite && !(sky && !tt)) giGrids(m, poly); batchSoon(m); probeSoon(m, poly, sky, !!tt);
     // no tempo real só fazem sombra as luzes que mais contam (cada sombra é mais uma passagem de desenho). O número de lugares
     // é sempre o mesmo: se mudasse com cada luz que se junta ou tira, o browser tinha de preparar outra vez todos os materiais
-    const all = [...objs.values()].filter((o) => o.isLight && o.visible && !o.userData.work), slots = Math.max(2, Math.min(4, 6 - Math.max(0, gi.length - 1)));
+    const all = [...objs.values()].filter((o) => o.isLight && o.visible && !o.userData.work && !o.userData.cort), slots = Math.max(2, Math.min(4, 6 - Math.max(0, gi.length - 1)));
     const by = (t) => all.filter((o) => o[t]).sort((a, b) => b.intensity - a.intensity), sun = by('isDirectionalLight'), spots = by('isSpotLight'), pts = by('isPointLight');
     const nP = edit ? 1 : Math.min(1, pts.length), nS = Math.max(1, slots - nP - Math.min(1, sun.length)); const cast = (l, on) => { l.shadow.radius = 3; if (l.castShadow !== on) l.castShadow = on; if (l.isSpotLight && l.shadow.mapSize.x !== (edit ? 512 : 1024)) { l.shadow.mapSize.set(edit ? 512 : 1024, edit ? 512 : 1024); l.shadow.map?.dispose(); l.shadow.map = null; } };
     sun.forEach((l, i) => cast(l, i < 1)); spots.forEach((l, i) => cast(l, i < nS)); pts.forEach((l, i) => cast(l, i < nP)); if (edit && !lite) pad({ sc: nS - Math.min(nS, spots.length), s: up(Math.max(0, spots.length - nS), 4), pc: nP - Math.min(nP, pts.length), p: up(Math.max(0, pts.length - nP), 4), r: up(by('isRectAreaLight').length, 2, 2) });
@@ -349,6 +360,20 @@ export async function create3d(host, { onStatus = () => {}, edit = false, lite =
   // ressalta nas paredes, por alto). Faz-se quando se para de mexer. O Render calcula tudo isto a sério
   // peças juntas em blocos (batch3d.js)
   let lit1 = '', rep = false, bat = null, batKey = '', batT = 0, moved = 0;
+  // cortinas translúcidas: a luz que chega a cada ponto, de cada lado, vai para uma imagem pequena que o material da cortina lê
+  function curtains(m, wb, poly) {
+    const by = new Map(m.bounces.filter((b) => b.kind === 'cortina').map((b) => [b.id, b])); if (!by.size) return; const cols = new Map(m.src.map((s) => [s.id, lightColor(s, wb)]));
+    for (const [key, o] of objs) {
+      if (!key.startsWith('set:')) continue; const ms = []; o.traverse((c) => { if (c.isMesh && c.material?.userData?.dfu) ms.push(c); }); if (!ms.length) continue; const b = by.get(ms[0].userData.id); if (!b?.field) continue;
+      const { nx, ny, by: src } = b.field, px = new Uint16Array(nx * 2 * ny * 4), acc = new Float32Array(nx * 2 * ny * 3), t = throughCol(b.col), k = b.T / Math.PI, sum = [0, 0, 0];
+      for (const [id, [A, B]] of src) { const c = cols.get(id); if (!c) continue; for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) for (const side of [0, 1]) { const e = (side ? A : B)[j * nx + i] * k, q = (j * nx * 2 + side * nx + i) * 3; acc[q] += e * c.r * t.r; acc[q + 1] += e * c.g * t.g; acc[q + 2] += e * c.b * t.b; } }
+      for (let i = 0, n = nx * 2 * ny; i < n; i++) { for (let q = 0; q < 3; q++) { px[i * 4 + q] = THREE.DataUtils.toHalfFloat(Math.min(65000, acc[i * 3 + q])); sum[q] += acc[i * 3 + q]; } px[i * 4 + 3] = 15360; }
+      const mx = Math.max(...sum, 1e-9); b.tint = sum.map((v) => v / mx); o.userData.dfT?.dispose(); const T = new THREE.DataTexture(px, nx * 2, ny, THREE.RGBAFormat, THREE.HalfFloatType); T.minFilter = T.magFilter = THREE.LinearFilter; T.needsUpdate = true; o.userData.dfT = T;
+      // junto a uma parede, o lado de lá não conta para a luz indireta: senão as sondas entre a cortina e a janela enchiam a sala de luz
+      let out = 0; if (poly) { let near = 9, cx = 0, cy = 0; poly.forEach(([x0, y0], i) => { const [x1, y1] = poly[(i + 1) % poly.length], l = Math.hypot(x1 - x0, y1 - y0) || 1; cx += x0 / poly.length; cy += y0 / poly.length; const h = Math.max(0, Math.min(1, ((b.x - x0) * (x1 - x0) + (b.y - y0) * (y1 - y0)) / (l * l))); near = Math.min(near, Math.hypot(b.x - x0 - h * (x1 - x0), b.y - y0 - h * (y1 - y0))); }); if (near < 0.7) out = (cx - b.x) * b.nrm[0] + (cy - b.y) * b.nrm[1] > 0 ? -1 : 1; }
+      for (const c of ms) { const u = c.material.userData.dfu; u.dfMap.value = T; u.dfOn.value = 1; u.dfOut.value = out; u.dfC.value.set(b.x, b.y, b.u[0], b.u[1]); u.dfS.value.set(b.w, b.z0, b.h, nx); }
+    }
+  }
   const batSig = (m) => m.sets.map((s) => `${s.id}${s.piece}${s.x},${s.y},${s.rot},${s.w},${s.d},${s.z0},${s.z1},${s.col}${s.mat}${s.parts ? partsId(s.parts) : ''}`).join('|');
   const unbatch = () => { clearTimeout(batT); bat?.free(); bat = null; batKey = ''; };
   function rebatch() { if (bat || gone || mode !== 'live' || drag || !model || model.sets.length < 12) return; const L = []; for (const [k, o] of objs) if (k.startsWith('set:')) L.push(o); try { bat = makeBatches(L, (m) => { const q = m.clone(); if (m.customProgramCacheKey?.().startsWith('sala')) reflectRoom(q); return q; }); batKey = batSig(model); scene.add(bat.root); if (edit) fadeWalls(); host.dataset.blocos = bat.count; } catch (e) { console.warn('blocos:', e?.message || e); unbatch(); } }
@@ -395,9 +420,9 @@ export async function create3d(host, { onStatus = () => {}, edit = false, lite =
   function capture(env, k, fn, coarse) {
     const back = [() => showMirrors(true)]; showMirrors(false); const rough = coarse && bat?.coarse;
     if (rough) { rough.visible = true; const l = bat.parts; l.forEach((c) => { c.visible = false; }); back.push(() => { rough.visible = false; l.forEach((c) => { c.visible = true; }); }); }
-    else if (bat) for (const c of bat.parts) if (c.userData.fade) { const q = c.material, a = q.opacity, w = q.depthWrite; q.opacity = 1; q.depthWrite = true; back.push(() => { q.opacity = a; q.depthWrite = w; }); } const hide = (o) => { if (o?.visible) { o.visible = false; back.push(() => { o.visible = true; }); } }; for (const [k, o] of objs) { if (/^(bc|grid|fr|pole|cam|cone|ico)/.test(k)) hide(o); if (coarse && o.userData?.tiny) hide(o); else if (rough && k.startsWith('set:')) { if (o.userData.px) { const px = o.userData.px; if (px.material.emissive.getHex()) { px.material.emissiveIntensity = (model.Ereq || 0) / Math.PI; px.visible = true; back.push(() => { px.visible = false; }); } } else o.children.forEach((c) => { if (c.isMesh && !c.material.userData.glow) hide(c); }); if (o.isMesh) hide(o); } else if (coarse && o.userData?.px) { const px = o.userData.px, ks = o.children.filter((c) => c !== px && c.visible); px.material.emissiveIntensity = (model.Ereq || 0) / Math.PI; ks.forEach((c) => { c.visible = false; }); px.visible = true; back.push(() => { px.visible = false; ks.forEach((c) => { c.visible = true; }); }); } for (const g of o.userData?.ghost || []) { const a = g.opacity, w = g.depthWrite; g.opacity = 1; g.depthWrite = true; back.push(() => { g.opacity = a; g.depthWrite = w; }); } } hide(giz);
+    else if (bat) for (const c of bat.parts) if (c.userData.fade) { const q = c.material, a = q.opacity, w = q.depthWrite; q.opacity = 1; q.depthWrite = true; back.push(() => { q.opacity = a; q.depthWrite = w; }); } const hide = (o) => { if (o?.visible) { o.visible = false; back.push(() => { o.visible = true; }); } }; for (const [k, o] of objs) { if (/^(bc|grid|fr|pole|cam|cone|ico)/.test(k)) hide(o); if (coarse && o.userData?.tiny) hide(o); else if (rough && k.startsWith('set:')) { if (o.userData.px) { const px = o.userData.px; if (px.material.emissive.getHex()) { px.material.emissiveIntensity = (model.Ereq || 0) / Math.PI; px.visible = true; back.push(() => { px.visible = false; }); } } else o.children.forEach((c) => { if (c.isMesh && !c.material.userData.glow && !c.material.userData.df) hide(c); }); if (o.isMesh && !o.material.userData?.df) hide(o); } else if (coarse && o.userData?.px) { const px = o.userData.px, ks = o.children.filter((c) => c !== px && c.visible); px.material.emissiveIntensity = (model.Ereq || 0) / Math.PI; ks.forEach((c) => { c.visible = false; }); px.visible = true; back.push(() => { px.visible = false; ks.forEach((c) => { c.visible = true; }); }); } for (const g of o.userData?.ghost || []) { const a = g.opacity, w = g.depthWrite; g.opacity = 1; g.depthWrite = true; back.push(() => { g.opacity = a; g.depthWrite = w; }); } } hide(giz);
     const e0 = scene.environment, k0 = scene.environmentIntensity, b0 = scene.background, i0 = scene.backgroundIntensity, t = renderer.toneMapping; scene.environment = env; scene.environmentIntensity = k; renderer.toneMapping = THREE.NoToneMapping; if (lit0.sky) { [scene.background, scene.backgroundIntensity] = lit0.sky; }
-    try { fn(); } finally { scene.environment = e0; scene.environmentIntensity = k0; scene.background = b0; scene.backgroundIntensity = i0; renderer.toneMapping = t; back.forEach((f) => f()); }
+    clothCap.value = coarse ? 1 : 0; try { fn(); } finally { clothCap.value = 0; scene.environment = e0; scene.environmentIntensity = k0; scene.background = b0; scene.backgroundIntensity = i0; renderer.toneMapping = t; back.forEach((f) => f()); }
   }
   // parada a imagem, junta-se a sombra de contacto (debaixo dos móveis, nos cantos)
   let ao = null, aoT = 0;
@@ -601,13 +626,14 @@ export async function create3d(host, { onStatus = () => {}, edit = false, lite =
     mode = 'render'; renderSig = lastSig;
     for (const [k, o] of objs) if (/^(sb|ab):/.test(k) || (edit && /^(bc|grid|fr|work):?/.test(k))) { o.userData.hid = true; o.visible = false; } if (edit) { giz.visible = false; labelsBox.hidden = true; } // o corpo dos projetores fica de fora: juntar ou mudar uma luz não obriga a preparar a sala outra vez
     // fontes grandes redondas e sem os rebatedores de mentira: no render a luz ressalta mesmo
-    for (const o of objs.values()) { if (o.userData?.fake) o.visible = false; if (o.userData?.full) o.intensity = o.userData.full; if (o.isRectAreaLight && o.userData.circ) { o.isCircular = true; o.intensity = o.userData.I / (o.width * o.height * (Math.PI / 4)); } }
+    for (const o of objs.values()) { if (o.userData?.cort) o.visible = true; if (o.userData?.fake) o.visible = false; if (o.userData?.full) o.intensity = o.userData.full; if (o.isRectAreaLight && o.userData.circ) { o.isCircular = true; o.intensity = o.userData.I / (o.width * o.height * (Math.PI / 4)); } }
     if (!pt) { pt = new PT.WebGLPathTracer(renderer); pt.renderDelay = 0; pt.minSamples = 1; pt.fadeDuration = 0; pt.bounces = 5; pt.tiles.set(2, 2); pt.filterGlossyFactor = 0.5; clean = new PT.DenoiseMaterial();
       // pontos soltos, muito mais claros ou mais escuros do que tudo à volta, são ruído: puxam-se para os vizinhos antes de alisar
       { const A = 'centrPx.rgb *= centrPx.a;', f = clean.fragmentShader; if (f.includes(A)) clean.fragmentShader = f.replace(A, `${A}
         { vec2 px = 1.0 / vec2( textureSize( tex, 0 ) ); float hi = -1.0, h2 = -1.0, lo = 1e9, l2 = 1e9; vec3 k = vec3( 0.2126, 0.7152, 0.0722 );
           for ( float j = -1.0; j <= 1.0; j ++ ) for ( float i = -1.0; i <= 1.0; i ++ ) { if ( i == 0.0 && j == 0.0 ) continue; vec4 q = texture2D( tex, uv + vec2( i, j ) * px ); float v = dot( q.rgb * q.a, k ); if ( v > hi ) { h2 = hi; hi = v; } else if ( v > h2 ) h2 = v; if ( v < lo ) { l2 = lo; lo = v; } else if ( v < l2 ) l2 = v; }
           float c = dot( centrPx.rgb, k ); if ( c > h2 ) centrPx.rgb *= h2 / max( c, 1e-6 ); else if ( c < l2 ) centrPx.rgb = c > 1e-5 ? centrPx.rgb * ( l2 / c ) : vec3( l2 ); }`); } pt.renderToCanvasCallback = (tg, r, quad) => { const n = pt.samples, m0 = quad.material; if (n < 2) { const a = r.autoClear; r.autoClear = false; quad.render(r); r.autoClear = a; return; } clean.map = tg.texture; clean.sigma = Math.max(1.2, 5 - n / 60); clean.threshold = Math.max(0.02, Math.min(0.28, 0.9 / Math.sqrt(n)) * (model?.Ereq || 100) / Math.PI * 0.35); clean.kSigma = 1; quad.material = clean; quad.render(r); quad.material = m0; }; }
+    if (!pt.cloth && (model.bounces || []).some((b) => b.kind === 'cortina')) { pt.cloth = true; scatterCloth(pt); } // só com cortinas: o resto das salas fica com o programa de sempre
     clearTimeout(probeT); if (scene.environment !== skyTex) scene.environment = null; // nem a luz de trabalho nem os reflexos por alto entram no render
     glass(true); showMirrors(false); showPads(false); if (bat) bat.root.visible = false;
     // só mudaram as luzes ou a câmara: a geometria que o Render já preparou continua a servir
@@ -628,12 +654,33 @@ export async function create3d(host, { onStatus = () => {}, edit = false, lite =
     };
     ptRaf = requestAnimationFrame(step);
   }
+  // o Render só conhece vidro; para as cortinas junta-se-lhe um tecido que espalha: a luz sai do outro lado em todas as direções
+  function scatterCloth(p) {
+    const m = p._pathTracer?.material; if (!m) return; let f = m.fragmentShader, ok = true; const sw = (a, b) => { if (f.split(a).length !== 2) { ok = false; console.warn('cortinas no Render:', a.slice(0, 60), f.split(a).length - 1); return; } f = f.replace(a, () => b); };
+    const isC = 'surf.thinFilm && surf.transmission > 0.0 && surf.eta > 0.97';
+    const T = 'vec3( pow( surf.color.r, 0.6 ), pow( surf.color.g, 0.6 ), pow( surf.color.b, 0.6 ) )';
+    sw('// reverted to previous to transmission. The above was causing black pixels', `if ( ${isC} ) { vec3 tc = ${T}; tc /= max( max( tc.r, tc.g ), max( tc.b, 0.001 ) ); color = surf.transmission * tc * abs( wi.z ) / PI; return abs( wi.z ) / PI; }`);
+    sw('vec3 halfVector = normalize( vec3( 0.0, 0.0, 1.0 ) + sampleSphere( rand2( 13 ) ) * roughness );', `if ( ${isC} ) { vec3 cd = sampleSphere( rand2( 13 ) ); cd.z -= 1.0; cd = normalize( cd ); cd.z = min( cd.z, -0.0001 ); return cd; }\nvec3 halfVector = normalize( vec3( 0.0, 0.0, 1.0 ) + sampleSphere( rand2( 13 ) ) * roughness );`);
+    sw('// uniformly pick a light or environment map', `bool cloth = ${isC};`);
+    f = f.replace(/(dot\( surf\.faceNormal, (?:lightRec\.direction|envDirection) \) < 0\.0);(\s+if \( isSampleBelowSurface) \)/g, '$1;$2 && ! cloth )');
+    sw('lightRay.origin = rayOrigin;', 'lightRay.origin = rayOrigin + ( cloth ? surf.faceNormal * sign( dot( surf.faceNormal, lightRec.direction ) ) * 0.001 : vec3( 0.0 ) );');
+    sw('envRay.origin = rayOrigin;', 'envRay.origin = rayOrigin + ( cloth ? surf.faceNormal * sign( dot( surf.faceNormal, envDirection ) ) * 0.001 : vec3( 0.0 ) );');
+    // por onde a luz passa a direito: só a parte que o tecido não espalha
+    sw('if ( ! material.castShadow && isShadowRay ) {', 'if ( material.thinFilm && material.transmission > 0.0 && material.ior < 1.03 ) { if ( surfaceHit.side == - 1.0 && material.side != 0.0 ) continue; if ( material.transparent && material.opacity < rand( 10 ) ) continue; result = true; break; }\nif ( ! material.castShadow && isShadowRay ) {');
+    sw('bool isBelowSurface = ! surf.volumeParticle && dot( scatterRec.direction, surf.faceNormal ) < 0.0;', `bool isBelowSurface = ! surf.volumeParticle && dot( scatterRec.direction, surf.faceNormal ) < 0.0; if ( ${isC} ) state.transmissiveRay = false;`);
+    // só a câmara vê a luz atravessar; para o resto da sala a cortina já conta como fonte (cl:), que converge muito mais depressa
+    sw('scatterRec = bsdfSample( - ray.direction, surf );', `if ( clothOff && ${isC} ) { surf.color *= 1.0 - surf.transmission; surf.transmission = 0.0; } scatterRec = bsdfSample( - ray.direction, surf );`);
+    sw('gl_FragColor.rgb += directLightContribution( - ray.direction, surf, state, hitPoint );', `gl_FragColor.rgb += directLightContribution( - ray.direction, surf, state, hitPoint ); if ( ! isBelowSurface || ( ${isC} ) ) clothOff = true;`);
+    sw('RenderState state = initRenderState();', 'RenderState state = initRenderState(); bool clothOff = false;');
+    if (ok) { m.fragmentShader = f; m.needsUpdate = true; } else console.warn('cortinas no Render: o programa mudou, ficam sem espalhar');
+  }
   // o vidro transparente é a fingir ao vivo e a sério no render
-  const glass = (on) => { for (const o of objs.values()) o.traverse?.((c) => { const q = c.material; if (!q?.userData?.tr) return; q.transmission = on ? q.userData.tr : 0; q.opacity = on ? 1 : 0.22; q.transparent = !on; q.needsUpdate = true; }); };
+  const glass = (on) => { for (const o of objs.values()) o.traverse?.((c) => { const q = c.material, f = q?.userData?.df; if (f) { // cortina: uma película que espalha (o Render reconhece-a pelo índice 1)
+    q.transmission = on ? f.T * (1 - f.d) / (1 - f.T * f.d) : 0; q.ior = on ? 1 : 1.5; q.color.copy(q.userData.col0); if (!on) q.color.multiplyScalar(1 - f.T); q.opacity = on ? 1 - f.T * f.d : 1; q.transparent = on && f.d > 0; q.needsUpdate = true; return; } if (!q?.userData?.tr) return; q.transmission = on ? q.userData.tr : 0; q.opacity = on ? 1 : 0.22; q.transparent = !on; q.needsUpdate = true; }); };
   function stopRender(changed) {
     cancelAnimationFrame(ptRaf); if (mode !== 'render') return; mode = 'live'; glass(false); showMirrors(true); showPads(true); if (bat) bat.root.visible = true; rep = true; if (probeTex) { scene.environment = probeTex.texture; scene.environmentIntensity = 1; } else if (workEnv) scene.environment = studio;
     for (const o of objs.values()) if (o.userData.hid) { o.visible = true; delete o.userData.hid; } if (edit) { giz.visible = true; labelsBox.hidden = false; }
-    for (const o of objs.values()) { if (o.userData?.fake) o.visible = true; if (o.userData?.full) o.intensity = o.userData.full * 0.16; if (o.isRectAreaLight && o.userData.circ) { o.isCircular = false; o.intensity = o.userData.I / (o.width * o.height); } }
+    for (const o of objs.values()) { if (o.userData?.cort) o.visible = o.userData.live; if (o.userData?.fake) o.visible = true; if (o.userData?.full) o.intensity = o.userData.full * 0.16; if (o.isRectAreaLight && o.userData.circ) { o.isCircular = false; o.intensity = o.userData.I / (o.width * o.height); } }
     onStatus({ mode: 'live', changed: !!changed });
     if (pending || giArgs?.again) { pending = false; sync(); } else draw();
   }

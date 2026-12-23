@@ -23,10 +23,15 @@ export const MATS = {
   espinha: { l: 'Parquet em espinha', col: '#8a5434', r: 0.5, cc: [0.5, 0.25], b: 0.5 }, estuque: { l: 'Parede marmoreada (esponjado)', col: '#e6cf8e', r: 0.9, b: 0.3 },
   azulejo: { l: 'Azulejo metro', col: '#efebe2', r: 0.3, cc: [1, 0.05], b: 1.2 }, ceramica: { l: 'Tijoleira / mosaico', col: '#8a4a30', r: 0.5, cc: [0.35, 0.25], b: 1.2 }, porcelana: { l: 'Porcelana / louça', col: '#f3f1ec', r: 0.3, cc: [1, 0.04] }, tijolo: { l: 'Tijolo à vista', col: '#a5583c', r: 0.95, b: 5 }, betao: { l: 'Betão', col: '#9a9a97', r: 0.88, b: 0.8 },
   pedra: { l: 'Mármore polido', col: '#e9e6e0', r: 0.16, cc: [0.6, 0.05] }, granito: { l: 'Granito polido', col: '#6b6a68', r: 0.2, cc: [0.6, 0.06] }, pedra_bruta: { l: 'Pedra rústica', col: '#a39a8b', r: 0.95, b: 9 },
-  tecido: { l: 'Tecido', col: '#8d8578', r: 1, sh: 0.4, b: 0.5 }, veludo: { l: 'Veludo', col: '#6b2f3a', r: 0.95, sh: 1 }, couro: { l: 'Couro', col: '#6a3f26', r: 0.48, cc: [0.25, 0.4], b: 0.5 }, palhinha: { l: 'Palhinha / vime', col: '#c9a870', r: 0.75, b: 2 }, papel: { l: 'Papel / abajur', col: '#efe3c8', r: 0.95, sh: 0.2 },
+  tecido: { l: 'Tecido', col: '#8d8578', r: 1, sh: 0.4, b: 0.5 }, voile: { l: 'Cortina muito fina (voile)', col: '#f1eee7', r: 1, df: { T: 0.6, d: 0.35 } }, cortina_fina: { l: 'Cortina translúcida (difunde)', col: '#e9e3d6', r: 1, df: { T: 0.35, d: 0.03 } }, cortina_densa: { l: 'Cortina grossa (passa pouca luz)', col: '#cfc6b4', r: 1, df: { T: 0.1, d: 0 } }, blackout: { l: 'Cortina opaca (blackout)', col: '#8f8b84', r: 1, sh: 0.2, b: 0.4 },
+  veludo: { l: 'Veludo', col: '#6b2f3a', r: 0.95, sh: 1 }, couro: { l: 'Couro', col: '#6a3f26', r: 0.48, cc: [0.25, 0.4], b: 0.5 }, palhinha: { l: 'Palhinha / vime', col: '#c9a870', r: 0.75, b: 2 }, papel: { l: 'Papel / abajur', col: '#efe3c8', r: 0.95, sh: 0.2 },
   metal: { l: 'Metal / inox escovado', col: '#b9b9b6', r: 0.34, m: 1, b: 0.05 }, latao: { l: 'Latão', col: '#c9a04e', r: 0.24, m: 1 }, cromado: { l: 'Cromado', col: '#d9dadb', r: 0.05, m: 1 }, ferro: { l: 'Ferro preto', col: '#26262a', r: 0.55, m: 0.7, b: 0.3 }, espelho: { l: 'Espelho', col: '#f2f4f4', r: 0.015, m: 1 },
   plastico: { l: 'Plástico', col: '#2a2a2c', r: 0.42 }, vidro: { l: 'Vidro preto / lacado', col: '#131315', r: 0.05, cc: [1, 0.03] }, vidro_claro: { l: 'Vidro transparente', col: '#f4faf8', r: 0.02, tr: 0.95 },
 };
+// cortinas: df = quanto da luz passa (T) e que parte passa sem se espalhar (d)
+export const CURTAINS = ['voile', 'cortina_fina', 'cortina_densa', 'blackout'];
+export const clothOf = (it) => { const q = Array.isArray(it.parts) && it.parts.length ? it.parts.find((p) => MATS[p.mat]?.df) : MATS[it.mat]?.df ? it : null; return q ? { ...MATS[q.mat].df, col: q.col || MATS[q.mat].col } : null; };
+export const isCurtain = (it) => it.kind === 'set' && !!((it.parts || [it]).some((p) => CURTAINS.includes(p.mat)) || (/cortin|voile|reposteiro|estore/i.test(it.name || '') && (it.parts || []).some((p) => p.mat === 'tecido' && p.f === 'placa')));
 export const FLOORS = ['ceramica', 'soalho', 'espinha', 'madeira', 'betao', 'pedra', 'granito', 'pedra_bruta', 'tecido', 'tinta'];
 // Contorno interior da sala, a partir das paredes seguidas umas às outras; null se não fecharem
 export function floorPoly(sets) {

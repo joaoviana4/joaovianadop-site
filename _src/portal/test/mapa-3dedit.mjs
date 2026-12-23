@@ -63,7 +63,7 @@ const h3 = async () => pg.locator('.lm-props h3').first().innerText();
 ok(/L1/.test(await h3()), `clicar no rótulo escolhe a luz: ${await h3()}`);
 ok(await pg.locator('.v3-lab.sel').count() === 1, 'a luz escolhida fica marcada');
 // arrastar o rótulo move a luz no chão (mantém a altura)
-q = await labAt('L1'); await pg.mouse.move(q.x, q.y); await pg.mouse.down(); await pg.mouse.move(q.x + 60, q.y + 10, { steps: 6 }); await pg.mouse.up(); await pg.waitForTimeout(1200);
+q = await labAt('L1'); await pg.mouse.move(q.x, q.y); await pg.mouse.down(); await pg.mouse.move(q.x + 60, q.y + 10, { steps: 6 }); await pg.mouse.up(); await pg.waitForTimeout(400); for (let i = 0; i < 60 && !lastSave().length; i++) await pg.waitForTimeout(100);
 let L1 = lastSave().find((i) => i.id === 'l1'); ok(L1 && Math.hypot(L1.x - -2.2, L1.y - -1.4) > 0.15 && L1.height === 2.2, `arrastar move a luz: x ${L1?.x}, y ${L1?.y}, altura ${L1?.height}`);
 const x1 = L1?.x;
 // G: mover com o rato; clique confirma (o rato fica no meio da vista)

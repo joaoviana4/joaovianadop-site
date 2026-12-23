@@ -22,7 +22,7 @@ export function makeBatches(objs, reclone) {
   for (const o of objs) {
     o.updateMatrixWorld(true); const f = o.userData.fade, fk = f ? `${f.x.toFixed(2)},${f.y.toFixed(2)},${f.n.join()}` : o.userData.ghost ? 'x' : ''; const px = o.userData.px, tiny = o.userData.tiny;
     o.traverse((c) => {
-      if (!c.isMesh || c === px || c.userData.refl) return; const m = c.material; if (m.userData.tr || m.userData.glow || !m.color || !c.geometry.attributes.normal) return;
+      if (!c.isMesh || c === px || c.userData.refl) return; const m = c.material; if (m.userData.tr || m.userData.df || m.userData.glow || !m.color || !c.geometry.attributes.normal) return;
       const e = { geo: c.geometry, mat: c.matrixWorld.clone(), col: m.color }; if (!px && !tiny) rough.push(e); if (fk === 'x') return; // meio transparente por si: fica sozinha
       const k = `${m.userData.id || `r${m.roughness.toFixed(2)}`}|${m.side}|${c.castShadow ? 1 : 0}|${fk}`; (by.get(k) || by.set(k, { l: [], m, cast: c.castShadow, f }).get(k)).l.push(e); hidden.push(c);
     });

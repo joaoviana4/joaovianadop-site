@@ -36,6 +36,7 @@ const DRAW = {
   veludo: [0.6, 0.6, () => { const a = noise(7, 7), b = noise(90, 90); return (x, y) => 0.95 - a(x, y) * 0.12 - b(x, y) * 0.06; }],
   tecido: [0.32, 0.32, () => { const n = noise(18, 18); return (x, y) => 0.9 + 0.05 * Math.sin((x / N) * Math.PI * 128) + 0.05 * Math.sin((y / N) * Math.PI * 128) - n(x, y) * 0.12; }],
 };
+for (const k of ['voile', 'cortina_fina', 'cortina_densa', 'blackout']) DRAW[k] = DRAW.tecido;
 const tex = new Map();
 function texture(id) {
   if (!DRAW[id]) return null; if (tex.has(id)) return tex.get(id);
@@ -48,12 +49,18 @@ function texture(id) {
 // reflexos da própria sala: a vista a partir do meio dela (view3d.js), corrigida para as paredes estarem no sítio certo
 export const roomBox = { rbOn: { value: 0 }, rbMin: { value: new THREE.Vector3() }, rbMax: { value: new THREE.Vector3() }, rbPos: { value: new THREE.Vector3() } };
 const CHUNK = THREE.ShaderChunk.envmap_physical_pars_fragment.replace(/(reflectVec = \w+\( reflectVec, viewMatrix \);)/, '$1\n reflectVec = rbFix( reflectVec );');
+export const clothCap = { value: 0 }; // 1 enquanto as sondas da luz indireta olham para a sala
 export function reflectRoom(m) {
   m.onBeforeCompile = (s) => { Object.assign(s.uniforms, roomBox); s.fragmentShader = s.fragmentShader.replace('#include <envmap_physical_pars_fragment>', `uniform float rbOn; uniform vec3 rbMin; uniform vec3 rbMax; uniform vec3 rbPos;
 vec3 rbFix( vec3 d ) { if ( rbOn < 0.5 ) return d; vec3 p = ( inverse( viewMatrix ) * vec4( - vViewPosition, 1.0 ) ).xyz; if ( any( lessThan( p, rbMin - 0.3 ) ) || any( greaterThan( p, rbMax + 0.3 ) ) ) return d; p = clamp( p, rbMin + 0.01, rbMax - 0.01 ); vec3 t = max( ( rbMax - p ) / d, ( rbMin - p ) / d ); return normalize( p + d * min( min( t.x, t.y ), t.z ) - rbPos ); }
 ${CHUNK}`);
     if (m.userData.tr) s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', 'diffuseColor.a = mix( diffuseColor.a, 0.92, pow( 1.0 - abs( dot( normalize( normal ), normalize( vViewPosition ) ) ), 2.5 ) );\n#include <opaque_fragment>'); // o vidro vê-se pelas bordas
-  }; m.customProgramCacheKey = () => (m.userData.tr ? 'sala-vidro' : 'sala'); return m;
+    // cortina translúcida: a luz que lhe bate de um lado sai espalhada do outro (o quanto, ponto a ponto, vem de photometry.js)
+    if (m.userData.dfu) { Object.assign(s.uniforms, m.userData.dfu); s.fragmentShader = s.fragmentShader.replace('void main() {', 'uniform sampler2D dfMap; uniform float dfOn; uniform vec4 dfC; uniform vec4 dfS; uniform float dfCap; uniform float dfOut;\nvoid main() {').replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+if ( dfOn > 0.5 ) { vec3 dp = ( inverse( viewMatrix ) * vec4( - vViewPosition, 1.0 ) ).xyz; vec3 dn = inverseTransformDirection( normal, viewMatrix ); float ds = dot( dn, vec3( - dfC.w, 0.0, dfC.z ) );
+ vec2 dq = clamp( vec2( ( ( dp.x - dfC.x ) * dfC.z + ( dp.z - dfC.y ) * dfC.w ) / dfS.x + 0.5, ( dp.y - dfS.y ) / dfS.z ), 0.5 / vec2( dfS.w, 16.0 ), 1.0 - 0.5 / vec2( dfS.w, 16.0 ) );
+ dq.x = dq.x * 0.5 + ( ds >= 0.0 ? 0.0 : 0.5 ); totalEmissiveRadiance += texture2D( dfMap, dq ).rgb * ( 0.6 + 0.45 * abs( ds ) ); if ( dfCap > 0.5 && dfOut * ds > 0.0 ) { totalEmissiveRadiance = vec3( 0.0 ); reflectedLight.directDiffuse = reflectedLight.directSpecular = reflectedLight.indirectDiffuse = reflectedLight.indirectSpecular = vec3( 0.0 ); } }`); }
+  }; m.customProgramCacheKey = () => (m.userData.tr ? 'sala-vidro' : m.userData.dfu ? 'sala-cortina' : 'sala'); return m;
 }
 const bumps = new Map();
 function relief(id) {
@@ -68,7 +75,14 @@ export const faded = (q) => Object.assign(q, { transparent: true, blending: THRE
 export function setMaterial(id, col, fallback) {
   const m = MATS[id]; if (!m) { const q = fallback(); if (col) q.color.set(col); return q; } const c = new THREE.Color(col || m.col), rl = relief(id);
   const q = new THREE.MeshPhysicalMaterial({ color: c, map: texture(id), roughness: m.r, metalness: m.m || 0, ...(rl ? { normalMap: rl[0], roughnessMap: rl[1] } : {}), ...(m.cc ? { clearcoat: m.cc[0], clearcoatRoughness: m.cc[1] } : {}), ...(m.sh ? { sheen: m.sh, sheenRoughness: 0.5, sheenColor: c.clone().lerp(new THREE.Color(1, 1, 1), 0.35) } : {}) });
-  if (m.tr) Object.assign(q, { transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false }); else solid(q); q.userData.tr = m.tr || 0; q.userData.id = id; return reflectRoom(q);
+  if (m.tr) Object.assign(q, { transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false }); else solid(q); q.userData.tr = m.tr || 0; q.userData.id = id;
+  if (m.df) { q.userData.df = m.df; q.userData.col0 = c.clone(); q.color.multiplyScalar(1 - m.df.T); q.userData.dfu = { dfMap: { value: null }, dfOn: { value: 0 }, dfC: { value: new THREE.Vector4() }, dfS: { value: new THREE.Vector4(1, 0, 1, 1) }, dfCap: clothCap, dfOut: { value: 0 } }; } return reflectRoom(q);
+}
+// a cor com que a luz sai de uma cortina: a do tecido, mais suave
+export const throughCol = (col) => { const c = new THREE.Color(col); c.r **= 0.6; c.g **= 0.6; c.b **= 0.6; return c.multiplyScalar(1 / Math.max(c.r, c.g, c.b, 1e-3)); };
+// a sombra de um voile: deixa passar uma parte da luz direta (pontos soltos, que a sombra suave mistura)
+export function leaky(mesh, d) {
+  for (const [k, M] of [['customDepthMaterial', THREE.MeshDepthMaterial], ['customDistanceMaterial', THREE.MeshDistanceMaterial]]) { const q = new M(k === 'customDepthMaterial' ? { depthPacking: THREE.RGBADepthPacking } : {}); q.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('void main() {', `void main() { if ( fract( 52.9829189 * fract( dot( floor( gl_FragCoord.xy ), vec2( 0.06711056, 0.00583715 ) ) ) ) < ${d.toFixed(3)} ) discard;`); }; q.customProgramCacheKey = () => `voile${d.toFixed(3)}`; mesh[k] = q; }
 }
 // UV em metros reais, contínuo entre os troços da mesma parede (off = centro do troço)
 export function realUV(geo, id, off = [0, 0, 0]) {

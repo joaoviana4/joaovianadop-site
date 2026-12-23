@@ -8,7 +8,7 @@
 // · Exposição pela fórmula da ASC (fc = 25·T²/(ISO·t)): lux = 269·T²/(ISO·t), mais o ND da câmara.
 // Tudo aproximado — serve para planear e comparar, não substitui o fotómetro no décor.
 
-import { setZ } from './setgeo.js';
+import { setZ, clothOf } from './setgeo.js';
 import { modImpact, fresnelStops, fab, SURF, fixtureFocus, focusCd, spotAngle } from './modifiers.js';
 
 const rad = (d) => (d * Math.PI) / 180;
@@ -103,6 +103,13 @@ export function buildScene(items, { info, G }) {
     }
     if (it.kind === 'set' && BLOCKS.has(it.piece)) occ.push({ id: it.id, type: 'rect', piece: it.piece, x: it.x, y: it.y, c, s: sn, hw: (+it.w || 1) / 2, hh: (+it.h || 0.2) / 2, zTop: it.piece === 'janela' && it.ht == null ? 2.6 : setZ(it)[1], z: setZ(it), t: it.piece === 'janela' ? 0.85 : it.piece === 'vao' ? 1 : 0 });
   }
+  // cortinas: cortam a luz direta e devolvem-na espalhada do outro lado, ponto a ponto (field: lux de cada fonte, de um lado e do outro)
+  for (const it of items) {
+    if (it.kind !== 'set' || it.off) continue; const f = clothOf(it); if (!f) continue;
+    const W = +it.w || 1, D = +it.h || 0.1, a = rad(it.rot || 0) + (W >= D ? 0 : Math.PI / 2), c = Math.cos(a), sn = Math.sin(a), w = Math.max(W, D), [z0, z1] = setZ(it);
+    occ.push({ id: it.id, type: 'seg', x: it.x, y: it.y, ux: c, uy: sn, half: w / 2, z0, z1, t: f.T * f.d + 1e-4 });
+    bounces.push({ id: it.id, kind: 'cortina', x: it.x, y: it.y, z: (z0 + z1) / 2, nrm: [-sn, c, 0], u: [c, sn], z0, z1, A: w * (z1 - z0), w, h: z1 - z0, dp: Math.min(W, D), T: f.T * (1 - f.d), col: f.col });
+  }
   // janelas desenhadas por cima de uma parede: a parede fica com um buraco (vidro do peitoril à padieira) em vez de a tapar
   const openings = [];
   for (const wn of occ.filter((o) => o.piece === 'janela' || o.piece === 'vao')) {
@@ -115,6 +122,11 @@ export function buildScene(items, { info, G }) {
   // luminância de cada lado de cada rebatedor e frame com tela: o rebatedor devolve a luz para o lado de onde vem (ρ·E/π);
   // a tela deixa sair do outro lado a parte espalhada (T·E/π)
   for (const b of bounces) {
+    if (b.kind === 'cortina') {
+      const nx = clamp(Math.round(b.w / 0.12), 4, 24), ny = 16, by = new Map(), E = [0, 0], n = nx * ny;
+      for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const u = ((i + 0.5) / nx - 0.5) * b.w, P = { x: b.x + b.u[0] * u, y: b.y + b.u[1] * u, z: b.z0 + ((j + 0.5) / ny) * b.h }; for (const k of [0, 1]) { const sg = k ? -1 : 1, d = direct(scene, P, null, { skip: b.id, near: 0.02, surface: [b.nrm[0] * sg, b.nrm[1] * sg, 0] }); E[k] += d.E / n; for (const p of d.parts) { let v = by.get(p.id); if (!v) by.set(p.id, (v = [new Float32Array(n), new Float32Array(n)])); v[k][j * nx + i] = p.E; } } }
+      b.E = E; b.L = [(b.T * E[1]) / Math.PI, (b.T * E[0]) / Math.PI]; Object.defineProperty(b, 'field', { value: { nx, ny, by } }); continue;
+    }
     const E = [1, -1].map((sg) => direct(scene, b, null, { skip: b.id, surface: [b.nrm[0] * sg, b.nrm[1] * sg, 0] }).E);
     b.E = E;
     b.L = b.kind === 'bounce' ? [(b.rho * E[0]) / Math.PI, (b.rho * E[1]) / Math.PI] : [(b.T * E[1]) / Math.PI, (b.T * E[0]) / Math.PI];
@@ -148,12 +160,12 @@ function crossSeg(o, ax, ay, az, bx, by, bz) {
   const z = az + (bz - az) * t; return z >= o.z0 && z <= o.z1 ? t : -1;
 }
 // quanto passa de A para B (1 = tudo). Não conta o que está a menos de 20 cm de A (a luz encostada à parede)
-export function passes(scene, ax, ay, az, bx, by, bz, skip) {
+export function passes(scene, ax, ay, az, bx, by, bz, skip, near = 0.2) {
   const len = Math.hypot(bx - ax, by - ay, bz - az) || 1; let k = 1;
   for (const o of scene.occ) {
     if (o.id === skip) continue;
     const t = o.type === 'rect' ? crossRect(o, ax, ay, az, bx, by, bz) : crossSeg(o, ax, ay, az, bx, by, bz);
-    if (t > 0 && t * len > 0.2) { const h = o.holes?.find((q) => Math.abs(o._u - q.u) <= q.half && o._z >= q.z0 && o._z <= q.z1); k *= h ? h.t : o.t; if (k < 0.005) return 0; }
+    if (t > 0 && t * len > near) { const h = o.holes?.find((q) => Math.abs(o._u - q.u) <= q.half && o._z >= q.z0 && o._z <= q.z1); k *= h ? h.t : o.t; if (k < 0.005) return 0; }
   }
   return k;
 }
@@ -161,7 +173,7 @@ export function passes(scene, ax, ay, az, bx, by, bz, skip) {
 // ---------- luz num ponto ----------
 // P = {x, y, z}. f = para onde está virado o fotómetro (vetor unitário, ou null = soma de tudo).
 // surface = normal de uma superfície (para rebatedores: conta o cosseno de incidência e só a frente).
-function direct(scene, P, f, { skip, surface } = {}) {
+function direct(scene, P, f, { skip, surface, near } = {}) {
   const parts = []; let E = 0;
   const add = (id, e, w) => {
     if (!(e > 0)) return;
@@ -174,7 +186,7 @@ function direct(scene, P, f, { skip, surface } = {}) {
     if (s.id === skip) continue;
     if (s.kind === 'sun') {
       const w = [-s.r[0], -s.r[1], -s.r[2]];
-      let k = passes(scene, P.x, P.y, P.z, P.x + w[0] * 60, P.y + w[1] * 60, P.z + w[2] * 60, skip);
+      let k = passes(scene, P.x, P.y, P.z, P.x + w[0] * 60, P.y + w[1] * 60, P.z + w[2] * 60, skip, near);
       // interior: há teto, o sol só chega por uma janela
       if (k && s.indoor && !(scene.openings || []).some((op) => crossOpening(op, P.x, P.y, P.z, P.x + w[0] * 60, P.y + w[1] * 60, P.z + w[2] * 60))) k = 0;
       add(s.id, s.E * k, w); continue;
@@ -182,7 +194,7 @@ function direct(scene, P, f, { skip, surface } = {}) {
     if (s.kind === 'sky') {
       const dx = s.x - P.x, dy = s.y - P.y, dz = 1.2, r = Math.hypot(dx, dy, dz) || 1;
       const k = passes(scene, P.x, P.y, P.z, s.x, s.y, P.z, skip);
-      add(s.id, s.E * Math.max(0.15, k), [dx / r, dy / r, dz / r]); continue;
+      add(s.id, s.E * Math.max(near ? 0 : 0.15, k), [dx / r, dy / r, dz / r]); continue;
     }
     const vx = P.x - s.x, vy = P.y - s.y, vz = P.z - s.z, r = Math.hypot(vx, vy, vz) || 1e-6;
     const u = [vx / r, vy / r, vz / r];
