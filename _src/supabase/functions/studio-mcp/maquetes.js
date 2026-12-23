@@ -55,6 +55,7 @@ Não consegues ver quanto uso resta na conta da pessoa: diz-lho, e se ela tiver 
 - cantos interiores, seguidos; recortes e pilares nos cantos são só mais cantos.
 - Uma bancada = um móvel (corpo, lacado) + outro fino por cima (tampo, 0.04, madeira/pedra). Armários de cima: base 1.4–1.5. Frentes de forno ou máquina: móvel fino (0.02) encostado à frente. Azulejo de parede: móvel de 0.012 com material azulejo. Candeeiros de teto: base = altura a que estão.
 - Mede ou marca os móveis grandes; os pequenos podem ir a olho. Ignora pessoas e tralha.
+- Antes de modelar, faz numa só mensagem as perguntas que mudam a luz e que as fotos ou o vídeo não respondem. Só as que fazem falta, no máximo quatro: há janela atrás das cortinas ou dos estores (e que tamanho tem)? Para que lado dá, ou a que horas entra lá sol? A cortina deixa passar luz ou tapa quase tudo? Há candeeiros ou luzes de teto que não se veem ou estão apagados? Se a pessoa não souber, segue sem isso e diz no fim o que assumiste. Nunca inventes uma janela nem uma parede cega atrás de uma cortina.
 - Não ponhas câmaras no mapa: os ângulos das fotos ou do vídeo servem só para medir. A pessoa põe as câmaras dela.
 - Móveis que contam para a imagem (os que a câmara vê de perto, candeeiros, camas, cadeiras) ficam muito melhor modelados por partes: lê guia_aderecos. Os outros podem ficar em blocos.
 - cor (#rrggbb) e material pelas fotos, descontando a cor da luz. Materiais: ${Object.entries(MATS).map(([k, v]) => `${k} (${v.l})`).join(', ')}. Tipos de móvel: ${TIPOS.join(', ')}.
