@@ -19,24 +19,31 @@ form,.st{max-width:380px}label{display:block;font-size:19px;margin:0 0 5px;color
 input{width:100%;font:inherit;font-size:20px;color:#f4ead2;background:#0d1426;border:1px solid #4b5068;padding:12px 14px;margin:0 0 18px;border-radius:0}input:focus-visible{outline:2px solid #c79a52;outline-offset:1px}
 button{font:inherit;font-size:21px;color:#12100a;background:#dcb469;border:0;padding:13px 34px;cursor:pointer;margin-top:4px}button:hover{background:#edc980}button:focus-visible{outline:2px solid #f4ead2;outline-offset:3px}button:disabled{opacity:.6;cursor:default}
 #erro{font-size:19px;color:#ffb59a;margin:0 0 18px;line-height:1.35}.nota{font-size:18px;color:#a9a08c;margin:20px 0 0}.st{font-size:21px;color:#cfc4aa}
-#barra{height:2px;background:#2a3047;margin-top:16px}#barra i{display:block;height:100%;background:#dcb469;transform:scaleX(0);transform-origin:left;transition:transform .25s}
+#carrega{position:fixed;inset:0;z-index:50;background:#000;overflow:hidden;transition:opacity .95s;user-select:none;cursor:default}#carrega.sai{opacity:0;pointer-events:none}
+#carrega .plano{position:absolute;inset:0;margin:auto;width:min(100vw,238.8dvh);height:min(100dvh,41.875vw)}#carrega video,#carrega svg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}#carrega video{opacity:0;transition:opacity .7s}#carrega.ja video{opacity:1}#carrega svg{overflow:visible}
+#carrega .marca{transform-origin:960px 640px;transition:transform 2.4s cubic-bezier(.3,0,.2,1)}#carrega.cheia .marca{transform:scale(1.2)}
+#carrega .tr path{fill:none;stroke:#ffe8b2;stroke-width:1.9;stroke-linecap:round;stroke-dasharray:1 2;stroke-dashoffset:var(--f,1);visibility:hidden}#carrega .tr.on path{visibility:visible}#carrega .tr .h{stroke:#ffc86e;stroke-width:8;stroke-opacity:.15}
+#carrega .es .b{fill:#ffe2aa;opacity:.4}#carrega .es .ac{opacity:0;transform:scale(2.4);transition:opacity .25s,transform 1.1s cubic-bezier(.1,.7,.3,1)}#carrega .es .ac path{fill:#fff6df}#carrega .es.on .ac{opacity:1;transform:none}#carrega.cheia .tr .h{stroke-opacity:.4;transition:stroke-opacity .6s}
+#carrega text{font:400 88px UrsaCaps,serif;letter-spacing:.09em;stroke-linejoin:round}#carrega .ap{fill:#544230;stroke:#060404;stroke-width:7;stroke-opacity:.3;paint-order:stroke}#carrega .ha{fill:#ffb254;stroke:#ffb254;stroke-width:9;stroke-opacity:0;fill-opacity:0}#carrega .ou{fill:url(#to);fill-opacity:0}
+#carrega p{position:absolute;z-index:2;right:max(3.4vw,26px);bottom:max(3.2vh,20px);margin:0;font-size:clamp(17px,1.2vw,22px);color:#cfc4aa;text-shadow:0 1px 8px #000;display:flex;gap:18px;align-items:baseline}#carrega p b{font:400 1em UrsaCaps,serif;color:#f6d68d;min-width:3.2em;text-align:right;font-variant-numeric:tabular-nums}
+@media(max-aspect-ratio:1/1){#carrega .plano{width:100vw;height:100dvh}#carrega svg{height:auto;inset:auto 0 12dvh;width:220vw;left:-60vw}}
 #falha p{margin:0 0 18px;line-height:1.4}#fq{color:#f2e4c4;font-size:25px}#falha #ft{font-size:15px;opacity:.6;margin:22px 0 0;user-select:text;overflow-wrap:anywhere}
 @media(max-width:760px){#entrada{grid-template-columns:1fr;align-content:center;gap:34px}#ceu{max-width:300px}}
 </style>
 </head>
 <body>
-<main id="entrada">
+<main id="entrada" style="visibility:hidden">
 <svg id="ceu" viewBox="0 0 560 300" aria-hidden="true"><defs><path id="e" stroke="none" d="M0-9L1.500-1.500L9 0L1.500 1.500L0 9L-1.500 1.500L-9 0L-1.500-1.500Z"/></defs><path d="M520 50L510 142L388 168L350 96ZM350 96L250 98L166 82L48 180"/><use href="#e" x="520" y="50"/><use href="#e" x="510" y="142"/><use href="#e" x="388" y="168"/><use href="#e" x="350" y="96"/><use href="#e" x="250" y="98"/><use href="#e" x="166" y="82"/><use href="#e" x="48" y="180"/></svg>
 <div>
 <h1>Ursa Maior</h1>
 <p class="st" id="espera" role="status">Um momento…</p>
 <form id="form" hidden><p id="erro" role="alert" hidden></p><label for="quem">Email ou utilizador</label><input id="quem" autocomplete="username" autocapitalize="none" spellcheck="false" required><label for="pw">Palavra-passe</label><input id="pw" type="password" autocomplete="current-password" required><button id="ir" type="submit">Entrar</button><p class="nota">É a mesma conta do PØRTAL Studio.</p></form>
 <div class="st" id="falha" role="alert" hidden><p id="fq"></p><p id="fp"></p><button id="outra" type="button">Tentar outra vez</button><p id="ft"></p></div>
-<div class="st" id="carrega" role="status" hidden><span id="msg">A acender as velas</span><div id="barra"><i></i></div></div>
 </div>
 </main>
+<div id="carrega" role="status" hidden></div>
 <div id="jogo"></div>
 <noscript>Esta página precisa de JavaScript.</noscript>
-<script type="module" src="/ursamaior/entrar-08f962516f.js"></script>
+<script type="module" src="/ursamaior/entrar-b8128dde63.js"></script>
 </body>
 </html>
