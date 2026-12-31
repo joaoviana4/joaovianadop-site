@@ -1,6 +1,6 @@
 // Servidor do jogo (Supabase Edge Function "jogo"). As cartas vivem na tabela jogo_cartas, não no código.
 import { createClient } from 'npm:@supabase/supabase-js@2.49.4';
-import { nova, entrar, comecar, agir, vista, simples, esgotou, tempo, Erro } from './motor.js';
+import { nova, entrar, comecar, agir, vista, simples, esgotou, tempo, perguntaAuto, Erro } from './motor.js';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type, apikey, authorization', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
@@ -18,7 +18,7 @@ async function ler(codigo: string) {
 async function baralho(estado: any) {
   const data: any[] = [];
   for (let de = 0; ; de += 1000) { // a base de dados devolve no máximo 1000 de cada vez
-    const { data: d, error } = await db.from('jogo_cartas').select('id,tipo,texto,grupo').order('id').range(de, de + 999);
+    const { data: d, error } = await db.from('jogo_cartas').select('id,tipo,texto,grupo,classe').neq('tipo', 'x').order('id').range(de, de + 999);
     if (error) throw error;
     data.push(...d!);
     if (d!.length < 1000) break;
@@ -61,13 +61,15 @@ Deno.serve(async (req) => {
     }
     if (p.acao === 'ver') {
       const { estado, versao } = await ler(codigo);
-      if (esgotou(estado)) {
-        const r = await mudar(codigo, tempo);
+      // páginas abertas antes desta versão não sabem escolher a pergunta: o jogo escolhe por elas
+      const antiga = !p.cv && estado.fase === 'pergunta';
+      if (esgotou(estado) || antiga) {
+        const r = await mudar(codigo, antiga ? perguntaAuto : tempo);
         return resp({ versao: r.versao, vista: vista(r.estado, token) });
       }
       return resp(versao === p.versao ? { versao } : { versao, vista: vista(estado, token) });
     }
-    const r = await mudar(codigo, async (e) => p.acao === 'comecar' ? comecar(e, token, await baralho(e)) : agir(e, token, p));
+    const r = await mudar(codigo, async (e) => { if (p.acao === 'comecar') comecar(e, token, await baralho(e)); else agir(e, token, p); if (!p.cv) perguntaAuto(e); });
     if (p.acao === 'tirar' && !r.estado.jogadores.some((j: any) => j.token === token)) return resp({ saiu: true });
     return resp({ versao: r.versao, vista: vista(r.estado, token) });
   } catch (err) {
