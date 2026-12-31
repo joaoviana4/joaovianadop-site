@@ -124,3 +124,8 @@
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 /nazare/th/*
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+# jogo Pouca Vergonha: sempre a versão atual, fora dos motores de busca
+/jogo/*
+  Cache-Control: no-cache
+  X-Robots-Tag: noindex, nofollow

@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="pt-PT"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Pouca Vergonha</title>
+<meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#1b3fa0">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Pouca Vergonha"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icone-192.png"><link rel="apple-touch-icon" href="icone-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--azul:#1b3fa0;--fundo:#143184;--mostarda:#ffc72c;--vinho:#3d0a1c;--papel:#fff;--ceu:#cfdcff;--tomate:#e5412d}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{background:var(--azul)}
+body{margin:0;min-height:100dvh;background:var(--azul);color:#fff;font:500 17px/1.35 "Bricolage Grotesque",system-ui,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+#app{max-width:560px;margin:auto;padding:14px 16px 110px}
+h1{font-size:clamp(42px,13vw,72px);line-height:.84;letter-spacing:-.045em;font-weight:800;margin:18px 0 14px;color:var(--mostarda)}
+h2{font-size:21px;line-height:1.2;margin:22px 0 10px;font-weight:700}
+p{margin:0 0 12px}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:0}
+:focus-visible{outline:3px solid var(--mostarda);outline-offset:3px}
+.bt{display:block;width:100%;min-height:54px;padding:12px 18px;border-radius:14px;background:var(--mostarda);color:var(--vinho);font-weight:800;font-size:18px}
+.bt:disabled{background:var(--fundo);color:var(--ceu);cursor:default}
+.bt.sec{background:transparent;color:#fff;box-shadow:inset 0 0 0 2px var(--ceu)}
+label{display:block;font-weight:700;margin:14px 0 6px}
+input,select{width:100%;height:54px;border-radius:14px;border:0;background:#fff;color:var(--vinho);padding:0 16px;font-size:18px;font-weight:700}
+input.cod{text-transform:uppercase;letter-spacing:.3em;font-size:26px}
+.topo{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
+.topo button{background:var(--fundo);border-radius:12px;min-height:44px;padding:8px 14px;font-weight:700}
+.perg{background:var(--mostarda);color:var(--vinho);border-radius:18px;padding:20px 20px 22px;font-size:26px;line-height:1.16;font-weight:800;letter-spacing:-.015em;text-wrap:pretty}
+.perg .vaz{display:inline-block;min-width:3.2em;border-bottom:4px solid var(--vinho);height:.85em}
+.perg u,.frase u{text-decoration-thickness:3px;text-underline-offset:4px}
+.nota{color:var(--ceu);margin:12px 0}
+.lug{display:flex;align-items:center;gap:8px;background:#fff;color:var(--vinho);border-radius:14px;margin-top:8px;padding:6px 6px 6px 14px;min-height:54px;font-weight:700}
+.lug.v{background:transparent;color:var(--ceu);box-shadow:inset 0 0 0 2px var(--ceu);font-weight:500}
+.lug span{flex:1}.lug button{background:#e8edfb;color:var(--vinho);min-width:44px;min-height:44px;border-radius:10px;font-weight:800;padding:0 10px}
+.mao{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.carta{background:#fff;color:var(--vinho);border-radius:14px;padding:14px;min-height:132px;text-align:left;font-weight:700;font-size:17px;line-height:1.2;display:flex;align-items:flex-start;overflow-wrap:anywhere;hyphens:auto}
+.carta.usada{background:var(--fundo);color:var(--ceu);box-shadow:inset 0 0 0 2px var(--ceu)}
+.costas{width:100%;aspect-ratio:3/4;padding:0;border-radius:14px;overflow:hidden;background:var(--mostarda);position:relative}
+.costas svg{width:100%;height:100%;display:block}
+.mesa{display:grid;gap:10px;grid-template-columns:repeat(3,1fr);margin-top:14px}
+.frase{grid-column:1/-1;background:#fff;color:var(--vinho);border-radius:14px;padding:16px;text-align:left;font-weight:700;font-size:19px;line-height:1.22;width:100%}
+.frase.sel{box-shadow:0 0 0 5px var(--tomate)}
+.frase small{display:block;margin-top:8px;font-size:15px;font-weight:500}
+.fundo{position:fixed;left:0;right:0;bottom:0;background:var(--azul);padding:10px 16px calc(12px + env(safe-area-inset-bottom));z-index:2}
+.fundo>*{max-width:528px;margin:auto}
+.pl{list-style:none;padding:0;margin:0}.pl li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 0;border-bottom:1px solid #4767bd;font-weight:700}
+.pl b{font-weight:800;font-size:20px}.pl em{font-style:normal;font-weight:500;color:var(--ceu)}.pl button{background:var(--fundo);min-height:44px;border-radius:10px;padding:0 12px}
+.codigo{font-size:76px;line-height:1;font-weight:800;letter-spacing:.08em;color:var(--mostarda)}
+dialog{border:0;border-radius:20px;background:var(--azul);color:#fff;width:min(92vw,440px);padding:20px;box-shadow:0 0 0 2px var(--ceu)}dialog::backdrop{background:#0a1a4acc}dialog .bt{margin-top:10px}
+#aviso{position:fixed;left:16px;right:16px;top:calc(12px + env(safe-area-inset-top));margin:auto;max-width:480px;background:var(--tomate);border-radius:14px;padding:14px 16px;font-weight:700;z-index:9}#aviso:empty{display:none}
+.inicio{display:grid;grid-template-columns:1fr 104px;align-items:end;gap:14px}.inicio .costas{transform:rotate(7deg);margin-bottom:16px}
+@media(prefers-reduced-motion:no-preference){.nova{animation:vira .28s ease-out}@keyframes vira{from{transform:rotateY(80deg)}}}
+</style></head><body>
+<div id="aviso" role="status"></div><main id="app"></main><dialog id="menu"></dialog>
+<script>
+const API='https://cwdjpcebyhwcdwwwazev.supabase.co/functions/v1/jogo',$=s=>document.querySelector(s),app=$('#app');
+const h=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';'),Mai=s=>s.charAt(0).toUpperCase()+s.slice(1);
+const mem={get(k){try{return localStorage.getItem('pv-'+k)}catch{return null}},set(k,v){try{v==null?localStorage.removeItem('pv-'+k):localStorage.setItem('pv-'+k,v)}catch{}}};
+// Um farol. Só um farol.
+const FAROL='<svg viewBox="0 0 90 120" aria-hidden="true"><rect width="90" height="120" fill="#ffc72c"/><path d="M0 92q11-7 22 0t23 0 23 0 22 0v28H0z" fill="#1b3fa0"/><g stroke="#3d0a1c" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"><path d="M35 90V42h20v48z" fill="#fff"/><path d="M35 53h20v10H35zM35 74h20v10H35z" fill="#e5412d"/><path d="M32 42c-3-6-1-20 13-24 14 4 16 18 13 24q-13 5-26 0z" fill="#ff8f7d"/><path d="M45 18v5M39 35h12" fill="none"/><circle cx="31" cy="93" r="14" fill="#8fa8ec"/><circle cx="59" cy="93" r="14" fill="#8fa8ec"/><path d="M22 84l-4-5M27 81l-2-6M68 84l4-5M63 81l2-6" fill="none"/></g><g stroke="#3d0a1c" stroke-width="2.4" stroke-linecap="round"><path d="M24 24l-9-4M66 24l9-4M22 33H12M68 33h10"/></g></svg>';
+let S={cod:mem.get('cod'),tok:mem.get('tok')},V=null,ver=0,sel=null,ocupado=false,rascunho=null,vistas='',falhas=0,tAviso;
+const aviso=m=>{$('#aviso').textContent=m;clearTimeout(tAviso);tAviso=setTimeout(()=>$('#aviso').textContent='',3800)};
+async function api(b){let r;try{r=await fetch(API,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({codigo:S.cod,token:S.tok,...b}),signal:AbortSignal.timeout(12000)})}catch{throw Error('Sem ligação. Vê a internet e tenta outra vez.')}
+ const j=await r.json().catch(()=>({}));if(!r.ok){const e=Error(j.erro||'O servidor não respondeu.');e.s=r.status;throw e}return j}
+function aceitar(r){if(r.saiu)return sair();if(!r.vista||r.versao<ver)return;if(V&&V.ronda!==r.vista.ronda||V&&V.fase!==r.vista.fase){sel=null;rascunho=null;if(V.fase!==r.vista.fase&&r.vista.fase!=='fim')scrollTo(0,0)}ver=r.versao;V=r.vista;pintar()}
+function sair(m){S={};V=null;ver=0;mem.set('cod',null);mem.set('tok',null);$('#menu').close();pintar();if(m)aviso(m)}
+async function fazer(b){if(ocupado)return;ocupado=true;try{aceitar(await api({ronda:V?.ronda,...b}))}catch(e){aviso(e.message)}finally{ocupado=false}}
+// As cartas escolhidas aparecem logo; o servidor recebe sempre a última versão, uma de cada vez.
+let aEnviar=false;
+async function por(c){rascunho=c;pintar();if(aEnviar)return;aEnviar=true;try{while(rascunho){const x=rascunho,r=await api({acao:'por',ronda:V.ronda,cartas:x});if(rascunho===x)rascunho=null;aceitar(r)}}catch(e){rascunho=null;aviso(e.message);pintar()}finally{aEnviar=false}}
+async function ciclo(){if(S.cod&&S.tok&&!document.hidden&&!ocupado&&!aEnviar){try{const r=await api({acao:'ver',versao:ver});falhas=0;if(S.cod)aceitar(r)}catch(e){if(e.s===400)sair(e.message);else if(++falhas===3)aviso('A tentar ligar outra vez…')}}setTimeout(ciclo,falhas?3000:1300)}
+document.addEventListener('visibilitychange',acordar);let wl;async function acordar(){if(!document.hidden&&V)try{wl=await navigator.wakeLock?.request('screen')}catch{}}
+function frase(p,c){let i=0;if(!p.includes('____'))return h(p)+(c.length?' <u>'+h(Mai(c[0]))+'</u>':'');
+ return p.split('____').map((x,k,a)=>{if(k===a.length-1)return h(x);const t=c[i++],ini=/(^|[.!?]\s*)$/.test(x);return h(x)+(t==null?'<span class="vaz"></span>':'<u>'+h(ini?Mai(t):t)+'</u>')}).join('')}
+const nome=id=>h(V.jogadores.find(j=>j.id===id)?.nome||'Alguém');
+function pintar(){
+ if(!V){if(S.cod&&S.tok){app.innerHTML='<p class="nota">A entrar na sala…</p>';return}
+  const q=(new URLSearchParams(location.search).get('s')||'').toUpperCase().slice(0,4);
+  app.innerHTML=`<div class="inicio"><h1>Pouca<br>Vergonha</h1><div class="costas">${FAROL}</div></div>
+  <label for="n">O teu primeiro nome</label><input id="n" maxlength="16" autocomplete="given-name" value="${h(mem.get('nome'))}">
+  <label for="c">Código da sala</label><input id="c" class="cod" maxlength="4" autocomplete="off" autocapitalize="characters" value="${h(q)}">
+  <p></p><button class="bt" data-a="entrar">Entrar na sala</button>
+  <h2>Ainda não há sala?</h2><label for="m">Ganha quem chegar primeiro a</label><select id="m"><option value="5">5 pontos</option><option value="7" selected>7 pontos</option><option value="10">10 pontos</option><option value="0">Sem fim</option></select>
+  <p></p><button class="bt sec" data-a="criar">Criar sala</button><p class="nota">Para maiores de 18 e para quem não se ofende.</p>`;return}
+ const v=V,juri=v.juri===v.eu,topo=`<div class="topo"><b>${juri?'És o júri':'Júri: '+nome(v.juri)}</b><button data-a="menu">Pontos e sala</button></div>`;let o='',f='';
+ if(v.fase==='espera'){const n=v.jogadores.length;o=`<h2>Código da sala</h2><div class="codigo">${h(S.cod)}</div><p class="nota">Os outros abrem joaovianadop.com/jogo e escrevem este código.</p><button class="bt sec" data-a="partilhar">Partilhar o link</button><h2>Quem está</h2><ul class="pl">${v.jogadores.map(j=>`<li>${h(j.nome)}${j.id===v.eu?'<em>tu</em>':''}</li>`).join('')}</ul>`;
+  f=`<button class="bt" data-a="comecar" ${n<3?'disabled':''}>${n<3?`Faltam ${3-n} para começar`:`Começar com ${n}`}</button>`}
+ else if(v.fase==='jogar'){const out=v.jogadores.filter(j=>j.id!==v.juri),pr=out.filter(j=>j.pronto).length,falta=out.filter(j=>!j.pronto).map(j=>h(j.nome));
+  if(juri){o=topo+`<div class="perg">${frase(v.pergunta,[])}</div><h2>${pr} de ${out.length} já jogaram</h2><p class="nota">${falta.length?'A pensar: '+falta.join(', ')+'.':'Estão todos prontos. Podem mudar de ideias até fechares.'}</p><button class="bt sec" data-a="trocar">Trocar esta pergunta</button>`;
+   f=`<button class="bt" data-a="fechar" ${pr?'':'disabled'}>${falta.length&&pr?'Fechar sem esperar por '+falta.join(', '):'Fechar a ronda'}</button>`}
+  else{const jog=rascunho||v.jogada,t=id=>v.mao.find(c=>c.id===id)?.t;
+   o=topo+`<div class="perg">${frase(v.pergunta,jog.map(t))}</div>`+Array.from({length:v.n},(_,i)=>jog[i]!=null?`<div class="lug"><span>${v.n>1?i+1+'. ':''}${h(Mai(t(jog[i])))}</span>${i?`<button data-a="subir" data-i="${i}" aria-label="Passar para cima">▲</button>`:''}<button data-a="tirarcarta" data-i="${i}">Tirar</button></div>`:`<div class="lug v"><span>${v.n>1?`Escolhe a ${i+1}.ª carta`:'Escolhe uma carta'}</span></div>`).join('')+
+   `<p class="nota">${jog.length===v.n?`Jogada feita. Podes mudar até ${nome(v.juri)} fechar a ronda.`:'Toca numa carta para a jogar.'}</p><div class="mao">${v.mao.map(c=>`<button class="carta ${jog.includes(c.id)?'usada':''}" data-a="carta" data-id="${c.id}" aria-pressed="${jog.includes(c.id)}">${h(Mai(c.t))}</button>`).join('')}</div>`}}
+ else{const fim=v.fase!=='julgar',todas=v.mesa.every(m=>m.aberta);
+  const lin=(m,i)=>m.aberta?`<${juri&&!fim?'button data-a="sel" data-i="'+i+'"':'div'} class="frase ${sel===i||(fim&&i===v.vencedor)?'sel':''} ${vistas.includes(`|${v.ronda}-${i}|`)?'':'nova'}">${frase(v.pergunta,m.cartas)}${m.dono?`<small>${nome(m.dono)}</small>`:''}</${juri&&!fim?'button':'div'}>`:`<button class="costas" data-a="abrir" data-i="${i}" ${juri?'':'disabled'} aria-label="Virar jogada ${i+1}">${FAROL}</button>`;
+  if(fim){const g=v.mesa[v.vencedor];o=topo+`<h2>${v.fase==='fim'?`${nome(g.dono)} ganhou o jogo`:`Ponto para ${nome(g.dono)}`}</h2><div class="mesa">${[v.vencedor,...v.mesa.keys()].filter((x,k)=>k===0||x!==v.vencedor).map(i=>lin(v.mesa[i],i)).join('')}</div><h2>Pontos</h2>${tabela()}`;
+   f=v.fase==='fim'?'<button class="bt" data-a="comecar">Jogar outra vez</button>':'<button class="bt" data-a="seguinte">Próxima ronda</button>'}
+  else{o=topo+`<div class="perg">${frase(v.pergunta,[])}</div><p class="nota">${juri?(todas?'Toca na tua preferida.':'Vira as jogadas uma a uma e lê em voz alta.'):nome(v.juri)+(todas?' está a decidir.':' está a virar as jogadas.')}</p><div class="mesa">${v.mesa.map(lin).join('')}</div>`;
+   if(juri)f=`<button class="bt" data-a="escolher" ${todas&&sel!=null?'':'disabled'}>Dar o ponto a esta</button>`}
+  v.mesa.forEach((m,i)=>{if(m.aberta&&!vistas.includes(`|${v.ronda}-${i}|`))vistas+=`|${v.ronda}-${i}|`})}
+ app.innerHTML=o+(f?`<div class="fundo">${f}</div>`:'');if($('#menu').open)menu()}
+const tabela=x=>`<ul class="pl">${[...V.jogadores].sort((a,b)=>b.pontos-a.pontos).map(j=>`<li><span>${h(j.nome)} ${j.id===V.juri?'<em>júri</em>':''}</span><span><b>${j.pontos}</b> ${x?`<button data-a="tirar" data-id="${j.id}">${j.id===V.eu?'Sair':'Tirar'}</button>`:''}</span></li>`).join('')}</ul>`;
+function menu(){const m=$('#menu');m.innerHTML=`<h2 style="margin-top:0">Sala ${h(S.cod)}</h2><p class="nota">${V.meta?`Ganha quem chegar a ${V.meta} pontos.`:'Jogo sem fim.'} Quem perder a ligação volta a entrar com o mesmo nome e código.</p>${tabela(1)}<button class="bt sec" data-a="partilhar">Partilhar o link</button>${['jogar','julgar'].includes(V.fase)?'<button class="bt sec" data-a="passar">Passar o júri ao seguinte</button>':''}<button class="bt" data-a="fecharmenu">Voltar ao jogo</button>`;if(!m.open)m.showModal()}
+document.addEventListener('click',async ev=>{const b=ev.target.closest('[data-a]');if(!b||b.disabled)return;const a=b.dataset.a,i=+b.dataset.i,jog=[...(rascunho||V?.jogada||[])];acordar();
+ if(a==='entrar'||a==='criar'){const n=$('#n').value.trim(),c=$('#c').value.trim().toUpperCase();if(!n){$('#n').focus();return aviso('Escreve o teu nome.')}if(a==='entrar'&&c.length!==4){$('#c').focus();return aviso('O código tem 4 letras.')}
+  if(ocupado)return;ocupado=true;b.disabled=true;mem.set('nome',n);try{const r=await api({acao:a,nome:n,codigo:c,meta:+$('#m').value});S={cod:r.codigo,tok:r.token};mem.set('cod',S.cod);mem.set('tok',S.tok);history.replaceState(0,'',location.pathname);ver=0;aceitar(r)}catch(e){aviso(e.message);b.disabled=false}finally{ocupado=false}}
+ else if(a==='carta'){const id=+b.dataset.id;if(jog.includes(id))por(jog.filter(x=>x!==id));else if(V.n===1)por([id]);else if(jog.length<V.n)por([...jog,id]);else aviso('Tira primeiro uma das cartas que já jogaste.')}
+ else if(a==='tirarcarta'){jog.splice(i,1);por(jog)}
+ else if(a==='subir'){[jog[i-1],jog[i]]=[jog[i],jog[i-1]];por(jog)}
+ else if(a==='sel'){sel=i;pintar()}
+ else if(a==='abrir'||a==='escolher')fazer({acao:a,i:a==='abrir'?i:sel});
+ else if(a==='menu')menu();else if(a==='fecharmenu')$('#menu').close();
+ else if(a==='tirar'){const eu=b.dataset.id===V.eu;if(!b.dataset.ok){b.dataset.ok=1;b.textContent='De certeza?';return}await fazer({acao:a,id:b.dataset.id});if(!eu&&V)menu()}
+ else if(a==='partilhar'){const url=location.origin+location.pathname+'?s='+S.cod;try{if(navigator.share)await navigator.share({title:'Pouca Vergonha',url});else{await navigator.clipboard.writeText(url);aviso('Link copiado.')}}catch(e){if(e.name!=='AbortError')aviso(url)}}
+ else{if(a==='passar')$('#menu').close();fazer({acao:a})}});
+pintar();ciclo();
+</script></body></html>
