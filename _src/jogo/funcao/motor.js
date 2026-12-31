@@ -26,7 +26,16 @@ const pos = (e, id) => e.jogadores.findIndex((j) => j.id === id);
 const outros = (e) => e.jogadores.filter((j) => j.id !== e.juri);
 const precisa = (e) => escolhas(e.textos[e.perg]);
 const quem = (e, t) => e.jogadores.find((j) => j.token === t) || falha('Já não estás nesta sala.');
-function limparRonda(e) { e.fase = 'jogar'; e.mesa = []; e.vencedor = null; e.jogadores.forEach((j) => { j.jogada = []; encher(e, j); }); }
+const duracao = (e) => (40 + 20 * precisa(e)) * 1000; // 60, 80 ou 100 segundos
+function limparRonda(e) { e.fase = 'jogar'; e.mesa = []; e.vencedor = null; e.fim = Date.now() + duracao(e); e.jogadores.forEach((j) => { j.jogada = []; j.auto = false; j.ate = 0; encher(e, j); }); }
+// Acabou o tempo: quem não escolheu joga à sorte, para ninguém ficar de fora. Pode trocar até o júri fechar.
+const atrasados = (e) => outros(e).filter((j) => j.jogada.length < precisa(e) && !(j.ate > Date.now()));
+export const esgotou = (e) => e.fase === 'jogar' && (!e.fim || (Date.now() >= e.fim && atrasados(e).length > 0));
+export function tempo(e) {
+  if (!esgotou(e)) return;
+  if (!e.fim) { e.fim = Date.now() + duracao(e); return; }
+  for (const j of atrasados(e)) { j.jogada = [...j.jogada, ...baralhar(j.mao.filter((c) => !j.jogada.includes(c)))].slice(0, precisa(e)); j.auto = true; }
+}
 
 // cartas: [{id, tipo:'p'|'r', texto, grupo}]
 export function comecar(e, t, cartas) {
@@ -51,14 +60,13 @@ export function agir(e, t, a) {
       if (souJuri) falha('Nesta ronda és o júri.');
       const c = Array.isArray(a.cartas) ? a.cartas : [];
       if (c.length > precisa(e) || new Set(c).size !== c.length || c.some((x) => !eu.mao.includes(x))) falha('Essa jogada não dá.');
-      eu.jogada = c; break;
+      eu.jogada = c; eu.auto = false; eu.ate = c.length < precisa(e) ? Date.now() + 15000 : 0; break;
     }
     case 'fechar': {
       if (e.fase !== 'jogar' || velha()) return;
       if (!souJuri) falha('Só o júri fecha a ronda.');
       const prontos = outros(e).filter((j) => j.jogada.length === precisa(e));
-      if (!prontos.length) falha('Ainda ninguém jogou.');
-      outros(e).forEach((j) => { if (!prontos.includes(j)) j.jogada = []; });
+      if (prontos.length < outros(e).length) falha('Ainda falta gente jogar.');
       e.mesa = baralhar(prontos).map((j) => ({ dono: j.id, cartas: j.jogada, aberta: false }));
       e.fase = 'julgar'; break;
     }
@@ -107,6 +115,7 @@ export function vista(e, t) {
   const eu = quem(e, t), acabou = ['resultado', 'fim'].includes(e.fase), tx = (id) => ({ id, t: e.textos[id] });
   const n = e.perg ? precisa(e) : 0;
   return {
+    resta: e.fase === 'jogar' && e.fim ? Math.max(0, e.fim - Date.now()) : null, auto: !!eu.auto,
     fase: e.fase, ronda: e.ronda, meta: e.meta, juri: e.juri, eu: eu.id, n,
     pergunta: e.perg ? e.textos[e.perg] : null,
     jogadores: e.jogadores.map((j) => ({ id: j.id, nome: j.nome, pontos: j.pontos, pronto: e.fase === 'jogar' && j.id !== e.juri && j.jogada.length === n })),

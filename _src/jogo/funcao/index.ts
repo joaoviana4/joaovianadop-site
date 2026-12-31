@@ -1,6 +1,6 @@
 // Servidor do jogo (Supabase Edge Function "jogo"). As cartas vivem na tabela jogo_cartas, não no código.
 import { createClient } from 'npm:@supabase/supabase-js@2.49.4';
-import { nova, entrar, comecar, agir, vista, simples, Erro } from './motor.js';
+import { nova, entrar, comecar, agir, vista, simples, esgotou, tempo, Erro } from './motor.js';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type, apikey, authorization', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
@@ -16,11 +16,16 @@ async function ler(codigo: string) {
 }
 // As cartas com nomes de amigos só entram quando há na sala pelo menos dois dos donos do baralho.
 async function baralho(estado: any) {
-  const { data, error } = await db.from('jogo_cartas').select('id,tipo,texto,grupo');
-  if (error) throw error;
-  const donos = new Set(data!.filter((c) => c.tipo === 'd').map((c) => simples(c.texto)));
+  const data: any[] = [];
+  for (let de = 0; ; de += 1000) { // a base de dados devolve no máximo 1000 de cada vez
+    const { data: d, error } = await db.from('jogo_cartas').select('id,tipo,texto,grupo').order('id').range(de, de + 999);
+    if (error) throw error;
+    data.push(...d!);
+    if (d!.length < 1000) break;
+  }
+  const donos = new Set(data.filter((c) => c.tipo === 'd').map((c) => simples(c.texto)));
   const n = estado.jogadores.filter((j: any) => donos.has(simples(j.nome).split(' ')[0])).length;
-  return data!.filter((c) => c.tipo !== 'd' && (!c.grupo || n >= 2));
+  return data.filter((c) => c.tipo !== 'd' && (!c.grupo || n >= 2));
 }
 async function mudar(codigo: string, f: (e: any) => any) {
   for (let i = 0; i < 8; i++) {
@@ -56,6 +61,10 @@ Deno.serve(async (req) => {
     }
     if (p.acao === 'ver') {
       const { estado, versao } = await ler(codigo);
+      if (esgotou(estado)) {
+        const r = await mudar(codigo, tempo);
+        return resp({ versao: r.versao, vista: vista(r.estado, token) });
+      }
       return resp(versao === p.versao ? { versao } : { versao, vista: vista(estado, token) });
     }
     const r = await mudar(codigo, async (e) => p.acao === 'comecar' ? comecar(e, token, await baralho(e)) : agir(e, token, p));
