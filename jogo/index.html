@@ -151,7 +151,7 @@ function mostrar(o,f,mao){const t=o+'\u0000'+f;if(t!==ultimo){const x=$('.mao')?
 function pintar(){
  if(!V){ultimo='';app.className='';if(S.cod&&S.tok){app.innerHTML='<p class="nota">A entrar na sala…</p>';return}
   const q=(new URLSearchParams(location.search).get('s')||'').toUpperCase().slice(0,4);
-  if(!q&&!entrou){app.innerHTML=`<h1 class="qual">Ao que<br>vamos?</h1><div class="jogos"><button data-a="pv"><div class="costas">${FAROL}</div><b>Pouca Vergonha</b><span>Cartas. Cada um no seu telemóvel.</span></button><a href="crime/"><div class="costas"><img src="crime/capa.svg" alt=""></div><b>Morte no Décor</b><span>Quem matou, com o quê e onde. Um iPad para todos.</span></a></div>`;return}
+  if(!q&&!entrou){app.innerHTML=`<h1 class="qual">Ao que<br>vamos?</h1><div class="jogos"><button data-a="pv"><div class="costas">${FAROL}</div><b>Pouca Vergonha</b><span>Cartas. Cada um no seu telemóvel.</span></button><a href="crime/"><div class="costas"><img src="crime/capa.svg" alt=""></div><b>Morte no Décor</b><span>O tabuleiro no iPad, as cartas no telemóvel de cada um.</span></a></div>`;return}
   app.innerHTML=`<div class="costas capa">${FAROL}</div><h1>Pouca<br>Vergonha</h1>
   <label for="n">O teu primeiro nome</label><input id="n" maxlength="16" autocomplete="given-name" value="${h(mem.get('nome'))}">
   <label for="c">Código da sala</label><input id="c" class="cod" maxlength="4" autocomplete="off" autocapitalize="characters" value="${h(q)}">
