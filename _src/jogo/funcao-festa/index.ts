@@ -2,7 +2,7 @@
 // As regras vêm do repositório, presas a uma versão exata: ao mudar festa.js, atualizar o número abaixo e publicar de novo.
 // As frases e perguntas vivem na tabela jogo_festa_cartas, não no código.
 import { createClient } from 'npm:@supabase/supabase-js@2.49.4';
-import { nova, entrar, abrirTabuleiro, agir, vista, tempo, simples, Erro } from 'https://raw.githubusercontent.com/joaoviana4/joaovianadop-site/eee8dda0ba0cdbae46a6cc511274e22cdd637c2c/_src/jogo/funcao-festa/festa.js';
+import { nova, entrar, abrirTabuleiro, agir, vista, tempo, simples, Erro } from 'https://raw.githubusercontent.com/joaoviana4/joaovianadop-site/85b1de4fc068a3a09f270717d0a640c9fe20525a/_src/jogo/funcao-festa/festa.js';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
 const H = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type, apikey, authorization', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
