@@ -10,13 +10,14 @@ const resp = (o: unknown, status = 200) => new Response(JSON.stringify(o), { sta
 const letras = 'BCDFGHJLMNPRSTVZ';
 const codigoNovo = () => [...crypto.getRandomValues(new Uint8Array(4))].map((n) => letras[n % letras.length]).join('');
 
-let guardado: { cartas: any[]; donos: string[] } | null = null;
+// Guardadas um minuto: cartas novas na tabela entram em jogo sem publicar a função outra vez.
+let guardado: { cartas: any[]; donos: string[]; ate: number } | null = null;
 async function cartas() {
-  if (guardado) return guardado;
+  if (guardado && Date.now() < guardado.ate) return guardado;
   const [c, d] = await Promise.all([db.from('jogo_festa_cartas').select('id,tipo,t,u,grupo').order('id'), db.from('jogo_cartas').select('texto').eq('tipo', 'd')]);
   if (c.error) throw c.error;
   if (d.error) throw d.error;
-  return (guardado = { cartas: c.data!, donos: d.data!.map((x: any) => simples(x.texto).split(' ')[0]) });
+  return (guardado = { cartas: c.data!, donos: d.data!.map((x: any) => simples(x.texto).split(' ')[0]), ate: Date.now() + 60000 });
 }
 // As cartas com nomes de amigos só saem quando pelo menos dois dos donos do jogo estão na sala.
 function baralho(s: any, g: { cartas: any[]; donos: string[] }) {
