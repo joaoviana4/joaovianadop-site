@@ -78,8 +78,9 @@ const JOGO={rabiscos:{n:'Rabiscos',min:3,c:'Desenha uma parvoíce. Os outros inv
  mentira:{n:'Mentira Cabeluda',min:3,c:'Uma verdade sobre um de vocês, no meio das mentiras dos outros.',r:['Em cada ronda há uma pergunta sobre um de vocês.','Essa pessoa escreve a verdade. Os outros escrevem mentiras que pareçam verdade.','Quem votar numa mentira bebe. Se toda a gente acertar, bebe o dono da verdade.']},
  corrida:{n:'Grande Prémio dos Faróis',min:2,c:'Apostas em golos, rasteiras e um relato aos berros.',r:['Aposta de 1 a 5 golos num farol. Quanto mais azarão, mais paga.','Podes passar uma rasteira a um dos outros. Ninguém sabe até acontecer.','Quem perder bebe o que apostou. Quem ganhar dá golos a beber.']},
  infiltrado:{n:'O Infiltrado',min:3,c:'Um de vocês recebeu uma pergunta diferente e não sabe.',r:['Todos respondem a uma pergunta no telemóvel, mas um recebeu outra parecida. Ninguém sabe quem, nem o próprio.','As respostas aparecem no iPad. Discutam e votem em quem está infiltrado.','Se for apanhado, bebe três golos. Se escapar, bebem os outros.']}};
-let S=mem.get('sala')||{},E=null,ver=0,ocupado=false,falhas=0,u={},tA,acaba=0,total=1,ultA='',ultSeg=-1,ac,mudo=mem.get('mudo')===true,tr=[],cor=0,gros=12,corridaN=-1,relogios=[];
-const pedido=(new URLSearchParams(location.search).get('s')||'').toUpperCase().slice(0,4);if(pedido&&S.cod&&S.cod!==pedido)S={};
+const VIVA=45*60000,viva=()=>Date.now()-(+mem.get('vivo')||0)<VIVA;let antes=null,S=mem.get('sala')||{},E=null,ver=0,ocupado=false,falhas=0,u={},tA,acaba=0,total=1,ultA='',ultSeg=-1,ac,mudo=mem.get('mudo')===true,tr=[],cor=0,gros=12,corridaN=-1,relogios=[];
+const pedido=(new URLSearchParams(location.search).get('s')||'').toUpperCase().slice(0,4);if(pedido&&S.cod&&S.cod!==pedido)S={};else if(S.tok&&!viva()){antes=S;S={}}
+const voltar=()=>antes?`<button class="bt" data-a="voltar">Voltar à sala ${h(antes.cod)}</button><p>ou</p>`:'';
 const aviso=m=>{$('#aviso').textContent=m;clearTimeout(tA);tA=setTimeout(()=>$('#aviso').textContent='',3800)};
 /* sons */
 const acorda=()=>{try{ac??=new(window.AudioContext||window.webkitAudioContext)();if(ac.state!=='running')ac.resume()}catch{}};
@@ -91,13 +92,13 @@ const som=k=>{if(!mudo&&ac?.state==='running')try{SONS[k]()}catch{}};
 function berra(t,extra=0){if(mudo||!E?.tab)return;try{const v=speechSynthesis.getVoices(),x=v.find(a=>/^pt[-_]PT/i.test(a.lang))||v.find(a=>/^pt/i.test(a.lang));if(!x)return;speechSynthesis.cancel();const f=new SpeechSynthesisUtterance(t);f.voice=x;f.lang=x.lang;f.rate=1.35+extra;f.pitch=1.3;speechSynthesis.speak(f)}catch{}}
 /* rede */
 async function api(b){let x;try{x=await fetch(API,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({codigo:S.cod,token:S.tok,...b}),signal:AbortSignal.timeout(12000)})}catch{throw Error('Sem ligação. Vê a internet e tenta outra vez.')}const j=await x.json().catch(()=>({}));if(!x.ok){const e=Error(j.erro||'O servidor não respondeu.');e.s=x.status;throw e}return j}
-function largar(m){S={};E=null;ver=0;u={};ultA='';parar();mem.set('sala',null);history.replaceState(0,'',location.pathname);pintar();if(m)aviso(m)}
+function largar(m){S={};antes=null;E=null;ver=0;u={};ultA='';parar();mem.set('sala',null);history.replaceState(0,'',location.pathname);pintar();if(m)aviso(m)}
 const parar=()=>{relogios.forEach(clearTimeout);relogios=[]};
 function aceitar(r){if(!r.vista||r.versao<=ver)return;const a=E;ver=r.versao;E=r.vista;const J=E.J,A=a?.J;if(J?.resta!=null){acaba=Date.now()+J.resta;if(A?.n!==J.n)total=Math.max(J.resta,1000)}
  if(A?.n!==J?.n){u={};parar();if(J&&!E.tab)scrollTo(0,0);if(J?.fase==='desenhar'){const g=mem.get('des');tr=g?.k===S.cod+J.n?g.tr:[]}if(a&&J){if(E.tab)som(J.fase==='fim'?'fim':['revelar','premio'].includes(J.fase)?'revela':'fase');else if(J.fase!=='corrida')som('fase');if(J.saltou&&E.tab)aviso('Faltou a resposta. Passa à seguinte.')}}
  else if(E.tab&&J?.esp&&J.esp.filter(x=>x===2).length>A.esp.filter(x=>x===2).length)som('pronto');else if(J?.fase==='premio'&&E.tab&&JSON.stringify(J.gol)!==JSON.stringify(A.gol))som('glu');
  pintar()}
-async function ciclo(){const t=S.tok;if(t&&!document.hidden&&!ocupado){try{const r=await api({acao:'ver',versao:ver});falhas=0;if(!ocupado&&S.tok===t)aceitar(r)}catch(e){if(S.tok!==t);else if(e.s===400)largar(e.message);else if(++falhas===3)aviso('A tentar ligar outra vez…')}}setTimeout(ciclo,(falhas?3000:1100)*vel()+20)}
+async function ciclo(){const t=S.tok;if(t&&!document.hidden&&!ocupado){try{const r=await api({acao:'ver',versao:ver});falhas=0;if(S.tok===t)mem.set('vivo',Date.now());if(!ocupado&&S.tok===t)aceitar(r)}catch(e){if(S.tok!==t);else if(e.s===400)largar(e.message);else if(++falhas===3)aviso('A tentar ligar outra vez…')}}setTimeout(ciclo,(falhas?3000:1100)*vel()+20)}
 async function fazer(b){if(ocupado)return;ocupado=true;try{aceitar(await api({n:E.J?.n,...b}));return true}catch(e){aviso(e.message);if(e.s===400&&/nesta sala|nenhuma sala/.test(e.message))largar(e.message)}finally{ocupado=false}}
 setInterval(()=>{const J=E?.J;if(!J||J.resta==null)return;const r=Math.max(0,acaba-Date.now()),s=Math.ceil(r/1000);$$('.tempo').forEach(t=>{t.firstChild.style.transform=`scaleX(${Math.min(1,r/total)})`;t.classList.toggle('pressa',s<=10)});const b=$('.topo b');if(b)b.textContent=s;
  if(s!==ultSeg){ultSeg=s;if(s<=10&&s>0&&(E.tab||J.esp?.[E.eu]===1))som('tique');if(!E.tab&&J.fase==='desenhar'&&!J.feito&&s<=0&&!u.mandei){u.mandei=1;enviarDesenho()}}},200);
@@ -106,9 +107,9 @@ function pinta(o){if(o===ultA&&app.innerHTML)return false;const f=document.activ
 // encolhe o palco até caber no iPad deitado
 function cabe(){const p=$('.palco');if(!p||innerWidth<=innerHeight)return;let z=1;p.style.zoom=1;while(document.documentElement.scrollHeight>innerHeight+1&&z>.5){z-=.05;p.style.zoom=z}}
 addEventListener('resize',cabe);document.fonts?.ready.then(cabe);
-function pintar(){if(!S.tok)return casa();if(!E)return pinta('<div class="ini"><p>A entrar na sala…</p></div>');if(!E.J)return E.tab?salaTab():salaTel();E.tab?mesa():fone()}
+function pintar(){if(!S.tok)return casa();if(!E)return pinta('<div class="ini"><p>A entrar na sala…</p><button class="lk" data-a="desistir">Sair desta sala</button></div>');if(!E.J)return E.tab?salaTab():salaTel();E.tab?mesa():fone()}
 function casa(){const q=pedido&&location.search?pedido:'',g=Math.min(innerWidth,innerHeight)>=600,tel=`<form data-f="entrar"><input id="n" maxlength="12" placeholder="O teu primeiro nome" aria-label="O teu primeiro nome" autocomplete="given-name" value="${h(mem.get('nome')||'')}"><input id="c" class="cod" maxlength="4" placeholder="Código do iPad" aria-label="Código do iPad" autocomplete="off" autocapitalize="characters" value="${h(q)}" ${q?'hidden':''}><button class="bt">${q?'Entrar na sala '+h(q):'Entrar com este telemóvel'}</button></form>`,tab='<button class="bt" data-a="criar">Usar este ecrã como palco</button>';
- pinta(`<div class="ini"><h1>Jogos<br>de festa</h1><p>${q?'Escreve o teu nome e entra.':'Rabiscos, Mentira Cabeluda, Grande Prémio dos Faróis e O Infiltrado. O iPad mostra, o telemóvel joga.'}</p>${q?tel:g?tab+'<p>ou</p>'+tel:tel+'<p>ou</p>'+tab.replace('"bt"','"bt sec"')}${q?'':'<button class="lk" data-a="retomar">Abrir aqui o palco de uma sala que já existe</button>'}<a class="lk" href="../">Outros jogos</a></div>`)}
+ pinta(`<div class="ini"><h1>Jogos<br>de festa</h1><p>${q?'Escreve o teu nome e entra.':'Rabiscos, Mentira Cabeluda, Grande Prémio dos Faróis e O Infiltrado. O iPad mostra, o telemóvel joga.'}</p>${voltar()}${q?tel:g?tab+'<p>ou</p>'+tel:tel+'<p>ou</p>'+tab.replace('"bt"','"bt sec"')}${q?'':'<button class="lk" data-a="retomar">Abrir aqui o palco de uma sala que já existe</button>'}<a class="lk" href="../">Outros jogos</a></div>`)}
 function qrSvg(t){const q=qrcode(0,'M');q.addData(t);q.make();const n=q.getModuleCount();let d='';for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(q.isDark(y,x))d+=`M${x} ${y}h1v1h-1z`;return `<svg viewBox="0 0 ${n} ${n}" shape-rendering="crispEdges" role="img" aria-label="Código QR para entrar"><path d="${d}" fill="#4b0826"/></svg>`}
 const T='stroke="#4b0826" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"';
 const ICO={rabiscos:`<svg viewBox="0 0 140 120"><g ${T}><path d="M14 12h94v94H14z" fill="#fffaf3"/><path d="M40 84c-9-3-9-17 1-18V40c0-9 16-9 16 0v26c11 1 10 16 0 18-5 1-12 1-17 0z" fill="none" stroke="#d3122e" stroke-width="5"/><path d="M34 32l-7-6M49 25v-8M64 32l7-6" stroke="#2f6fb5" stroke-width="4"/><path d="M88 92l6-20 28-42 13 9-28 42z" fill="#f2b21b"/><path d="M88 92l6-20 13 9z" fill="#fff3e6"/></g></svg>`,
@@ -174,7 +175,7 @@ function folha(){const c=$('canvas');cx=c.getContext('2d');tudo();const p=e=>{co
  c.onpointerup=c.onpointercancel=e=>{if(e.pointerId===ativo){ativo=null;guarda()}}}
 async function enviarDesenho(){ativo=null;for(let i=0;i<4;i++){if(E?.J?.fase!=='desenhar'||E.J.feito)return;if(!ocupado&&await fazer({acao:'desenho',d:tr,fim:1}))return;await new Promise(r=>setTimeout(r,700))}}
 /* toques */
-async function juntar(b){ocupado=true;try{const r=await api(b);S={cod:r.codigo,tok:r.token};mem.set('sala',S);ver=0;E=null;u={};aceitar(r)}finally{ocupado=false}}
+async function juntar(b){ocupado=true;try{const r=await api(b);S={cod:r.codigo,tok:r.token};mem.set('sala',S);mem.set('vivo',Date.now());antes=null;ver=0;E=null;u={};aceitar(r)}finally{ocupado=false}}
 document.addEventListener('submit',async ev=>{ev.preventDefault();acorda();if(ocupado)return;const t=ev.target.dataset.f,bt=ev.target.querySelector('.bt');
  if(t==='texto'){const x=$('#t').value.trim();if(!x){$('#t').focus();return aviso('Escreve qualquer coisa.')}bt.disabled=true;som('toque');if(!await fazer({acao:'texto',t:x})&&bt.isConnected)bt.disabled=false;return}
  const c=(t==='entrar'?$('#c'):$('#ct')).value.trim().toUpperCase(),n=t==='entrar'?$('#n').value.trim():'';if(t==='entrar'&&!n){$('#n').focus();return aviso('Escreve o teu nome.')}if(c.length!==4)return aviso('O código tem 4 letras e está no iPad.');bt.disabled=true;try{if(n)mem.set('nome',n);await juntar({acao:t,codigo:c,nome:n})}catch(e){aviso(e.message);bt.disabled=false}});
@@ -186,7 +187,7 @@ document.addEventListener('click',async ev=>{const b=ev.target.closest('[data-a]
  if(a==='ap'){const k=b.dataset.k;u.ap[k]=k==='s'&&u.ap.s===i?null:i;if(u.ap.s===u.ap.i)u.ap.s=null;return pintar()}
  if(a==='som'){mudo=!mudo;mem.set('mudo',mudo);return pintar()}
  if(a==='retomar')return pinta('<div class="ini"><h1 style="font-size:46px">Abrir o palco</h1><form data-f="tabuleiro"><input id="ct" class="cod" maxlength="4" aria-label="Código da sala" autocomplete="off" autocapitalize="characters"><button class="bt">Abrir aqui</button></form><button class="lk" data-a="inicio">Voltar</button></div>');
- if(a==='inicio')return pintar();if(a==='fechar')return largar();
+ if(a==='desistir')return largar();if(a==='voltar'){S=antes;antes=null;mem.set('vivo',Date.now());return pintar()}if(a==='inicio')return pintar();if(a==='fechar')return largar();
  if(a==='acabar'){if(!u.acabar){u.acabar=1;b.textContent='De certeza? Toca outra vez';return}return fazer({acao:'sala'})}
  if(a==='sair'){if(!b.dataset.ok){b.dataset.ok=1;b.textContent='Sair mesmo?';return}if(!E.J)await api({acao:'sair'}).catch(()=>{});return largar()}
  if(ocupado)return;

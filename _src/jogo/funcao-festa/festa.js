@@ -13,9 +13,9 @@ export const nova = (tab) => ({ tab: [tab], agua: false, gente: [], J: null, usa
 export function entrar(s, nome, tok) {
   nome = limpo(nome, 12); if (!nome) falha('Escreve o teu nome.');
   const ja = s.gente.find((g) => simples(g.nome) === simples(nome)); if (ja) return ja.tok; // mesmo nome = volta ao seu lugar
-  if (s.J) falha('Estão a meio de um jogo. Entra quando voltarem à sala.');
+  const regras = s.J?.fase === 'regras'; if (s.J && !regras) falha('Estão a meio de um jogo. No iPad, toquem em "Acabar o jogo" para poderes entrar.');
   if (s.gente.length >= 8) falha('A sala está cheia.');
-  s.gente.push({ nome: nome[0].toUpperCase() + nome.slice(1), tok }); return tok;
+  s.gente.push({ nome: nome[0].toUpperCase() + nome.slice(1), tok }); if (regras) comecar(s, s.J.id); /* ainda nas regras: conta com quem chegou agora */ return tok;
 }
 export function abrirTabuleiro(s, tok) { s.tab.push(tok); s.tab = s.tab.slice(-4); }
 // tira uma carta que ainda não saiu nesta sala
